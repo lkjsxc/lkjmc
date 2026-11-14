@@ -32,6 +32,53 @@ async function stubClipboard(page: Page) {
   });
 }
 
+test("category badges localize every Core category and follow live language changes", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  const categories = [
+    ["survival", "Survival", "サバイバル"],
+    ["creative", "Creative", "クリエイティブ"],
+    ["minigames", "Minigames", "ミニゲーム"],
+    ["modded", "Modded", "MOD入り"],
+    ["community", "Community", "コミュニティ"],
+    ["other", "Other worlds", "その他のワールド"],
+  ];
+  const description = "Player-authored survival / 日本語の紹介";
+  state.worlds = categories.map(([category], index) => ({
+    ...state.server,
+    id: `category-world-${index}`,
+    name: `Player's ${category}`,
+    listing: { ...state.server.listing, category, description },
+  }));
+  const badges = page.locator(".world-card .world-tags .tag:last-child");
+  await page.goto(url("/play"));
+  await expect(badges).toHaveText(categories.map(([, en]) => en));
+  await page.goto(url("/worlds"));
+  await expect(badges).toHaveText(categories.map(([, en]) => en));
+
+  const account = await context.newPage();
+  await account.goto(url("/account"));
+  await account
+    .getByRole("combobox", { name: "Language", exact: true })
+    .selectOption("ja");
+  await expect(page.locator("html")).toHaveAttribute("lang", "ja");
+  await expect(badges).toHaveText(categories.map(([, , ja]) => ja));
+  await expect(page.locator(".world-card h2")).toHaveText(
+    categories.map(([category]) => `Player's ${category}`),
+  );
+  await expect(page.locator(".world-card-description")).toHaveText(
+    categories.map(() => description),
+  );
+  await page.goto(url("/play"));
+  await expect(badges).toHaveText(categories.map(([, , ja]) => ja));
+  await account
+    .getByRole("combobox", { name: "言語", exact: true })
+    .selectOption("en");
+  await expect(badges).toHaveText(categories.map(([, en]) => en));
+});
+
 for (const scenario of [
   { name: "modded", listing: modded, capability: true, edition: "Java" },
   {

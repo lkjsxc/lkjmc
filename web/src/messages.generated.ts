@@ -1868,6 +1868,12 @@ export interface MessageParameters {
   "text.connection_details_unavailable": Record<string, never>;
   "text.join_modded_proxy": Record<string, never>;
   "text.join_modded_direct": Record<string, never>;
+  "world.category.survival": Record<string, never>;
+  "world.category.creative": Record<string, never>;
+  "world.category.minigames": Record<string, never>;
+  "world.category.modded": Record<string, never>;
+  "world.category.community": Record<string, never>;
+  "world.category.other": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -3738,5 +3744,11 @@ export interface MessageArguments {
   "text.connection_details_unavailable": [];
   "text.join_modded_proxy": [];
   "text.join_modded_direct": [];
+  "world.category.survival": [];
+  "world.category.creative": [];
+  "world.category.minigames": [];
+  "world.category.modded": [];
+  "world.category.community": [];
+  "world.category.other": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

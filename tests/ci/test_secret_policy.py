@@ -40,6 +40,16 @@ class SecretPolicy(unittest.TestCase):
         moved[-1]['Commit']=moved[0]['Commit']
         with self.assertRaises(AssertionError):policy_module.classify(moved,self.policy,ROOT,True)
 
+    def test_actual_scanner_history_coordinates_match_the_baseline(self):
+        # Redacted scanner output, independent of policy expectations. Integration
+        # can introduce the same dependency pin on another reachable history path.
+        scanned = json.loads((ROOT / 'tests/contracts/secret-history.json').read_text())
+        findings = [{'File': item['File'], 'Commit': item['Commit'],
+            'StartLine': line, 'EndLine': line, 'RuleID': 'generic-api-key'}
+            for item in scanned for line in item['Lines']]
+        self.assertEqual(policy_module.classify(findings,self.policy,ROOT,True),
+            {'findings': 27, 'reviewed_public_dependency_checksums': 27, 'unclassified': 0})
+
     def test_changed_blob_or_history_coordinate_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory)

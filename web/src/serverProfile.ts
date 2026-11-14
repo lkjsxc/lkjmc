@@ -1,5 +1,5 @@
 /** Core server_listing::Listing is the sole public join-information contract. */
-import { t } from "./i18n";
+import { t, type MessageId } from "./i18n";
 
 export type ServerListing = {
   description: string | null;
@@ -58,6 +58,16 @@ export const familyLabel = (value: Family) =>
       : value === "vanilla"
         ? t("text.vanilla")
         : null;
+const categoryMessages: Record<ServerListing["category"], MessageId> = {
+  survival: "world.category.survival",
+  creative: "world.category.creative",
+  minigames: "world.category.minigames",
+  modded: "world.category.modded",
+  community: "world.category.community",
+  other: "world.category.other",
+};
+export const categoryLabel = (value: ServerListing["category"]) =>
+  t(categoryMessages[value]);
 export const loaderName = (software?: string) => {
   const value = String(software ?? "");
   return loaderNames[value.toLowerCase()] ?? value;
@@ -80,7 +90,7 @@ export type JoinProfile = {
     link: string | null;
   } | null;
   description: string | null;
-  category: string | null;
+  category: ServerListing["category"] | null;
 };
 
 const text = (value: unknown) =>

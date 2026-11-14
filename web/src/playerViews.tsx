@@ -4,7 +4,12 @@ import { date, money, type Data } from "./api";
 import { t, message } from "./i18n";
 import { hostingActionReasons } from "./hostingStatus";
 import { Card, Empty, Icon, Status } from "./ui";
-import { familyLabel, joinProfile, versionRange } from "./serverProfile";
+import {
+  categoryLabel,
+  familyLabel,
+  joinProfile,
+  versionRange,
+} from "./serverProfile";
 
 function JoinWorld({
   server,
@@ -66,7 +71,9 @@ function WorldTags({ world }: { world: Data }) {
       ) : (
         kind && <span className="tag">{kind}</span>
       )}
-      {profile.category && <span className="tag">{profile.category}</span>}
+      {profile.category && (
+        <span className="tag">{categoryLabel(profile.category)}</span>
+      )}
       {profile.needsMods && (
         <span className="tag mods">{t("text.mods_required")}</span>
       )}

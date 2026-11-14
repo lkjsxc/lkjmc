@@ -7675,5 +7675,29 @@
   "text.join_modded_direct": {
     "params": [],
     "source": "Add this server address in Multiplayer and join with your modded profile."
+  },
+  "world.category.survival": {
+    "source": "Survival",
+    "params": []
+  },
+  "world.category.creative": {
+    "source": "Creative",
+    "params": []
+  },
+  "world.category.minigames": {
+    "source": "Minigames",
+    "params": []
+  },
+  "world.category.modded": {
+    "source": "Modded",
+    "params": []
+  },
+  "world.category.community": {
+    "source": "Community",
+    "params": []
+  },
+  "world.category.other": {
+    "source": "Other worlds",
+    "params": []
   }
 }

@@ -1865,5 +1865,11 @@
   "text.you_are_not_in_a_party_a_party_keeps_friends_together_w_6aa049f18a": "You are not in a party. A party keeps friends together when travelling between worlds and preparing expeditions.",
   "text.connection_details_unavailable": "Connection details are not available yet.",
   "text.join_modded_proxy": "Add this proxy address in Multiplayer and join this world directly with your modded profile.",
-  "text.join_modded_direct": "Add this server address in Multiplayer and join with your modded profile."
+  "text.join_modded_direct": "Add this server address in Multiplayer and join with your modded profile.",
+  "world.category.survival": "Survival",
+  "world.category.creative": "Creative",
+  "world.category.minigames": "Minigames",
+  "world.category.modded": "Modded",
+  "world.category.community": "Community",
+  "world.category.other": "Other worlds"
 }

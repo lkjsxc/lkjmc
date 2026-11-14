@@ -1865,5 +1865,11 @@
   "text.you_are_not_in_a_party_a_party_keeps_friends_together_w_6aa049f18a": "パーティーに参加していません。パーティーを組むと、ワールド間の移動や遠征の準備を仲間と一緒に行えます。",
   "text.connection_details_unavailable": "接続情報はまだありません。",
   "text.join_modded_proxy": "マルチプレイにこのプロキシアドレスを追加し、MOD用プロフィールでこのワールドに直接接続してください。",
-  "text.join_modded_direct": "マルチプレイにこのサーバーアドレスを追加し、MOD用プロフィールで接続してください。"
+  "text.join_modded_direct": "マルチプレイにこのサーバーアドレスを追加し、MOD用プロフィールで接続してください。",
+  "world.category.survival": "サバイバル",
+  "world.category.creative": "クリエイティブ",
+  "world.category.minigames": "ミニゲーム",
+  "world.category.modded": "MOD入り",
+  "world.category.community": "コミュニティ",
+  "world.category.other": "その他のワールド"
 }
