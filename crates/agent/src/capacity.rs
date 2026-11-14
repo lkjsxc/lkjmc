@@ -160,6 +160,28 @@ pub fn tenant_usage(
     Ok(usage)
 }
 
+/// Count stopped VMs, pending creates, and orphan reservations exactly once.
+pub fn tenant_vm_count(
+    servers: &[Value],
+    instances: &[Value],
+    bindings: &BTreeSet<Uuid>,
+    target: &Value,
+    limit: usize,
+) -> Result<()> {
+    let parse =
+        |v: &Value| -> Result<Uuid> { Ok(v.as_str().context("Missing VM identity")?.parse()?) };
+    let mut ids = bindings.clone();
+    ids.insert(parse(&target["id"])?);
+    for instance in instances {
+        ids.insert(parse(&instance["expanded_config"]["user.lkjmc.server-id"])?);
+    }
+    for server in servers.iter().filter(|s| s["kind"] == "custom") {
+        ids.insert(parse(&server["id"])?);
+    }
+    ensure!(ids.len() <= limit, "Tenant VM allowance is exhausted");
+    Ok(())
+}
+
 pub fn available_memory() -> Result<u128> {
     let memory = std::fs::read_to_string("/proc/meminfo")?;
     let kb = memory
@@ -195,6 +217,15 @@ pub fn preserve_pool(path: &Path, reserve_mib: u64, additional: u128) -> Result<
 
 /// The Incus custom-volume API does not report an enforced filesystem quota on
 /// this Btrfs pool. Bound all agent files explicitly, including partial downloads.
+pub fn backup_limit(allowance_mib: Option<u64>, available: u64) -> Result<u64> {
+    let limit = allowance_mib
+        .map(|m| m.saturating_mul(MIB))
+        .unwrap_or(available)
+        .min(available);
+    ensure!(limit > 0, "Backup allowance or archive capacity is zero");
+    Ok(limit)
+}
+
 pub fn archive_available(root: &Path, max_mib: u64) -> Result<u64> {
     let mut directories = vec![root.to_owned()];
     let mut used = 0_u128;
@@ -291,6 +322,35 @@ mod tests {
             )
             .is_err()
         );
+    }
+    #[test]
+    fn vm_grants_count_pending_stopped_and_orphan_instances_once() {
+        let target = Uuid::new_v4();
+        let other = Uuid::new_v4();
+        let orphan = Uuid::new_v4();
+        let servers = vec![server(target, "stopped"), server(other, "stopped")];
+        let instances = vec![instance(target, "Stopped"), instance(orphan, "Stopped")];
+        let bindings = BTreeSet::from([target, other]);
+        assert!(tenant_vm_count(&servers, &instances, &bindings, &servers[0], 3).is_ok());
+        assert!(tenant_vm_count(&servers, &instances, &bindings, &servers[0], 2).is_err());
+    }
+    #[test]
+    fn storage_grant_cannot_override_real_pool_reserve() {
+        let root = std::env::current_dir().unwrap();
+        assert!(preserve_pool(&root, 0, 0).is_ok());
+        assert!(preserve_pool(&root, 0, free_bytes(&root).unwrap() + 1).is_err());
+    }
+    #[test]
+    fn backup_grants_can_exceed_sixty_gib_but_not_the_archive_budget() {
+        let gib = 1024 * MIB;
+        assert_eq!(
+            backup_limit(Some(128 * 1024), 256 * gib).unwrap(),
+            128 * gib
+        );
+        assert_eq!(backup_limit(Some(128 * 1024), 64 * gib).unwrap(), 64 * gib);
+        assert!(backup_limit(Some(0), 256 * gib).is_err());
+        assert!(backup_limit(Some(128 * 1024), 0).is_err());
+        assert_eq!(backup_limit(Some(u64::MAX), 256 * gib).unwrap(), 256 * gib);
     }
     #[test]
     fn malformed_or_unbounded_resources_do_not_turn_into_free_capacity() {

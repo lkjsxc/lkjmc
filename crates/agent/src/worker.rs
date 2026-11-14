@@ -300,7 +300,8 @@ impl Worker {
         // committed. A saved host receipt alone cannot prove the current effect.
         if !matches!(
             kind,
-            "server.install"
+            "server.import"
+                | "server.install"
                 | "server.file.write"
                 | "server.file.delete"
                 | "server.directory.create"
@@ -503,6 +504,7 @@ impl Worker {
                 );
                 result
             }
+            "server.import" => self.import_server(job, &binding, server).await?,
             "server.backup" => self.backup(job, &binding, server).await?,
             "server.restore" => {
                 self.restore(job, &binding, server, &context["backup"])
@@ -695,6 +697,15 @@ impl Worker {
                     observed = Some(instance.clone());
                 }
             }
+            capacity::tenant_vm_count(
+                servers,
+                instances,
+                &bindings.iter().map(|b| b.server_id).collect(),
+                server,
+                self.config
+                    .max_tenant_vms
+                    .unwrap_or(self.config.addresses.len()),
+            )?;
             let usage = capacity::tenant_usage(
                 servers,
                 instances,
@@ -742,7 +753,7 @@ impl Worker {
         capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
         Ok(())
     }
-    async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
+    pub(crate) async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
         if server["inspection"].is_null() {
             // A pre-upgrade guest could auto-start Minecraft on this temporary boot.
             let instance = self.incus.instance(b).await?;
@@ -779,6 +790,17 @@ impl Worker {
         }
     }
     async fn start(&self, b: &Binding, server: &Value) -> Result<()> {
+        if server["import_state"] == "verified" {
+            self.ensure_guest(b, server).await?;
+            self.incus
+                .helper(
+                    b,
+                    "import_release",
+                    json!({"job_id":server["import_job_id"]}),
+                )
+                .await?;
+        }
+
         self.ensure_guest(b, server).await?;
         if b.custom {
             self.upgrade_helper(b).await?;
@@ -878,7 +900,9 @@ impl Worker {
             value
         };
         self.stop(b).await?;
-        let result = self.export(b, backup).await?;
+        let result = self
+            .export(b, backup, server["backup_limit_mib"].as_u64())
+            .await?;
         atomic(
             &checkpoint,
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,
@@ -918,7 +942,7 @@ impl Worker {
             .download(url, internal, expected, limit, path)
             .await
     }
-    async fn export(&self, b: &Binding, backup: Uuid) -> Result<Value> {
+    async fn export(&self, b: &Binding, backup: Uuid, allowance_mib: Option<u64>) -> Result<Value> {
         ensure!(
             self.incus.instance(b).await?["status"] == "Stopped",
             "VM must remain stopped throughout export"
@@ -977,7 +1001,9 @@ impl Worker {
                 self.config.pool_free_reserve_mib,
                 2 * (disk + 1024 * u128::from(MIB)),
             )?;
-            let limit = capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let available =
+                capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let limit = capacity::backup_limit(allowance_mib, available)?;
             self.incus.export(b, &temporary, limit).await?;
             File::open(&temporary)?.sync_all()?;
             std::fs::rename(temporary, &archive)?;
@@ -1049,7 +1075,7 @@ impl Worker {
                     .join(format!("{backup}.dump")),
             )
             .await?;
-            let world = self.export(b, backup).await?;
+            let world = self.export(b, backup, None).await?;
             checkpoint["result"] = json!({"effect":"committed","verified":true,"backup_id":backup,"database":database,"world":world,"consistency":"stopped-world-and-frozen-official-state","restore_tested":false});
             // Both artifacts and this receipt are durable before Core can unfreeze.
             atomic(&path, &serde_json::to_vec(&checkpoint)?)?;

@@ -22,6 +22,7 @@ and recovery records are preserved through updates.
 - [Interaction and recovery contracts](docs/ux-contract.md)
 - [Current implementation and verification](docs/work/active.md)
 - [Acceptance boundaries](docs/acceptance.md)
+- [Administrator server imports and allowances](docs/server-import.md)
 
 ## Development and verification
 

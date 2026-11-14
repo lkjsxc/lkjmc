@@ -9,6 +9,7 @@ pub mod hosting;
 #[path = "../../hosting_limits.rs"]
 pub mod hosting_limits;
 pub mod hosting_projection;
+pub mod imports;
 pub mod operations;
 pub mod pages;
 pub mod player_views;
@@ -96,6 +97,7 @@ pub fn router(app: App) -> axum::Router {
         .route("/api/v1/rooms", get(timeline::room_list))
         .route("/api/v1/history/{kind}", get(pages::history))
         .route("/api/v1/servers/{id}", get(pages::server))
+        .route("/api/v1/servers/{id}/import-report", get(imports::report))
         .route("/api/v1/teams/{id}", get(queries::team))
         .route("/api/v1/admin/operations", get(operations::read))
         .route("/api/v1/expeditions", get(pages::expeditions))

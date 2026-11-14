@@ -18,6 +18,7 @@ pub(super) async fn success(
     result: &Value,
 ) -> Result<()> {
     match kind {
+        "server.import" => crate::imports::settle(db, id, server, payload, result).await?,
         "server.create" | "server.start" | "server.stop" | "server.restore" => {
             receipt(result)?;
             let expected = if kind == "server.start" {

@@ -157,6 +157,21 @@ pub enum Command {
         id: Uuid,
         selected_profile: Uuid,
     },
+    HostingAllowance {
+        target: Uuid,
+        server_count: i32,
+        concurrent_servers: i32,
+        memory_mib: i32,
+        cpu_millis: i32,
+        storage_mib: i64,
+        backup_mib: i64,
+    },
+    ServerImport {
+        id: Uuid,
+        bundle: Uuid,
+        manifest_sha256: String,
+        runtime_ref: String,
+    },
     ServerCreate {
         name: String,
         software: String,
@@ -434,6 +449,9 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         }
     }
     let result = match &request.command {
+        HostingAllowance { .. } | ServerImport { .. } => {
+            crate::imports::command(&mut tx, actor, &request.command).await?
+        }
         ServerInspection { .. } => {
             crate::server_tools::command(&mut tx, actor, &request.command).await?
         }

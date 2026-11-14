@@ -122,11 +122,15 @@ impl Incus {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let (stdout, stderr, status) = tokio::time::timeout(
-            Duration::from_secs(if args.first().is_some_and(|s| s == "export") {
-                3600
-            } else {
-                180
-            }),
+            Duration::from_secs(
+                if args.first().is_some_and(|s| s == "export")
+                    || args.iter().any(|s| s == "import_finish")
+                {
+                    3600
+                } else {
+                    180
+                },
+            ),
             async {
                 tokio::try_join!(
                     bounded(stdout, 4 * 1024 * 1024),
@@ -249,6 +253,10 @@ impl Incus {
                 | "directory_create"
                 | "operator"
                 | "install"
+                | "import_begin"
+                | "import_chunk"
+                | "import_finish"
+                | "import_release"
                 | "inspection_ready"
                 | "inspection_open"
                 | "inspection_close"
@@ -424,6 +432,20 @@ fn bound_file_size(command: &mut Command, limit: u64) {
 #[cfg(test)]
 mod export_limit_tests {
     use super::*;
+    #[tokio::test]
+    async fn streaming_export_can_cross_sixty_gib_under_an_explicit_allowance() {
+        let path =
+            std::env::temp_dir().join(format!("lkjmc-large-export-{}", uuid::Uuid::new_v4()));
+        let mut command = Command::new("python3");
+        command.args(["-c","import sys; f=open(sys.argv[1],'wb'); f.seek(65*1024**3); f.write(b'checked'); f.close()"]).arg(&path);
+        bound_file_size(&mut command, 128 * 1024_u64.pow(3));
+        assert!(command.status().await.unwrap().success());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            65 * 1024_u64.pow(3) + 7
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
     #[tokio::test]
     async fn kernel_stops_an_export_writer_at_the_remaining_archive_budget() {
         let path = std::env::temp_dir().join(format!("lkjmc-file-limit-{}", uuid::Uuid::new_v4()));
