@@ -21,7 +21,8 @@ function JoinWorld({
       ["java", "bedrock"].includes(identity.issuer),
     );
   const session = server.play_session ?? server.play?.game_session;
-  const blocked = projection?.actions?.join?.allowed !== true;
+  const proxyTravel = joinProfile(server).connectionMode === "proxy";
+  const blocked = !proxyTravel || projection?.actions?.join?.allowed !== true;
   const pending = isWorking("server_join", { id: server.id });
   if (!identityReady)
     return (
@@ -40,7 +41,8 @@ function JoinWorld({
         ? t("text.joining")
         : blocked
           ? t(
-              hostingActionReasons[projection?.actions?.join?.reason] ??
+              (proxyTravel &&
+                hostingActionReasons[projection?.actions?.join?.reason]) ||
                 "text.connection_unavailable",
             )
           : projection?.game_state === "running"

@@ -72,7 +72,7 @@ public final class LkjmcProxy {
     // The requested public MOTD is fixed for both language catalogs. Keep all
     // protocol, player-count and favicon fields from Velocity's response.
     String motd = Messages.render("en", SystemMessage.of("server.motd"));
-    // A forced host names its world in the server list, so each address looks like its own server.
+    // Unauthenticated status requests may advertise only public forced-host worlds.
     var typed = event.getConnection().getRawVirtualHost();
     if (typed.isPresent())
       motd = Hosts.resolve(typed.get(), hosts).map(this::hostMotd).orElse(motd);
@@ -81,8 +81,9 @@ public final class LkjmcProxy {
 
   private String hostMotd(String target) {
     for (JsonObject server : servers.values())
-      if (target.equals(server.get("id").getAsString())
-          || target.equalsIgnoreCase(CoreClient.string(server, "name", "")))
+      if ("public".equals(CoreClient.string(server, "visibility", ""))
+          && (target.equals(server.get("id").getAsString())
+              || target.equalsIgnoreCase(CoreClient.string(server, "name", ""))))
         return "lkjmc - " + CoreClient.string(server, "name", "");
     return Messages.render("en", SystemMessage.of("server.motd"));
   }

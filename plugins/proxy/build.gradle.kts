@@ -46,3 +46,10 @@ val checkInitialConnection = tasks.register<JavaExec>("checkInitialConnection") 
     jvmArgs("-XX:-UsePerfData")
 }
 tasks.check { dependsOn(checkInitialConnection) }
+
+val checkPing = tasks.register<JavaExec>("checkPing") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.proxy.PingTest")
+}
+tasks.check { dependsOn(checkPing) }

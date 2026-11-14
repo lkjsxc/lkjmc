@@ -708,10 +708,12 @@ public final class GameMenus implements Listener {
   }
 
   private boolean joinAvailable(Player p, JsonObject server) {
-    JsonObject status = server.getAsJsonObject("status");
-    JsonObject actions = status == null ? null : status.getAsJsonObject("actions");
-    JsonObject join = actions == null ? null : actions.getAsJsonObject("join");
-    return proxyCompatible(p, server) && join != null && flag(join, "allowed");
+    try {
+      String client = CoreClient.string(ctx.session(p.getUniqueId()), "client", "java");
+      return Directory.parse(server, client, null, null).joinable();
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   private void smp(Player p, JsonObject server) {
@@ -853,19 +855,6 @@ public final class GameMenus implements Listener {
                 tr(p, "text.no_pending_link_enter_the_code_on_your_other_account_th_eeab762a83"));
           else menu(p, tr(p, "text.game_data_to_keep"), choices, 0);
         });
-  }
-
-  private boolean proxyCompatible(Player p, JsonObject server) {
-    JsonObject capabilities = server.getAsJsonObject("capabilities");
-    if (capabilities == null
-        || !capabilities.has("proxy_join")
-        || !capabilities.get("proxy_join").getAsBoolean()) return false;
-    try {
-      return !CoreClient.string(ctx.session(p.getUniqueId()), "client", "java").equals("bedrock")
-          || capabilities.has("bedrock") && capabilities.get("bedrock").getAsBoolean();
-    } catch (Exception e) {
-      return false;
-    }
   }
 
   /** The server directory: every world this player may see, with status and how to join. */

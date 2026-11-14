@@ -28,3 +28,11 @@ val checkDirectory = tasks.register<JavaExec>("checkDirectory") {
     mainClass.set("com.lkjsxc.lkjmc.paper.DirectoryRowsTest")
 }
 tasks.check { dependsOn(checkTeamMenus, checkDirectory) }
+
+sourceSets.test { compileClasspath += configurations.compileClasspath.get() }
+val checkJoinAvailable = tasks.register<JavaExec>("checkJoinAvailable") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.paper.JoinAvailableTest")
+}
+tasks.check { dependsOn(checkJoinAvailable) }

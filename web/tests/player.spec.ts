@@ -136,6 +136,63 @@ test("world selection follows projected identity, session and join permissions w
   await expect(page.locator("main")).not.toContainText("777");
 });
 
+for (const gameState of ["running", "stopped"]) {
+  for (const needsMods of [false, true]) {
+    test(`browser travel blocks direct-only ${needsMods ? "modded" : "vanilla"} worlds when ${gameState}`, async ({
+      context,
+      page,
+    }) => {
+      const state = await setup(context, page);
+      state.play.game_session.server_id = otherSid;
+      state.server.status = serverStatus({ game_state: gameState });
+      // A stale internal capability and an allowed runtime action cannot override the listing.
+      state.server.capabilities.proxy_join = true;
+      state.server.listing.connection_mode = "direct";
+      state.server.listing.requires_client_mods = needsMods;
+      state.server.listing.direct_address = "direct.example.test:25570";
+      await page.goto(url(`/worlds/${sid}`));
+      const travel = page.locator(".world-actions button");
+      await expect(travel).toBeDisabled();
+      await expect(page.locator(".world-overview-grid code")).toHaveText(
+        "direct.example.test:25570",
+      );
+      await expect(
+        page.getByRole("button", { name: "Copy Minecraft address" }),
+      ).toBeEnabled();
+      await travel.evaluate((button: HTMLButtonElement) => button.click());
+      expect(
+        state.commands.filter((command: any) => command.type === "server_join"),
+      ).toHaveLength(0);
+
+      state.server.listing.connection_mode = "proxy";
+      await page.reload();
+      await expect(travel).toBeEnabled();
+      await expect(travel).toHaveText(
+        gameState === "running" ? "Join world" : "Wake and join",
+      );
+      await travel.click();
+      await expect
+        .poll(() =>
+          state.commands.filter(
+            (command: any) => command.type === "server_join",
+          ),
+        )
+        .toEqual([{ type: "server_join", id: sid }]);
+    });
+  }
+}
+
+test("browser travel requires a listing even when the runtime join action is allowed", async ({
+  context,
+  page,
+}) => {
+  const state = await setup(context, page);
+  state.server.listing = undefined;
+  await page.goto(url(`/worlds/${sid}`));
+  await expect(page.locator(".world-actions button")).toBeDisabled();
+  expect(state.commands).toHaveLength(0);
+});
+
 test("offline Play copies the address without submitting a transfer", async ({
   context,
   page,
