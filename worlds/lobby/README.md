@@ -4,7 +4,7 @@ The Crossing is an open floating-island lobby. A timber arrival hall crowns a te
 
 ## Current visual limitations
 
-The terraces and garden planting remain somewhat regular, and the two waterfall outlets can merge visually as water flows. The upper hall roof and district structures are stylized and would benefit from further hand detailing. Lighting is not a guarantee of uniform brightness across every surface. The rescue hook described below is an adapter contract, not implemented by this structure.
+The cliff face and some planting remain regular. The bounded glass waterfalls are stylized, and their recessed catch shelves are subtle. The mill sails and district buildings would benefit from further hand detailing, and lighting is not a guarantee of uniform brightness across every surface. The rescue hook described below is an adapter contract, not implemented by this structure.
 
 ## Generate and review
 
@@ -28,7 +28,7 @@ Use a **new empty void world**. The template only places blocks and does not cle
 {"pack":{"description":"lkjmc lobby","min_format":107,"max_format":107}}
 ```
 
-Copy `.local/lobby/lobby.nbt` to `lkjmc-lobby/data/lkjmc/structure/lobby.nbt`, reload the datapack, load the destination chunks, and run `place template lkjmc:lobby -67 26 -61`. The structure occupies x -67…64, y 26…102, z -61…66. Protect at least x/z -72…72, y 20…110 against edits, PvP and hostile spawns, and disable unsafe teleport items and ordinary player flight. Set the biome to plains and configure weather as desired.
+Copy `.local/lobby/lobby.nbt` to `lkjmc-lobby/data/lkjmc/structure/lobby.nbt`, reload the datapack, load the destination chunks, and run `place template lkjmc:lobby -67 25 -61`. The structure occupies x -67…64, y 25…102, z -61…66. Protect at least x/z -72…72, y 20…110 against edits, PvP and hostile spawns, and disable unsafe teleport items and ordinary player flight. Set the biome to plains and configure weather as desired.
 
 **The island has exposed edges. An adapter must rescue any player below y=45 to the exact arrival position, disable fall damage, and handle players outside the protected region.** Enable and test this behavior before admitting players, including Bedrock clients. Vanilla world spawn can select a roof; use an exact-position join and respawn hook as well as `setworldspawn 0 71 0 180 0`. The flood-fill checks reachable surfaces, return paths and void exposures; edge exposures are explicitly counted and accepted only under the required rescue contract. It is an approximation, not a physics proof or an implementation of the adapter.
 

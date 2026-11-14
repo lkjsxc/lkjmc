@@ -11,20 +11,20 @@
   "file": "lobby.nbt",
   "format": "minecraft:structure_template (gzip NBT)",
   "id": "lkjmc:lobby",
-  "sha256": "44e28df9c2d6465e88424d19514f93c4fdca40b231898dab7246b39f6e19e289",
-  "bytes": 520706,
+  "sha256": "25e4c623466d3d905ba8e3ddf89417f6925cd85c2de86369e48136c032642e3f",
+  "bytes": 629183,
   "origin": [
    -67,
-   26,
+   25,
    -61
   ],
   "size": [
    132,
-   77,
+   78,
    128
   ],
-  "blocks": 183439,
-  "palette": 152,
+  "blocks": 224305,
+  "palette": 163,
   "block_entities": 3,
   "entities": 1
  },
@@ -101,9 +101,9 @@
   "ok": true,
   "requires_fall_protection": true,
   "hook_errors": [],
-  "reachable_positions": 9752,
-  "void_exposures": 322,
-  "leap_exposures": 1702,
+  "reachable_positions": 9379,
+  "void_exposures": 326,
+  "leap_exposures": 1700,
   "traps": 0,
   "outside_region": 0,
   "reachable_y": [
