@@ -65,6 +65,6 @@ pub fn validate(app: &App, software: &str, version: &str, storage_mib: i64) -> R
 
 pub async fn list(State(app): State<App>, actor: Actor) -> Result<Json<serde_json::Value>> {
     Ok(Json(
-        serde_json::json!({"hosting":crate::hosting_projection::for_account(&app,actor.id).await?,"minimum_storage_mib": if app.config.development {1024} else {crate::hosting_limits::MIN_SERVER_STORAGE_MIB}, "presets": app.presets.iter().map(|p| serde_json::json!({"software":p.software,"version":p.version,"loader_version":p.loader_version,"java":p.java,"launch":p.launch,"memory_profile":p.memory_profile,"memory_mib":p.memory_profile.memory_mib(),"cpu_millis":p.memory_profile.cpu_millis(),"startup":p.startup,"capabilities":p.capabilities()})).collect::<Vec<_>>()}),
+        serde_json::json!({"hosting":crate::hosting_projection::for_account(&app,actor.id).await?,"minimum_storage_mib": if app.config.development {1024} else {crate::hosting_limits::MIN_SERVER_STORAGE_MIB}, "presets": app.presets.iter().map(|p| serde_json::json!({"runtime_ref":p.reference(),"listing":crate::server_listing::project(&serde_json::json!({"software":p.software,"version":p.version,"capabilities":p.capabilities()})),"software":p.software,"version":p.version,"loader_version":p.loader_version,"java":p.java,"launch":p.launch,"memory_profile":p.memory_profile,"memory_mib":p.memory_profile.memory_mib(),"cpu_millis":p.memory_profile.cpu_millis(),"startup":p.startup,"capabilities":p.capabilities()})).collect::<Vec<_>>()}),
     ))
 }

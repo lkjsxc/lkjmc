@@ -23,6 +23,9 @@ and recovery records are preserved through updates.
 - [Entry, server directory and modded worlds](docs/entry-and-modded.md)
 - [Current implementation and verification](docs/work/active.md)
 - [Acceptance boundaries](docs/acceptance.md)
+- [Migration readiness](docs/migration-readiness.md)
+- [Manifest-driven lobby hooks](docs/lobby-wiring.md)
+- [Exact server runtimes](docs/server-runtimes.md)
 - [Administrator server imports and allowances](docs/server-import.md)
 
 ## Development and verification

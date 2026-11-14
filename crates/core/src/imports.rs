@@ -86,6 +86,13 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                     "text.stop_the_server_before_applying_files",
                 ));
             }
+            if let Some(runtime) = server.get::<Option<Value>, _>("runtime") {
+                let runtime: crate::server_runtime::Runtime =
+                    serde_json::from_value(runtime).map_err(Error::internal)?;
+                if runtime_ref != &runtime.reference() {
+                    return Err(Error::invalid("text.the_server_software_is_invalid"));
+                }
+            }
             let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting','delivery_unknown'))").bind(id).fetch_one(&mut *db).await?;
             if busy {
                 return Err(Error::conflict(
@@ -222,7 +229,7 @@ pub async fn settle(
         sqlx::query("INSERT INTO server_import_identities(job_id,server_id,source,native_uuid,display_name,issuer,subject,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')").bind(job).bind(server).bind(source).bind(native).bind(name).bind(issuer).bind(subject).execute(&mut *db).await?;
         resolve(db, native).await?;
     }
-    let changed=sqlx::query("UPDATE servers SET import_state='verified',desired='stopped',observed='stopped',visibility=CASE WHEN $3 THEN 'invite' ELSE visibility END,last_observed_at=now() WHERE id=$1 AND import_job_id=$2 AND import_state='pending'")
+    let changed=sqlx::query("UPDATE servers SET import_state='verified',desired='stopped',observed='stopped',visibility=CASE WHEN $3 AND coalesce(runtime->>'required_client_mods','false')<>'true' AND coalesce(capabilities->>'connection_mode','proxy')<>'direct' THEN 'invite' ELSE visibility END,last_observed_at=now() WHERE id=$1 AND import_job_id=$2 AND import_state='pending'")
         .bind(server).bind(job).bind(result["properties"]["white-list"]=="true").execute(&mut *db).await?.rows_affected();
     if changed != 1 {
         return Err(invalid());
@@ -253,8 +260,8 @@ pub async fn report(
 ) -> Result<axum::Json<Value>> {
     let mut tx = app.db.begin().await?;
     crate::hosting::server_permission(&mut tx, actor.id, server, true).await?;
-    let report:Value=sqlx::query_scalar("SELECT jsonb_build_object('state',s.import_state,'runtime_ref',s.import_runtime_ref,'job_id',s.import_job_id,'job_state',j.state,'verification',j.result,'identities',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.source,i.native_uuid) FROM server_import_identities i WHERE i.job_id=s.import_job_id),'[]'::jsonb)) FROM servers s LEFT JOIN jobs j ON j.id=s.import_job_id WHERE s.id=$1")
-        .bind(server).fetch_one(&mut *tx).await?;
+    let report:Value=sqlx::query_scalar("SELECT jsonb_build_object('state',s.import_state,'runtime_ref',s.import_runtime_ref,'job_id',s.import_job_id,'job_state',j.state,'job',CASE WHEN j.id IS NOT NULL THEN jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase','bytes_done',j.progress->'bytes_done','bytes_total',j.progress->'bytes_total','percent',j.progress->'percent'),'can_inspect',(j.actor=$2 OR $3)) END,'verification',j.result,'identities',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.source,i.native_uuid) FROM server_import_identities i WHERE i.job_id=s.import_job_id),'[]'::jsonb)) FROM servers s LEFT JOIN jobs j ON j.id=s.import_job_id WHERE s.id=$1")
+        .bind(server).bind(actor.id).bind(actor.admin).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(axum::Json(report))
 }

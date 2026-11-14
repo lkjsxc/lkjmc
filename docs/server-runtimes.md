@@ -66,8 +66,8 @@ or download link was inferred from an unidentified inventory pack.
 
 Public server projections retain the in-game branch's `capabilities.proxy_join`,
 `vanilla_client`, and `bedrock` names. They add `loader`, `loader_version`,
-`min_version`, `version_range` (exact for client packs), `required_client_mods`,
-`modpack` (`name`, exact `version`, optional HTTPS `url`), `description`, `category`,
+`min_version`, `version_range` (exact for client packs), `requires_client_mods`,
+`modpack` (`name`, exact `version`, optional HTTPS `link`), `description`, `category`,
 `direct_address`, Java major and startup timeout. `min_version` describes the
 runtime; it is not a claim that every protocol supported by ViaVersion was tested.
 `server_runtime_metadata` lets an administrator of the server set its description,

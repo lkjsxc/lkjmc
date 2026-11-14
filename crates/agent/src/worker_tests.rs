@@ -11,6 +11,7 @@ struct Fixture {
     binding: Binding,
     server: Value,
     observations: Arc<Mutex<Vec<Value>>>,
+    progress: Arc<Mutex<Vec<Value>>>,
     _runtime: FixtureRuntime,
 }
 struct FixtureRuntime {
@@ -45,6 +46,8 @@ impl Fixture {
         let projection = json!({"servers":servers}).to_string();
         let observations = Arc::new(Mutex::new(Vec::new()));
         let received = observations.clone();
+        let progress = Arc::new(Mutex::new(Vec::new()));
+        let reported = progress.clone();
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
         let origin = format!("http://{}/", listener.local_addr().unwrap());
         let core = tokio::spawn(async move {
@@ -76,7 +79,12 @@ impl Fixture {
                     assert!(n > 0);
                     request.extend_from_slice(&chunk[..n]);
                 }
-                let body = if observation {
+                let body = if request.starts_with(b"POST /internal/v1/jobs/") {
+                    let value: Value =
+                        serde_json::from_slice(&request[header_end..header_end + length]).unwrap();
+                    reported.lock().unwrap().push(value["progress"].clone());
+                    "{\"state\":\"leased\"}"
+                } else if observation {
                     received.lock().unwrap().push(
                         serde_json::from_slice(&request[header_end..header_end + length]).unwrap(),
                     );
@@ -147,6 +155,7 @@ impl Fixture {
             binding,
             server,
             observations,
+            progress,
             _runtime: FixtureRuntime { root, core },
         }
     }
@@ -280,6 +289,11 @@ async fn interrupted_import_reconciles_running_vm_after_inactive_game_observatio
         .await
         .unwrap();
     assert_eq!(result["verified"], true);
+    let progress = fixture.progress.lock().unwrap();
+    assert_eq!(progress.first().unwrap()["phase"], "receiving");
+    assert_eq!(progress.last().unwrap()["phase"], "committing");
+    assert_eq!(progress.last().unwrap()["bytes_done"], result["bytes"]);
+    drop(progress);
     let instance: Value =
         serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
             .unwrap();

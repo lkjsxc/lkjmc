@@ -36,3 +36,14 @@ val checkJoinAvailable = tasks.register<JavaExec>("checkJoinAvailable") {
     mainClass.set("com.lkjsxc.lkjmc.paper.JoinAvailableTest")
 }
 tasks.check { dependsOn(checkJoinAvailable) }
+
+tasks.processResources {
+    from(rootProject.file("../worlds/lobby/manifest.json")) { rename { "lobby-manifest.json" } }
+}
+val checkLobby = tasks.register<JavaExec>("checkLobby") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.lkjsxc.lkjmc.paper.LobbyManifestTest")
+    workingDir(rootProject.projectDir.parentFile)
+}
+tasks.check { dependsOn(checkLobby) }

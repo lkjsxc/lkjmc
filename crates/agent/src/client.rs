@@ -163,6 +163,20 @@ impl Client {
         }
         Ok(())
     }
+    pub async fn import_progress(
+        &self,
+        job: &Value,
+        phase: &str,
+        done: u64,
+        total: u64,
+    ) -> Result<()> {
+        let reply = self.request(&format!("/internal/v1/jobs/{}/ack", job["id"].as_str().unwrap()),
+            Some(json!({"lease_token":job["lease_token"],"state":"leased","result":{},
+                "progress":{"phase":phase,"bytes_done":done,"bytes_total":total,
+                "percent":if total == 0 {0} else {((u128::from(done)*100)/u128::from(total)).min(100) as u64}}}))).await?;
+        ensure!(reply["state"] == "leased", "Import lease no longer active");
+        Ok(())
+    }
     /// Backup barrier/deletion effects must obey the same local ownership fence
     /// as Incus effects. Receipt persistence and final acknowledgements do not.
     pub async fn effect_request(&self, path: &str, body: Option<Value>) -> Result<Value> {

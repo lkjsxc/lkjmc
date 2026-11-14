@@ -412,3 +412,161 @@ test("selected tabs stay within a scroller offset by the sidebar and content", a
   expect(bounds.left).toBeGreaterThanOrEqual(-1);
   expect(bounds.right).toBeGreaterThanOrEqual(-1);
 });
+
+test("creation offers every pinned runtime and carries its exact build into import setup", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  const fs = await import("node:fs/promises");
+  const catalog = JSON.parse(
+    await fs.readFile(
+      new URL("../../ops/server-runtimes.lock.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  const contracts = JSON.parse(
+    await fs.readFile(
+      new URL("../../tests/contracts/server-listing.json", import.meta.url),
+      "utf8",
+    ),
+  );
+  state.presets = catalog.map((runtime: any) => ({
+    ...runtime,
+    memory_mib: 12288,
+    cpu_millis: 6000,
+    listing: contracts.find(
+      (c: any) =>
+        c.name ===
+        `pinned-${runtime.software}-${runtime.version}-${runtime.loader_version}`,
+    ).listing,
+  }));
+  state.hosting.limits.memory_mib = 131072;
+  state.hosting.limits.cpu_millis = 32000;
+  await page.goto(url("/hosting/servers/new"));
+  const software = page.getByRole("combobox", {
+    name: "Server software",
+    exact: true,
+  });
+  for (const runtime of catalog)
+    await expect(
+      software.locator(
+        `option[value="${runtime.software}/${runtime.version}/${runtime.loader_version}"]`,
+      ),
+    ).toHaveCount(1);
+  await software.selectOption("fabric/1.19.4/0.19.3");
+  await expect(
+    page.getByText("This runtime uses server-side mods.", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByText("Players need the same Minecraft version", { exact: false }),
+  ).toHaveCount(0);
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await expect(
+    page.getByText("Players need the same Minecraft version", { exact: false }),
+  ).toBeVisible();
+  await page.getByLabel("Name", { exact: true }).fill("Rehearsal pack");
+  await page.getByRole("radio", { name: /Import an existing world/ }).check();
+  await page
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/import$/);
+  const created = state.commands.find((c: any) => c.type === "server_create");
+  expect(created).toMatchObject({
+    software: "forge",
+    version: "1.20.1",
+    loader_version: "47.4.10",
+  });
+});
+
+test("server owners see multi-gigabyte administrator import progress and no submit control", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.administrator = false;
+  state.server.runtime_ref = "folia:1.21.11:14";
+  state.importReport = {
+    state: "pending",
+    job_id: sid,
+    identities: [],
+    job: {
+      id: sid,
+      kind: "server.import",
+      state: "leased",
+      can_inspect: false,
+      progress: {
+        phase: "receiving",
+        bytes_done: 8 * 1073741824,
+        bytes_total: 55 * 1073741824,
+      },
+    },
+  };
+  await page.goto(url(`/hosting/servers/${sid}/import`));
+  await expect(
+    page.getByText("8.00 GiB of 55.00 GiB", { exact: false }),
+  ).toBeVisible();
+  await expect(page.getByRole("progressbar")).toHaveAttribute(
+    "value",
+    String(8 * 1073741824),
+  );
+  await expect(
+    page.getByText("A platform administrator must prepare", { exact: false }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Verify and import" }),
+  ).toHaveCount(0);
+  expect(
+    state.requests.some((r: any) => String(r).includes(`/api/v1/jobs/${sid}`)),
+  ).toBe(false);
+});
+
+test("server settings save the exact pack reference through the implemented metadata command", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  await page.goto(url(`/hosting/servers/${sid}/settings`));
+  await page
+    .getByLabel("World description", { exact: true })
+    .fill("Machines and gardens");
+  await page
+    .getByRole("combobox", { name: "Directory category", exact: true })
+    .selectOption("modded");
+  await page
+    .getByLabel("Modpack name", { exact: true })
+    .fill("Community Create");
+  await page
+    .getByLabel("Exact modpack version", { exact: true })
+    .fill("6.0.10");
+  await page
+    .getByLabel("Modpack link (HTTPS)", { exact: true })
+    .fill("https://example.test/pack");
+  await page
+    .getByLabel("Sleep after inactivity (seconds)", { exact: true })
+    .fill("1800");
+  await page
+    .getByRole("button", { name: "Save join details", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      state.commands.filter((c: any) => c.type === "server_runtime_metadata"),
+    )
+    .toEqual([
+      {
+        type: "server_runtime_metadata",
+        id: sid,
+        description: "Machines and gardens",
+        category: "modded",
+        idle_seconds: 1800,
+        modpack: {
+          name: "Community Create",
+          version: "6.0.10",
+          url: "https://example.test/pack",
+        },
+      },
+    ]);
+  await expect(page.locator(".settings-join")).toContainText(
+    "Community Create 6.0.10",
+  );
+});

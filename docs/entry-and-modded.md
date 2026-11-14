@@ -2,8 +2,12 @@
 
 Core's sanitized `listing` is the public join contract on server lists, world details,
 hosting details, and the service registry. Web, Velocity chat and Paper menus consume it.
-`web/src/pendingApi.ts` still marks world import and profile editing as unavailable API
-placeholders. Operators currently supply join metadata through server observation capabilities.
+The [bulk-import flow](server-import.md) is available from Hosting. Server administrators can edit join details in Hosting settings via
+`server_runtime_metadata` for
+description, category, verified modpack and idle timeout. Runtime descriptors use
+`required_client_mods` and `{name, version, url}` internally; their capability writer
+converts these once to `requires_client_mods` and `{name, version, link}`. Every
+public consumer reads only `listing`.
 
 ## Listing contract
 
@@ -13,15 +17,15 @@ The typed Rust `server_listing::Listing` projects these fields:
 | --- | --- |
 | `description`, `category` | Plain description (200 characters), category from survival/creative/minigames/community/modded/other |
 | `min_version` | Minimum Java Minecraft version, or null |
-| `loader`, `loader_version` | forge/neoforge/fabric/quilt and loader version, or null |
-| `modpack` | `{name, link}` with nullable members, or null; link is HTTPS only |
+| `loader`, `loader_version` | forge/neoforge/fabric/quilt (null for plugin engines); exact loader version or Paper/Purpur/Folia build |
+| `modpack` | `{name, version?, link}` with nullable members, or null; link is HTTPS only |
 | `requires_client_mods`, `vanilla_client` | Complementary booleans; loader defaults to requiring mods unless explicitly server-side only |
 | `direct_address` | Sanitized direct backend `host[:port]`, or null |
 | `bedrock` | False whenever client mods are required |
 | `connection_mode` | `proxy` or `direct`; an explicit per-server choice |
 | `proxy_address` | Sanitized public proxy forced-host `host[:port]`, or null |
 
-Capabilities use the same field names, including nested `modpack {name, link}`.
+Capabilities use the same field names, including nested `modpack {name, version, link}`.
 The host's `proxy_join` remains the readiness assertion for proxy support: mode `proxy`
 requires `proxy_join=true`. Explicit `direct` overrides even a stale true flag at Core's
 join-command and route authorization boundaries. Without a mode, Core derives it from
@@ -53,6 +57,11 @@ Examples of observation capabilities:
   "requires_client_mods": true
 }
 ```
+
+The pinned migration catalogue chooses proxy routes for Paper/Purpur/Folia and
+server-only Fabric, and direct ingress for client-modded Fabric/Forge/NeoForge.
+The forced-host proxy path below remains available for separately verified per-server
+configurations. It is not evidence that the pinned modpacks were accepted through it.
 
 ## Proxy entry for modded worlds
 

@@ -6,9 +6,13 @@ guest helper and durable receipts. Core owns authorization, maintenance, and
 identity settlement. Core and the browser never buffer or relay the server tree.
 This is separate from the existing bounded 1 GiB owner world-upload API.
 
-No loader installation or version selection is implemented here. `runtime_ref`
-is an opaque descriptor reference bound into the request, manifest, database,
-and receipts; it must identify the separately prepared runtime matching the source.
+Create the target with the exact catalogue engine, Minecraft version and build first
+(see [server runtimes](server-runtimes.md)). Provisioning installs that frozen runtime.
+For managed targets, `runtime_ref` is `software:version:loader_version`, for example
+`paper:1.21.11:116` or `forge:1.20.1:47.4.10`. Core and the agent reject a reference
+that differs from the target runtime. The public preset catalogue and managed server
+views expose this reference. Custom-JAR targets retain an operator-supplied reference.
+The same reference is bound into the request, manifest, database and receipts.
 Imports never execute source launch scripts or start a Minecraft process.
 A reviewed helper with disabled game autostart must already be installed on the
 target VM (the existing explicit-start helper upgrade establishes this marker).
@@ -71,8 +75,11 @@ The destination must be a private directory outside the source snapshot.
 
 ```sh
 python3 ops/import_server.py /READ_ONLY_SNAPSHOT/SERVER /PRIVATE/BUNDLE_UUID \
-  --storage-mib 81920 --runtime-ref 'runtime:original-version'
+  --storage-mib 81920 --runtime-ref 'folia:1.21.11:14'
 ```
+
+In an extracted release, the equivalent CLI is `python3 import_server.py` with
+the same arguments; its guest policy modules are bundled alongside it.
 
 This reads the source without changing it. It streams files into content-addressed
 8 MiB chunks and writes `manifest.json` with each file's path, size, SHA-256 and
@@ -104,7 +111,7 @@ idempotent retries:
   "id": "STOPPED_TARGET_SERVER_UUID",
   "bundle": "BUNDLE_UUID",
   "manifest_sha256": "SHA256_PRINTED_BY_PACKER",
-  "runtime_ref": "runtime:original-version"
+  "runtime_ref": "folia:1.21.11:14"
 }
 ```
 
@@ -156,7 +163,10 @@ Floodgate UUIDs with a zero high 64 bits retain the unsigned low-64-bit XUID as
 `issuer=bedrock`; they are never changed to Java/offline UUIDs. No external Java
 link or name-based mapping is guessed. Banned-player identities are reported,
 without granting membership; both ban files remain effective native files.
-Source `white-list=true` sets lkjmc visibility to `invite` after settlement.
+Source `white-list=true` sets proxy-routed targets to `invite` after settlement.
+Direct client-mod targets retain their existing visibility: their native online-mode
+and whitelist enforce login, and the L4 gate only serves public lkjmc targets. An
+import never makes a private direct server public; publish it explicitly after review.
 
 Hash verification establishes transfer integrity, not plugin/runtime compatibility
 or successful Minecraft startup. Keep the target stopped for review, then use a
@@ -201,3 +211,15 @@ manifest. Agent tests cover pending/stopped VM reservations, pool reserve,
 large backup grants, and a sparse export crossing 60 GiB. PostgreSQL tests cover
 admin authorization, separate owner grants, storage/VM admission, stopped import
 barriers, receipt rejection/idempotency and known/pending/Floodgate mapping.
+
+## Web workflow
+
+Hosting → Create offers every admitted exact runtime/build. Choose “Import an existing
+world” to continue to the created server’s Import tab. Creating the target does not
+start Minecraft. Once provisioning has stopped the target, a platform administrator
+supplies the prepared bundle UUID and manifest hash in that tab. Server administrators
+can watch durable byte progress (including transfers larger than 4 GiB), verification,
+and identity reservations. The browser never uploads the server tree. A server owner
+who is not a platform administrator sees the preparation instructions and progress;
+Core still rejects their `server_import` command. Progress survives host heartbeats and
+retries, and the final hash/identity report remains available after completion.

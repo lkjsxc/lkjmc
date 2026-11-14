@@ -143,10 +143,14 @@ export function JoinDetails({
                   rel="noreferrer noopener"
                   target="_blank"
                 >
-                  {profile.modpack.name ?? t("text.get_the_modpack")}
+                  {[profile.modpack.name, profile.modpack.version]
+                    .filter(Boolean)
+                    .join(" ") || t("text.get_the_modpack")}
                 </a>
               ) : (
-                profile.modpack.name
+                [profile.modpack.name, profile.modpack.version]
+                  .filter(Boolean)
+                  .join(" ")
               )}
             </dd>
           </div>

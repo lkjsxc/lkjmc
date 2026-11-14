@@ -132,7 +132,7 @@ async fn send_json(stream: &mut TcpStream, id: u32, value: &Value) -> Result<()>
     stream.write_all(&frame).await?;
     Ok(())
 }
-fn message(route: &Value) -> String {
+fn wake_message(route: &Value) -> String {
     match route["state"].as_str().unwrap_or("unavailable") {
         "starting" => format!(
             "Starting Minecraft (startup limit: {} seconds). Reconnect in 10 seconds.",
@@ -174,7 +174,7 @@ async fn connection(mut stream: TcpStream, gate: Arc<Gate>) -> Result<()> {
         let (_, request) =
             tokio::time::timeout(Duration::from_secs(5), packet(&mut stream)).await??;
         ensure!(request == [0], "Expected a status request");
-        send_json(&mut stream,0,&json!({"version":{"name":route["state"],"protocol":protocol},"players":{"online":0,"max":0},"description":{"text":message(&route)}})).await?;
+        send_json(&mut stream,0,&json!({"version":{"name":route["state"],"protocol":protocol},"players":{"online":0,"max":0},"description":{"text":wake_message(&route)}})).await?;
         if let Ok(Ok((_, ping))) =
             tokio::time::timeout(Duration::from_secs(5), packet(&mut stream)).await
         {
@@ -187,7 +187,7 @@ async fn connection(mut stream: TcpStream, gate: Arc<Gate>) -> Result<()> {
     } else {
         // Login disconnect is a JSON text component before encryption for these
         // versions. Do not hold a Forge login socket through a multi-minute boot.
-        send_json(&mut stream, 0, &json!({"text":message(&route)})).await?;
+        send_json(&mut stream, 0, &json!({"text":wake_message(&route)})).await?;
     }
     drop(permit);
     Ok(())
@@ -382,9 +382,10 @@ mod tests {
     #[test]
     fn honest_startup_and_failure_responses() {
         assert!(
-            message(&json!({"state":"starting","startup_timeout_seconds":600})).contains("600")
+            wake_message(&json!({"state":"starting","startup_timeout_seconds":600}))
+                .contains("600")
         );
-        assert!(message(&json!({"state":"error"})).contains("failed"));
-        assert!(message(&json!({"state":"sleeping"})).contains("sleeping"));
+        assert!(wake_message(&json!({"state":"error"})).contains("failed"));
+        assert!(wake_message(&json!({"state":"sleeping"})).contains("sleeping"));
     }
 }

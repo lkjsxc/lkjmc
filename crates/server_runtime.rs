@@ -39,6 +39,11 @@ pub struct Modpack {
     pub version: String,
     pub url: Option<String>,
 }
+impl Modpack {
+    pub fn listing(&self) -> Value {
+        json!({"name":self.name,"version":self.version,"link":self.url})
+    }
+}
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Component {
@@ -337,10 +342,18 @@ impl Runtime {
         args.push("nogui".into());
         Ok(args)
     }
+    pub fn reference(&self) -> String {
+        format!(
+            "{}:{}:{}",
+            self.software,
+            self.version,
+            self.loader_version.as_deref().unwrap_or("")
+        )
+    }
     pub fn capabilities(&self) -> Value {
         let proxy = !self.required_client_mods;
         json!({"loader":self.software,"loader_version":self.loader_version,"min_version":self.version,
-            "version_range":if self.required_client_mods {json!({"min":self.version,"max":self.version})} else {Value::Null},"vanilla_client":proxy,"required_client_mods":self.required_client_mods,"modpack":self.modpack,
+            "version_range":if self.required_client_mods {json!({"min":self.version,"max":self.version})} else {Value::Null},"vanilla_client":proxy,"requires_client_mods":self.required_client_mods,"modpack":self.modpack.as_ref().map(Modpack::listing),
             "description":self.description,"category":self.category,"direct_address":null,
             "proxy_join":proxy,"bedrock":proxy,"official_progression":false,"isolated_vm":true,
             "memory_profile":self.memory_profile,"default_idle_seconds":if self.required_client_mods {1800}else{self.memory_profile.idle_seconds()},"java":self.java,"startup_class":self.startup,"startup_timeout_seconds":self.startup.timeout_seconds()})

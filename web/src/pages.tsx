@@ -6,7 +6,6 @@ import { Card, Empty, Status } from "./ui";
 import { jobTarget } from "./jobs";
 import { HostingRuntimeBadge, hostingStatus } from "./hostingStatus";
 import { family, familyLabel, joinProfile, loaderName } from "./serverProfile";
-import { worldImportAvailable } from "./pendingApi";
 
 export function PageNavigation({ data }: { data: Data }) {
   const { route } = useApp();
@@ -115,6 +114,9 @@ export function ManagedList({ data }: { data: Data }) {
                 <td className="inventory-software">
                   {joinProfile(server).loader ?? loaderName(server.software)}{" "}
                   {server.version}
+                  {joinProfile(server).loaderVersion
+                    ? ` · ${joinProfile(server).loaderVersion}`
+                    : ""}
                   {joinProfile(server).needsMods && (
                     <span className="tag mods">{t("text.mods_required")}</span>
                   )}
@@ -223,6 +225,7 @@ export function CreateServer({ data }: { data: Data }) {
   const hosting: Data | undefined = data.hosting;
   const limits = hosting?.limits ?? {};
   const [preset, setPreset] = useState("");
+  const [importExisting, setImportExisting] = useState(false);
   const choices: Data[] = data.presets ?? [];
   const selected = choices.find((p) => presetKey(p) === preset) ?? choices[0];
   const custom = preset === "custom" || !selected;
@@ -293,7 +296,9 @@ export function CreateServer({ data }: { data: Data }) {
       });
       go(
         result.server_id
-          ? "/hosting/servers/" + result.server_id
+          ? "/hosting/servers/" +
+              result.server_id +
+              (importExisting ? "/import" : "")
           : "/hosting/servers",
       );
     } catch (cause) {
@@ -362,13 +367,14 @@ export function CreateServer({ data }: { data: Data }) {
                 <option value="custom">{t("text.custom_jar")}</option>
               </select>
             </label>
-            {!custom && family(selected.software) === "modded" && (
-              <p className="notice">
-                {t(
-                  "text.players_will_need_the_same_loader_and_mods_after_creati_6421c7d9f2",
-                )}
-              </p>
+            {!custom && selected.listing?.requires_client_mods === true && (
+              <p className="notice">{t("hosting.import_pack")}</p>
             )}
+            {!custom &&
+              selected.software === "fabric" &&
+              !selected.listing?.requires_client_mods && (
+                <p className="notice">{t("hosting.import_server_side")}</p>
+              )}
             {!choices.some(
               (choice) => family(choice.software) === "modded",
             ) && (
@@ -410,9 +416,9 @@ export function CreateServer({ data }: { data: Data }) {
             >
               {(
                 [
-                  [2, t("text.small_group")],
-                  [4, t("text.most_modpacks")],
-                  [8, t("text.large_modpacks")],
+                  [4, t("hosting.standard_worlds")],
+                  [8, t("hosting.large_worlds")],
+                  [12, t("hosting.client_modpacks")],
                 ] as const
               ).map(([gib, label]) => (
                 <button
@@ -420,7 +426,9 @@ export function CreateServer({ data }: { data: Data }) {
                   key={gib}
                   className="small"
                   aria-pressed={Number(draft.memory) === gib}
-                  disabled={Number(gib) > maximumMemory}
+                  disabled={
+                    Number(gib) > maximumMemory || Number(gib) < minimumMemory
+                  }
                   onClick={() => update("memory", String(gib))}
                 >
                   {gib} GiB · {label}
@@ -501,7 +509,12 @@ export function CreateServer({ data }: { data: Data }) {
             <fieldset className="choice-list">
               <legend className="sr-only">{t("text.world")}</legend>
               <label className="check-field">
-                <input type="radio" name="world-source" defaultChecked />
+                <input
+                  type="radio"
+                  name="world-source"
+                  checked={!importExisting}
+                  onChange={() => setImportExisting(false)}
+                />
                 <span>
                   {t("text.start_with_a_new_world")}
                   <small>
@@ -509,26 +522,16 @@ export function CreateServer({ data }: { data: Data }) {
                   </small>
                 </span>
               </label>
-              <label
-                className="check-field"
-                aria-disabled={!worldImportAvailable}
-              >
+              <label className="check-field">
                 <input
                   type="radio"
                   name="world-source"
-                  disabled={!worldImportAvailable}
+                  checked={importExisting}
+                  onChange={() => setImportExisting(true)}
                 />
                 <span>
                   {t("text.import_an_existing_world")}
-                  <small>
-                    {worldImportAvailable
-                      ? t(
-                          "text.upload_a_world_archive_after_the_server_is_created",
-                        )
-                      : t(
-                          "text.not_available_yet_importing_worlds_from_other_servers_is_planned",
-                        )}
-                  </small>
+                  <small>{t("hosting.import_prepare")}</small>
                 </span>
               </label>
             </fieldset>

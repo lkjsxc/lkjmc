@@ -206,5 +206,498 @@
       "connection_mode": "proxy",
       "proxy_address": null
     }
+  },
+  {
+    "name": "pinned-paper-1.21.4-232",
+    "server": {
+      "id": "pinned-paper-1.21.4-232",
+      "name": "paper",
+      "software": "paper",
+      "version": "1.21.4",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "232",
+        "min_version": "1.21.4",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.4",
+      "loader": null,
+      "loader_version": "232",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-paper-1.21.8-60",
+    "server": {
+      "id": "pinned-paper-1.21.8-60",
+      "name": "paper",
+      "software": "paper",
+      "version": "1.21.8",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "60",
+        "min_version": "1.21.8",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.8",
+      "loader": null,
+      "loader_version": "60",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-paper-1.21.11-116",
+    "server": {
+      "id": "pinned-paper-1.21.11-116",
+      "name": "paper",
+      "software": "paper",
+      "version": "1.21.11",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "116",
+        "min_version": "1.21.11",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.11",
+      "loader": null,
+      "loader_version": "116",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-paper-1.21.11-130",
+    "server": {
+      "id": "pinned-paper-1.21.11-130",
+      "name": "paper",
+      "software": "paper",
+      "version": "1.21.11",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "130",
+        "min_version": "1.21.11",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.11",
+      "loader": null,
+      "loader_version": "130",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-folia-1.21.8-6",
+    "server": {
+      "id": "pinned-folia-1.21.8-6",
+      "name": "folia",
+      "software": "folia",
+      "version": "1.21.8",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "folia",
+        "loader_version": "6",
+        "min_version": "1.21.8",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.8",
+      "loader": null,
+      "loader_version": "6",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-folia-1.21.11-14",
+    "server": {
+      "id": "pinned-folia-1.21.11-14",
+      "name": "folia",
+      "software": "folia",
+      "version": "1.21.11",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "folia",
+        "loader_version": "14",
+        "min_version": "1.21.11",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.11",
+      "loader": null,
+      "loader_version": "14",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-paper-26.2-129",
+    "server": {
+      "id": "pinned-paper-26.2-129",
+      "name": "paper",
+      "software": "paper",
+      "version": "26.2",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "129",
+        "min_version": "26.2",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "26.2",
+      "loader": null,
+      "loader_version": "129",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-purpur-26.2-2633",
+    "server": {
+      "id": "pinned-purpur-26.2-2633",
+      "name": "purpur",
+      "software": "purpur",
+      "version": "26.2",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "purpur",
+        "loader_version": "2633",
+        "min_version": "26.2",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "26.2",
+      "loader": null,
+      "loader_version": "2633",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-purpur-26.3-2637",
+    "server": {
+      "id": "pinned-purpur-26.3-2637",
+      "name": "purpur",
+      "software": "purpur",
+      "version": "26.3",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "purpur",
+        "loader_version": "2637",
+        "min_version": "26.3",
+        "category": "survival",
+        "description": "Experimental upstream build",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": "Experimental upstream build",
+      "category": "survival",
+      "min_version": "26.3",
+      "loader": null,
+      "loader_version": "2637",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-fabric-1.19.4-0.19.3",
+    "server": {
+      "id": "pinned-fabric-1.19.4-0.19.3",
+      "name": "fabric",
+      "software": "fabric",
+      "version": "1.19.4",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "fabric",
+        "loader_version": "0.19.3",
+        "min_version": "1.19.4",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.19.4",
+      "loader": "fabric",
+      "loader_version": "0.19.3",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-fabric-26.1.2-0.20.1",
+    "server": {
+      "id": "pinned-fabric-26.1.2-0.20.1",
+      "name": "fabric",
+      "software": "fabric",
+      "version": "26.1.2",
+      "capabilities": {
+        "proxy_join": false,
+        "bedrock": false,
+        "vanilla_client": false,
+        "requires_client_mods": true,
+        "loader": "fabric",
+        "loader_version": "0.20.1",
+        "min_version": "26.1.2",
+        "category": "modpack",
+        "description": "Requires the matching client modpack. Import the verified server pack separately.",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": "Requires the matching client modpack. Import the verified server pack separately.",
+      "category": "modded",
+      "min_version": "26.1.2",
+      "loader": "fabric",
+      "loader_version": "0.20.1",
+      "modpack": null,
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-forge-1.20.1-47.4.10",
+    "server": {
+      "id": "pinned-forge-1.20.1-47.4.10",
+      "name": "forge",
+      "software": "forge",
+      "version": "1.20.1",
+      "capabilities": {
+        "proxy_join": false,
+        "bedrock": false,
+        "vanilla_client": false,
+        "requires_client_mods": true,
+        "loader": "forge",
+        "loader_version": "47.4.10",
+        "min_version": "1.20.1",
+        "category": "modpack",
+        "description": "Requires the matching client modpack. Import the verified server pack separately.",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": "Requires the matching client modpack. Import the verified server pack separately.",
+      "category": "modded",
+      "min_version": "1.20.1",
+      "loader": "forge",
+      "loader_version": "47.4.10",
+      "modpack": null,
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "pinned-neoforge-1.21.1-21.1.265",
+    "server": {
+      "id": "pinned-neoforge-1.21.1-21.1.265",
+      "name": "neoforge",
+      "software": "neoforge",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": false,
+        "bedrock": false,
+        "vanilla_client": false,
+        "requires_client_mods": true,
+        "loader": "neoforge",
+        "loader_version": "21.1.265",
+        "min_version": "1.21.1",
+        "category": "modpack",
+        "description": "Requires the matching client modpack. Import the verified server pack separately.",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": "Requires the matching client modpack. Import the verified server pack separately.",
+      "category": "modded",
+      "min_version": "1.21.1",
+      "loader": "neoforge",
+      "loader_version": "21.1.265",
+      "modpack": null,
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "exact-modpack-version",
+    "server": {
+      "id": "direct",
+      "name": "Same name",
+      "software": "neoforge",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": false,
+        "direct_address": "mods.example.test:25570",
+        "modpack": {
+          "name": "Sky Pack",
+          "link": "https://example.test/pack",
+          "version": "2026.11.14"
+        },
+        "loader_version": "21.1.77",
+        "bedrock": true
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "modded",
+      "min_version": null,
+      "loader": "neoforge",
+      "loader_version": "21.1.77",
+      "modpack": {
+        "name": "Sky Pack",
+        "link": "https://example.test/pack",
+        "version": "2026.11.14"
+      },
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": "mods.example.test:25570",
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
   }
 ]

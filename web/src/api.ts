@@ -217,6 +217,8 @@ export function jobTitle(job: Data) {
   }
   const names: Record<string, string> = {
     "server.create": "text.create_a_server",
+    "server.import": "hosting.import_title",
+    "server.runtime.metadata": "text.settings",
     "server.start": "text.start_server",
     "server.stop": "text.stop_server",
     "server.logs": "text.read_logs",

@@ -278,7 +278,7 @@ pub async fn command(
                 "UPDATE servers SET capabilities=capabilities || $2,idle_seconds=$3 WHERE id=$1",
             )
             .bind(id)
-            .bind(json!({"description":description,"category":category,"modpack":modpack}))
+            .bind(json!({"description":description,"category":category,"modpack":modpack.as_ref().map(crate::server_runtime::Modpack::listing)}))
             .bind(*idle_seconds as i32)
             .execute(db)
             .await?;

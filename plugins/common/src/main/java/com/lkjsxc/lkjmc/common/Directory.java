@@ -134,13 +134,19 @@ public final class Directory {
         modded,
         string(listing, "loader"),
         string(listing, "loader_version"),
-        modpack == null ? null : string(modpack, "name"),
+        modpackLabel(modpack),
         modpack == null ? null : string(modpack, "link"),
         string(listing, "direct_address"),
         string(listing, "connection_mode"),
         string(listing, "proxy_address"),
         true,
         bedrockOk);
+  }
+
+  private static String modpackLabel(JsonObject modpack) {
+    String name = string(modpack, "name"), version = string(modpack, "version");
+    if (version == null) return name;
+    return name == null ? version : name + " " + version;
   }
 
   /** Entries grouped in category order; empty categories are left out. */

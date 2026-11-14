@@ -462,6 +462,7 @@ async fn owner_allowances_are_independent_enforce_storage_vm_and_backup_budgets(
         name: "Imported SMP".into(),
         software: "custom".into(),
         version: "old".into(),
+        loader_version: None,
         memory_mib: 4096,
         cpu_millis: 2000,
         storage_mib: size,

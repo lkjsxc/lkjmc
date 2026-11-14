@@ -36,6 +36,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       minimum_server_storage_mib:1024,minimum_server_memory_mib:512,minimum_server_cpu_millis:1000,server_cpu_step_millis:1000,
       can_create:true,creation_blocked_reason:null,
     },
+    importReport: {state:null,job_id:null,identities:[]},
     presets: [{ software: "paper", version: "1.21.11", java: 21 }],
     csrf: "fixture",
     requests: [],
@@ -353,6 +354,11 @@ export async function mountFixture(context, { language = "en", width } = {}) {
         state.server.visibility = c.visibility;
         return json({ result: { updated: true } });
       }
+      if (c.type === "server_runtime_metadata") {
+        state.server.listing = {...state.server.listing, description:c.description, category:c.category,modpack:c.modpack ? {name:c.modpack.name,version:c.modpack.version,link:c.modpack.url} : null};
+        state.server.idle_seconds = c.idle_seconds;
+        return json({result:{server_id:c.id}});
+      }
       if (c.type === "server_create") return json({result:{server_id:otherSid,state:"queued"}});
       if (
         [
@@ -505,6 +511,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       const expedition = state.expeditions.find(entry => entry.id === id) ?? Object.values(state.expeditionPages).flatMap(page=>page.expeditions ?? []).find(entry=>entry.id === id);
       return expedition ? json({expedition}) : error("Not found",404);
     }
+    if (p.endsWith("/import-report")) return json(state.importReport);
     if (p.startsWith("/api/v1/servers/")) {
       const server = p.includes(otherSid)
         ? { ...state.server, id: otherSid, name: "Second server" }

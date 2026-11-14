@@ -5,9 +5,9 @@ import { useApp } from "./App";
 import { message, messageError, t, translateError } from "./i18n";
 import { ActionForm, Card, Empty, Status } from "./ui";
 import { JoinDetails } from "./playerViews";
-import { joinProfile } from "./serverProfile";
-import { serverProfileEditable } from "./pendingApi";
+import { categoryLabel, joinProfile } from "./serverProfile";
 import { clearServerReads, useServerRead, waitForJob } from "./serverReads";
+import { BulkImport, ImportProgress } from "./serverImport";
 import { Files, clearFileDrafts } from "./hostingFiles";
 import {
   hostingActionReasons,
@@ -60,6 +60,7 @@ export function ServerTools({ data }: { data: Data }) {
       "manage-backups",
       "manage-members",
       "manage-settings",
+      "manage-import",
     ].includes(section) &&
     !admin
   )
@@ -75,6 +76,7 @@ export function ServerTools({ data }: { data: Data }) {
           {translateError(s.error)}
         </p>
       )}
+      {section === "manage-import" && <BulkImport key={s.id} server={s} />}
       {section === "manage-overview" && <HostingOverview server={s} />}
       {section === "manage-console" && <Console key={s.id} server={s} />}
       {section === "manage-logs" && <Logs key={s.id} server={s} />}
@@ -116,13 +118,7 @@ export function ServerTools({ data }: { data: Data }) {
               )}
             </p>
             <JoinDetails world={s} />
-            {!serverProfileEditable && (
-              <p className="notice">
-                {t(
-                  "text.editing_the_description_modpack_link_and_loader_details_7d8c49c960",
-                )}
-              </p>
-            )}
+            <ServerMetadataForm server={s} />
           </div>
         </section>
       )}
@@ -200,6 +196,90 @@ export function ServerTools({ data }: { data: Data }) {
     </div>
   );
 }
+function ServerMetadataForm({ server: s }: { server: Data }) {
+  const { send } = useApp();
+  const categories = [
+    "survival",
+    "creative",
+    "minigames",
+    "modded",
+    "community",
+    "other",
+  ] as const;
+  return (
+    <ActionForm
+      submit={message("hosting.metadata_save")}
+      fields={[
+        {
+          name: "description",
+          label: message("hosting.metadata_description"),
+          type: "textarea",
+          value: s.listing?.description ?? "",
+          max: 200,
+          required: false,
+        },
+        {
+          name: "category",
+          label: message("hosting.metadata_category"),
+          type: "select",
+          value: s.listing?.category ?? "other",
+          options: categories.map((value) => ({
+            value,
+            label: categoryLabel(value),
+          })),
+        },
+        {
+          name: "pack_name",
+          label: message("hosting.metadata_pack_name"),
+          value: s.listing?.modpack?.name ?? "",
+          max: 64,
+          required: false,
+          hint: message("hosting.metadata_pack_hint"),
+        },
+        {
+          name: "pack_version",
+          label: message("hosting.metadata_pack_version"),
+          value: s.listing?.modpack?.version ?? "",
+          max: 64,
+          required: false,
+        },
+        {
+          name: "pack_link",
+          label: message("hosting.metadata_pack_link"),
+          value: s.listing?.modpack?.link ?? "",
+          max: 300,
+          required: false,
+        },
+        {
+          name: "idle_seconds",
+          label: message("hosting.metadata_idle"),
+          type: "number",
+          value: s.idle_seconds ?? 600,
+          min: 60,
+          max: 86400,
+          step: 1,
+        },
+      ]}
+      onSubmit={(v) =>
+        send("server_runtime_metadata", {
+          id: s.id,
+          description: v.description,
+          category: v.category,
+          idle_seconds: Number(v.idle_seconds),
+          modpack:
+            v.pack_name || v.pack_version || v.pack_link
+              ? {
+                  name: v.pack_name,
+                  version: v.pack_version,
+                  url: v.pack_link || null,
+                }
+              : null,
+        })
+      }
+    />
+  );
+}
+
 function runtimeHeading(status: HostingStatus) {
   switch (status.game_state) {
     case "running":
@@ -399,6 +479,7 @@ function HostingOverview({ server: s }: { server: Data }) {
             <h3>{jobTitle(operation)}</h3>
             <Status value={operation.state} />
           </div>
+          <ImportProgress progress={operation.progress} />
           {operation.progress?.message && (
             <p role="status">{translateError(operation.progress.message)}</p>
           )}
@@ -460,7 +541,9 @@ function HostingOverview({ server: s }: { server: Data }) {
         <Card title={t("text.how_to_join")}>
           <JoinDetails world={s} />
         </Card>
-        {s.kind === "custom" && s.can_administer && <BackupSummary server={s} />}
+        {s.kind === "custom" && s.can_administer && (
+          <BackupSummary server={s} />
+        )}
       </div>
       <dl className="resource-grid">
         <div className="metric">
@@ -500,7 +583,8 @@ function HostingOverview({ server: s }: { server: Data }) {
           <div>
             <dt>{t("text.server_software")}</dt>
             <dd>
-              {s.software} {s.version}
+              {s.software} {s.version}{" "}
+              {s.listing?.loader_version ? `· ${s.listing.loader_version}` : ""}
             </dd>
           </div>
           <div>

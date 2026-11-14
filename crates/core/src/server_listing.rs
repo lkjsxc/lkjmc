@@ -19,6 +19,8 @@ pub enum ConnectionMode {
 #[serde(deny_unknown_fields)]
 pub struct Modpack {
     pub name: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
     pub link: Option<String>,
 }
 
@@ -123,6 +125,7 @@ pub fn project(server: &Value) -> Value {
         .as_bool()
         .unwrap_or(loader.is_some() && capabilities["vanilla_client"] != true);
     let modpack_name = text(&capabilities["modpack"]["name"], 64);
+    let modpack_version = text(&capabilities["modpack"]["version"], 64);
     let modpack_link = https_link(&capabilities["modpack"]["link"]);
     let direct_address = text(&capabilities["direct_address"], 260).filter(|a| valid_address(a));
     let category = text(&capabilities["category"], 16)
@@ -142,9 +145,10 @@ pub fn project(server: &Value) -> Value {
         min_version: version(&capabilities["min_version"]),
         loader,
         loader_version: version(&capabilities["loader_version"]),
-        modpack: if modpack_name.is_some() || modpack_link.is_some() {
+        modpack: if modpack_name.is_some() || modpack_version.is_some() || modpack_link.is_some() {
             Some(Modpack {
                 name: modpack_name,
+                version: modpack_version,
                 link: modpack_link,
             })
         } else {
@@ -221,6 +225,29 @@ mod tests {
             project(&json!({"software":"fabric","capabilities":{"requires_client_mods":false}}));
         assert_eq!(listing["loader"], "fabric");
         assert_eq!(listing["vanilla_client"], true);
+    }
+
+    #[test]
+    fn every_pinned_runtime_publishes_the_same_listing_contract() {
+        let catalog: Vec<crate::server_runtime::Runtime> =
+            serde_json::from_str(include_str!("../../../ops/server-runtimes.lock.json")).unwrap();
+        for runtime in catalog {
+            let actual = project(
+                &json!({"software":runtime.software,"version":runtime.version,"capabilities":runtime.capabilities()}),
+            );
+            let _: Listing = serde_json::from_value(actual.clone()).unwrap();
+            assert_eq!(actual["requires_client_mods"], runtime.required_client_mods);
+            assert_eq!(actual["loader_version"], json!(runtime.loader_version));
+            assert_eq!(
+                actual["connection_mode"],
+                if runtime.required_client_mods {
+                    "direct"
+                } else {
+                    "proxy"
+                }
+            );
+            assert_eq!(actual["min_version"], runtime.version);
+        }
     }
 
     #[test]

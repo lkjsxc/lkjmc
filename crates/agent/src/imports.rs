@@ -46,6 +46,14 @@ impl Worker {
                 && server["import_runtime_ref"] == job["payload"]["runtime_ref"],
             "Import target changed"
         );
+        if !server["runtime"].is_null() {
+            let runtime: crate::server_runtime::Runtime =
+                serde_json::from_value(server["runtime"].clone())?;
+            ensure!(
+                job["payload"]["runtime_ref"] == runtime.reference(),
+                "Import runtime does not match the installed runtime"
+            );
+        }
         let root = self.store.root.join("imports").join(bundle.to_string());
         for directory in [
             self.store.root.join("imports"),
@@ -120,6 +128,11 @@ impl Worker {
             let files = inventory["files"]
                 .as_array()
                 .context("Missing import files")?;
+            let mut done = 0_u64;
+            let mut last_progress = std::time::Instant::now();
+            self.client
+                .import_progress(job, "receiving", done, bytes)
+                .await?;
             for (file_index, file) in files.iter().enumerate() {
                 let chunks = file["chunks"].as_array().context("Missing file chunks")?;
                 if chunks.is_empty() {
@@ -134,7 +147,14 @@ impl Worker {
                         .incus
                         .helper(b, "import_chunk", request.clone())
                         .await?;
+                    done += chunk["bytes"].as_u64().context("Missing chunk size")?;
                     if present["present"] == true {
+                        if last_progress.elapsed().as_secs() >= 2 {
+                            self.client
+                                .import_progress(job, "receiving", done, bytes)
+                                .await?;
+                            last_progress = std::time::Instant::now();
+                        }
                         continue;
                     }
                     let checksum = chunk["sha256"].as_str().context("Missing chunk hash")?;
@@ -166,8 +186,17 @@ impl Worker {
                         .await?;
                     request["probe"] = json!(false);
                     self.incus.helper(b, "import_chunk", request).await?;
+                    if last_progress.elapsed().as_secs() >= 2 {
+                        self.client
+                            .import_progress(job, "receiving", done, bytes)
+                            .await?;
+                        last_progress = std::time::Instant::now();
+                    }
                 }
             }
+            self.client
+                .import_progress(job, "committing", bytes, bytes)
+                .await?;
             let result = self
                 .incus
                 .helper(b, "import_finish", json!({"job_id":id}))

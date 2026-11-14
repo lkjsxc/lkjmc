@@ -74,6 +74,15 @@ def verify(path):
             'production_acceptance': False}
 
 
+def import_inputs():
+    # Keep the packer's relative guest-module and policy imports usable after extraction.
+    return {
+        'import_server.py': (ROOT / 'ops/import_server.py', 0o755),
+        'guest/guest.py': (ROOT / 'ops/guest/guest.py', 0o755),
+        'guest/managed-paths.json': (ROOT / 'ops/guest/managed-paths.json', 0o644),
+    }
+
+
 def build(output, ambassador=False):
     clean()
     commit = git('rev-parse', 'HEAD')
@@ -86,7 +95,7 @@ def build(output, ambassador=False):
     env['JAVA_HOME'] = str(java)
     run(str(cargo), 'build', '--release', '--locked', '--offline', '--workspace', cwd=ROOT)
     run(str(gradle), '--no-daemon', '--max-workers=2', '-p', 'plugins',
-        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
+        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:checkLobby', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
     run('npm', 'ci', '--offline', cwd=ROOT / 'web')
     run('npm', 'run', 'build', cwd=ROOT / 'web')
     run('python3', 'scripts/game_artifacts.py', '--offline', *(['--ambassador'] if ambassador else []), cwd=ROOT)
@@ -116,8 +125,9 @@ def build(output, ambassador=False):
             add('web/' + source.relative_to(ROOT / 'web/dist').as_posix(), source)
     for source in sorted((ROOT / 'migrations').glob('*.sql')):
         add('migrations/' + source.name, source)
-    add('guest/guest.py', ROOT / 'ops/guest/guest.py', 0o755)
-    add('guest/managed-paths.json', ROOT / 'ops/guest/managed-paths.json')
+    for name, (source, mode) in import_inputs().items():
+        add(name, source, mode)
+    add('lobby/manifest.json', ROOT / 'worlds/lobby/manifest.json')
     add('guest/upgrade.py', ROOT / 'ops/guest/upgrade.py')
     add('verify-release.py', Path(__file__), 0o755)
     add('component-candidates.json', ROOT / 'ops/component-candidates.json')

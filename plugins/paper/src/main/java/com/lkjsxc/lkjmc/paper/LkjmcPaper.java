@@ -33,6 +33,7 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
   private GameEvents events;
   private IdentityOwnership ownership;
   private GameMenus menus;
+  private LobbyHooks lobbyHooks;
   private WorldLocks worldLocks;
   private DepartureGate departures;
   private boolean proxyJoin;
@@ -148,11 +149,13 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                 jobs =
                     new PaperJobs(this, spawns, claims, provenance, worldLocks, ownership, events);
                 jobs.recover();
-              } else {
-                buildLobby();
               }
               menus = new GameMenus(this, claims);
               Bukkit.getPluginManager().registerEvents(menus, this);
+              if (!official()) {
+                lobbyHooks = new LobbyHooks(this, menus);
+                Bukkit.getPluginManager().registerEvents(lobbyHooks, this);
+              }
               for (String command :
                   List.of(
                       "lkjmc",
@@ -287,27 +290,6 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     core.post("/internal/v1/observations", body);
   }
 
-  private void buildLobby() {
-    World world = Objects.requireNonNull(Bukkit.getWorld("lobby"));
-    world.setSpawnLocation(0, 66, 0);
-    world.setDifficulty(Difficulty.PEACEFUL);
-    for (int x = -20; x <= 20; x++)
-      for (int z = -20; z <= 20; z++) {
-        double radius = Math.hypot(x, z);
-        if (radius > 20) continue;
-        world
-            .getBlockAt(x, 64, z)
-            .setType(radius > 18 ? Material.SMOOTH_QUARTZ : Material.DEEPSLATE_TILES, false);
-        if (radius > 19) world.getBlockAt(x, 65, z).setType(Material.GLASS, false);
-      }
-    for (int x : new int[] {-12, 12})
-      for (int z : new int[] {-12, 12})
-        for (int y = 65; y < 70; y++)
-          world
-              .getBlockAt(x, y, z)
-              .setType(y == 69 ? Material.SEA_LANTERN : Material.QUARTZ_PILLAR, false);
-  }
-
   private Component loginMessage(UUID nativeId, String id) {
     JsonObject cached = sessions.get(nativeId);
     String language = cached == null ? "en" : CoreClient.string(cached, "language", "en");
@@ -356,7 +338,7 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                   "text.connect_through_the_lobby_after_your_session_is_verified"));
     else if (!official())
       try {
-        e.setSpawnLocation(main(() -> Bukkit.getWorld("lobby").getSpawnLocation()));
+        e.setSpawnLocation(main(() -> lobbyHooks.spawn()));
       } catch (Exception error) {
         e.getConnection()
             .disconnect(

@@ -7699,5 +7699,125 @@
   "world.category.other": {
     "source": "Other worlds",
     "params": []
+  },
+  "hosting.import_title": {
+    "source": "Import an existing server",
+    "params": []
+  },
+  "hosting.import_prepare": {
+    "source": "Choose the exact engine and build used by your source server. After creation, an administrator can import its stopped snapshot, including worlds, plugins and mods.",
+    "params": []
+  },
+  "hosting.import_transport": {
+    "source": "Large imports use a prepared bundle transferred by an administrator. World files do not pass through your browser. Keep the source snapshot and target stopped until verification completes.",
+    "params": []
+  },
+  "hosting.import_admin": {
+    "source": "A platform administrator must prepare and submit this import. Ask them to use this server ID and exact runtime.",
+    "params": []
+  },
+  "hosting.import_bundle": {
+    "source": "Prepared bundle ID",
+    "params": []
+  },
+  "hosting.import_hash": {
+    "source": "Manifest SHA-256",
+    "params": []
+  },
+  "hosting.import_runtime": {
+    "source": "Exact runtime",
+    "params": []
+  },
+  "hosting.import_submit": {
+    "source": "Verify and import",
+    "params": []
+  },
+  "hosting.import_stopped": {
+    "source": "Stop the target and finish other operations before importing. Imported files overlay the target; destination-only files remain.",
+    "params": []
+  },
+  "hosting.import_none": {
+    "source": "No import has been submitted for this server.",
+    "params": []
+  },
+  "hosting.import_verified": {
+    "source": "Files verified. Review identities and test the server privately before opening it to players. Starting Minecraft is a separate action.",
+    "params": []
+  },
+  "hosting.import_transfer": {
+    "source": "{done} GiB of {total} GiB · {phase}",
+    "params": [
+      "done",
+      "phase",
+      "total"
+    ]
+  },
+  "hosting.import_receiving": {
+    "source": "Receiving files",
+    "params": []
+  },
+  "hosting.import_committing": {
+    "source": "Verifying and installing files",
+    "params": []
+  },
+  "hosting.import_identities": {
+    "source": "Identity reservations",
+    "params": []
+  },
+  "hosting.import_pack": {
+    "source": "Players need the same Minecraft version, loader and mod pack. Each server uses either a proxy route or its own direct address; follow its connection details.",
+    "params": []
+  },
+  "hosting.import_server_side": {
+    "source": "This runtime uses server-side mods. Players can use an unmodified client through its proxy route.",
+    "params": []
+  },
+  "hosting.import_prepare_command": {
+    "source": "Prepare a bundle from a read-only, cleanly stopped server snapshot, then transfer it to the host agent’s private imports directory.",
+    "params": []
+  },
+  "hosting.standard_worlds": {
+    "source": "Standard worlds",
+    "params": []
+  },
+  "hosting.large_worlds": {
+    "source": "Large worlds",
+    "params": []
+  },
+  "hosting.client_modpacks": {
+    "source": "Client modpacks",
+    "params": []
+  },
+  "hosting.metadata_save": {
+    "source": "Save join details",
+    "params": []
+  },
+  "hosting.metadata_description": {
+    "source": "World description",
+    "params": []
+  },
+  "hosting.metadata_category": {
+    "source": "Directory category",
+    "params": []
+  },
+  "hosting.metadata_pack_name": {
+    "source": "Modpack name",
+    "params": []
+  },
+  "hosting.metadata_pack_version": {
+    "source": "Exact modpack version",
+    "params": []
+  },
+  "hosting.metadata_pack_link": {
+    "source": "Modpack link (HTTPS)",
+    "params": []
+  },
+  "hosting.metadata_idle": {
+    "source": "Sleep after inactivity (seconds)",
+    "params": []
+  },
+  "hosting.metadata_pack_hint": {
+    "source": "For a client modpack, provide its name and exact version. Leave all pack fields empty to clear it.",
+    "params": []
   }
 }

@@ -858,7 +858,9 @@ public final class GameMenus implements Listener {
   }
 
   /** The server directory: every world this player may see, with status and how to join. */
-  void servers(Player p) {
+  void servers(Player p) { servers(p, null); }
+
+  void servers(Player p, String district) {
     fetch(
         p,
         "play",
@@ -874,7 +876,8 @@ public final class GameMenus implements Listener {
           for (JsonElement value : data.getAsJsonArray("servers")) {
             JsonObject server = value.getAsJsonObject();
             if (CoreClient.string(server, "kind", "").equals("lobby")) continue;
-            worlds.add(Directory.parse(server, client, null, here));
+            Directory.Entry entry = Directory.parse(server, client, null, here);
+            if (LobbyManifest.includes(district, entry.category(), entry.modded())) worlds.add(entry);
           }
           Map<String, Directory.Entry> byId = new HashMap<>();
           worlds.forEach(w -> byId.put(w.id(), w));
@@ -893,7 +896,7 @@ public final class GameMenus implements Listener {
           }
           if (list.isEmpty())
             list.add(entry(Material.GRAY_DYE, tr(p, "game.dir.empty"), "", null));
-          menu(p, tr(p, "game.dir.title"), list, 0);
+          menu(p, tr(p, district == null ? "game.dir.title" : "game.dir.category." + district), list, 0);
         });
   }
 

@@ -228,6 +228,13 @@ public final class MessagesTest {
         var server = c.getAsJsonObject("server").deepCopy();
         server.add("listing", c.get("listing"));
         var entry = Directory.parse(server, "java", "1.21.1", null);
+        var listing = server.getAsJsonObject("listing");
+        if (listing.has("modpack") && listing.get("modpack").isJsonObject()) {
+          var pack = listing.getAsJsonObject("modpack");
+          if (pack.has("version") && !pack.get("version").isJsonNull()
+              && !entry.modpackName().contains(pack.get("version").getAsString()))
+            throw new AssertionError("Exact modpack version missing from directory card");
+        }
         equal("/go " + entry.id(), entry.directoryCommand());
         var lines = ModdedCard.lines("en", entry, true);
         for (var line : lines) {

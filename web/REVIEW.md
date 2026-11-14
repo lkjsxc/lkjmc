@@ -3,7 +3,7 @@ Player-first frontend review
 
 Design system: `src/style.css` (tokens, light/dark, shared components) and
 `src/theme.ts`. Join details for every world come from `src/serverProfile.ts`;
-features waiting for Core are typed stubs in `src/pendingApi.ts`.
+exact runtime/import and join-metadata forms use the implemented Core commands.
 
 The player workspace has four destinations: Play, Worlds, People, and Timeline. Hosting is a separate workspace and Account stays at the bottom of navigation. Hash routes use one canonical vocabulary; retired routes do not redirect. Worlds groups land, homes, achievements, storage, and economy tools around an actual world. Expeditions replaces the public Private End/adventure terminology with an explicitly temporary, participant-only experience.
 

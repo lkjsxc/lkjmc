@@ -1,3 +1,24 @@
+# Runtime, bulk import and lobby integration — 2026-11-14
+
+The merged branches now share the listing and exact runtime/build contract. Bulk
+imports bind the target runtime, publish byte progress to owners, preserve native
+direct whitelist access, and have a working Web flow. The duplicate migration 22
+is resolved as import 22 / runtimes 23. Lobby hooks read the generated manifest;
+no generator or structure was changed.
+
+See [migration readiness](../migration-readiness.md) for per-server support,
+verification, remaining acceptance gaps and precise GitOps interface changes.
+See [lobby wiring](../lobby-wiring.md) and [bulk imports](../server-import.md) for
+operator contracts. Design screens are in ignored `tmp/screens/` with a local index.
+Final local checks: 163 Rust tests, 50 Web state/API/locale/listing tests, 147
+browser fixtures, 39 CI tests and all Gradle builds/checks passed. Guest checks:
+55 passed, one sandbox ownership skip. Twenty correctly sized PNGs include all
+requested screens and two sign-in variants. All started processes are stopped.
+No commit, production access, deployment or change to another worktree was made.
+The older records below are historical and do not override this assessment.
+
+---
+
 # Web and in-game integration candidate
 
 Both 2026-11-14 redesign branches are merged in the worktree-local Git metadata.

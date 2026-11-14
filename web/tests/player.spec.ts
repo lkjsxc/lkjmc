@@ -1420,6 +1420,7 @@ test("Hosting runtime switching raises minima, preserves larger drafts, and bloc
       cpu_millis: 2000,
     },
     {
+      listing: { requires_client_mods: true },
       software: "forge",
       version: "1.20.1",
       loader_version: "47.4.10",
@@ -1447,9 +1448,7 @@ test("Hosting runtime switching raises minima, preserves larger drafts, and bloc
     "Forge 1.20.1 · 47.4.10",
   );
   await expect(form.locator(".notice")).toContainText(
-    catalogs.en[
-      "text.players_will_need_the_same_loader_and_mods_after_creati_6421c7d9f2"
-    ],
+    catalogs.en["hosting.import_pack"],
   );
   await expect(memory).toHaveValue("12");
   await expect(memory).toHaveAttribute("min", "12");

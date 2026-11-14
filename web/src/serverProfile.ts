@@ -13,7 +13,11 @@ export type ServerListing = {
   min_version: string | null;
   loader: "neoforge" | "forge" | "fabric" | "quilt" | null;
   loader_version: string | null;
-  modpack: { name: string | null; link: string | null } | null;
+  modpack: {
+    name: string | null;
+    version?: string | null;
+    link: string | null;
+  } | null;
   requires_client_mods: boolean;
   vanilla_client: boolean;
   direct_address: string | null;
@@ -87,6 +91,7 @@ export type JoinProfile = {
   needsMods: boolean;
   modpack: {
     name: string | null;
+    version?: string | null;
     link: string | null;
   } | null;
   description: string | null;
