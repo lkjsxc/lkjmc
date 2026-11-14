@@ -97,6 +97,73 @@ class BulkImport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'mismatch'):guest.import_finish(request)
         self.transfer(); self.assertTrue(guest.import_finish(request)['verified'])
 
+    def test_release_retry_after_start_does_not_require_a_stopped_game(self):
+        request = self.bundle(); guest.import_begin(request); self.transfer()
+        guest.import_finish(request)
+        guest.dispatch('import_release', request)
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')) as stopped:
+            self.assertEqual(guest.dispatch('import_release', request), {'released':True})
+            stopped.assert_not_called()
+
+    def test_present_barrier_requires_stopped_game_matching_job_and_verification(self):
+        request = self.bundle(); guest.import_begin(request)
+        marker = guest.CONTROL / 'import-block.json'
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')):
+            with self.assertRaisesRegex(ValueError, 'game is running'):
+                guest.dispatch('import_release', request)
+        with self.assertRaisesRegex(ValueError, 'Another import'):
+            guest.dispatch('import_release', {'job_id':str(uuid.uuid4())})
+        with self.assertRaisesRegex(ValueError, 'incomplete'):
+            guest.dispatch('import_release', request)
+        self.assertTrue(marker.exists())
+
+    def test_complete_report_is_bounded_before_any_destination_changes(self):
+        request = self.bundle()
+        # Valid excluded paths fit the manifest limit, but exceed the stdout limit.
+        self.manifest['excluded'] = [f'.{i:05d}-' + 'x' * 200 for i in range(30000)]
+        raw = json.dumps(self.manifest).encode()
+        self.assertLess(len(raw), guest.IMPORT_MANIFEST_MAX)
+        request['manifest_sha256'] = hashlib.sha256(raw).hexdigest()
+        (guest.CONTROL / 'incoming' / (request['job_id'] + '.manifest')).write_bytes(raw)
+        before = (guest.ROOT / 'server.properties').read_bytes()
+        guest.import_begin(request); self.transfer()
+        for _ in range(2):
+            with self.assertRaisesRegex(ValueError, 'report exceeds metadata bound'):
+                guest.import_finish(request)
+            saved = json.loads((guest.CONTROL / 'imports' / request['job_id'] / 'receipt.json').read_bytes())
+            self.assertEqual(saved['phase'], 'receiving')
+            self.assertFalse((guest.ROOT / 'world').exists())
+            self.assertFalse((guest.ROOT / 'plugins').exists())
+            self.assertEqual((guest.ROOT / 'server.properties').read_bytes(), before)
+
+    def test_report_bound_includes_the_result_envelope(self):
+        request = self.bundle(); guest.import_begin(request); self.transfer()
+        base = guest.CONTROL / 'imports' / request['job_id']
+        result = guest.import_finish(request)
+        self.assertLessEqual(len((json.dumps(result, ensure_ascii=False) + '\n').encode()), 1024 * 1024)
+        # Exercise the same guard during recovery of a verified receipt.
+        manifest = json.loads((base / 'manifest.json').read_bytes())
+        report_size = len((json.dumps(result, ensure_ascii=False) + '\n').encode())
+        # Exclusions alone fit; their complete result envelope exceeds the limit.
+        old_size = len(json.dumps(result['excluded'], ensure_ascii=False).encode())
+        manifest['excluded'] = ['.' + f'{i:05d}-' + 'x' * 193 for i in range(5000)]
+        remaining = 1024 * 1024 - report_size + old_size - len(json.dumps(manifest['excluded']).encode())
+        manifest['excluded'].extend('.' + 'x' * 199 for _ in range(remaining // 204))
+        remaining = 1024 * 1024 - report_size + old_size - len(json.dumps(manifest['excluded']).encode())
+        if remaining < 5:
+            manifest['excluded'].pop()
+            remaining += 204
+        manifest['excluded'].append('.' + 'x' * (remaining - 5))
+        self.assertLess(len(json.dumps(manifest['excluded']).encode()), 1024 * 1024)
+        (base / 'manifest.json').write_text(json.dumps(manifest))
+        accepted = guest.import_finish(request)
+        self.assertEqual(len((json.dumps(accepted, ensure_ascii=False) + '\n').encode()), 1024 * 1024)
+        self.assertEqual(guest.import_finish(request), accepted)
+        manifest['excluded'][-1] += 'x'
+        (base / 'manifest.json').write_text(json.dumps(manifest))
+        with self.assertRaisesRegex(ValueError, 'report exceeds metadata bound'):
+            guest.import_finish(request)
+
     def test_manifest_mismatch_limits_and_unsafe_paths_fail_closed(self):
         request = self.bundle()
         with self.assertRaisesRegex(ValueError, 'checksum'):guest.import_begin({**request, 'manifest_sha256':'0'*64})

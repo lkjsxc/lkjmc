@@ -370,6 +370,13 @@ pub(super) async fn failure(
     payload: &Value,
 ) -> Result<()> {
     match kind {
+        "server.import" => {
+            // failure() is reached only with effect-free or rolled-back host
+            // evidence. Remove this job's pending barrier before generic
+            // maintenance release, otherwise the import trigger restores it.
+            sqlx::query("UPDATE servers SET import_state=NULL,import_job_id=NULL,import_runtime_ref=NULL WHERE id=$1 AND import_job_id=$2 AND import_state='pending'")
+                .bind(server).bind(id).execute(&mut *db).await?;
+        }
         "asset.capture" => {
             sqlx::query("UPDATE assets SET state='cancelled',locked_claim_id=NULL WHERE id=$1 AND job_id=$2")
                 .bind(uuid(payload, "asset_id")?)

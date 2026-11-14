@@ -602,7 +602,8 @@ def inspection(request,opening):
  return {'guest_ready':True,'game_stopped':True}
 
 def run():
- if (CONTROL/'import-block.json').exists():raise ValueError('Import verification must finish before starting Minecraft')
+ # Privileged dispatch('start') checks barriers in root-private CONTROL.
+ # This launcher runs as lkjmc-game and cannot traverse that directory.
  config=json.loads(CONFIG.read_text());java=f'/opt/lkjmc/java/{config["java"]}/bin/java'
  if not (ROOT/'server.jar').is_file():raise ValueError('server.jar is not installed')
  if FIFO.exists():FIFO.unlink()
@@ -636,6 +637,7 @@ def guest_lock():
 # Administrator imports use bounded chunks, independent of the browser upload limit.
 IMPORT_CHUNK=8*1024*1024
 IMPORT_MANIFEST_MAX=32*1024*1024
+IMPORT_REPORT_MAX=1024*1024
 IMPORT_FILES_MAX=200000
 IMPORT_IDENTITY_FILES=('ops.json','whitelist.json','banned-players.json','banned-ips.json')
 IMPORT_PROPERTIES={
@@ -867,10 +869,18 @@ def import_verify_tree(tree,manifest,properties=False):
  finally:os.close(descriptor)
  return worlds
 
+def import_result(manifest,saved):
+ return {'effect':'committed','verified':True,'observed':'stopped','game_stopped':True,
+  'manifest_sha256':saved['manifest_sha256'],'runtime_ref':saved['runtime_ref'],
+  'file_count':len(manifest['files']),'bytes':manifest['bytes'],'worlds':saved['worlds'],
+  'identities':saved['identities'],'excluded':manifest['excluded'],
+  'ignored_properties':saved['ignored_properties'],'properties':saved['properties']}
+
 def import_finish(request):
  server_stopped();job,base=import_job(request)
  manifest=json.loads((base/'manifest.json').read_bytes());saved=json.loads((base/'receipt.json').read_bytes());tree=base/'tree'
- if saved['phase']=='receiving':
+ receiving=saved['phase']=='receiving'
+ if receiving:
   for path in manifest['directories']:(tree/path).mkdir(mode=0o700,parents=True,exist_ok=True)
   worlds=import_verify_tree(tree,manifest)
   identities=[]
@@ -904,7 +914,11 @@ def import_finish(request):
     text='\n'.join(filtered+[f'{k}={import_property_encode(v)}' for k,v in sorted(properties.items())])+'\n'
     property_request={'job_id':str(uuid.uuid5(uuid.UUID(job),'properties')),'path':'server.properties','text':text,'expected_sha256':snapshot(root,'server.properties')['sha256']}
   saved.update(phase='committing',property_request=property_request,worlds=worlds,identities=identities,properties=properties,ignored_properties=ignored)
-  if len(json.dumps(saved).encode())>1024*1024:raise ValueError('Import verification report exceeds metadata bound')
+ # Bound the exact public envelope (including exclusions and stdout's newline)
+ # before persisting commit intent or touching the destination, also on recovery.
+ result=import_result(manifest,saved)
+ if len((json.dumps(result,ensure_ascii=False)+'\n').encode())>IMPORT_REPORT_MAX:raise ValueError('Import verification report exceeds metadata bound')
+ if receiving:
   os.sync() # Persist verified stage contents and directory entries before commit intent.
   atomic(base/'receipt.json',saved)
  # Each rename has a deterministic backup; after power loss the same job can
@@ -936,11 +950,6 @@ def import_finish(request):
   mutation(saved['property_request'],'file_write',internal=True)
   if (tree/'server.properties').exists():os.rename(tree/'server.properties',base/'source-server.properties')
  import_verify_tree(ROOT,manifest,properties=True)
- result={'effect':'committed','verified':True,'observed':'stopped','game_stopped':True,
-  'manifest_sha256':saved['manifest_sha256'],'runtime_ref':saved['runtime_ref'],
-  'file_count':len(manifest['files']),'bytes':manifest['bytes'],'worlds':saved['worlds'],
-  'identities':saved['identities'],'excluded':manifest['excluded'],
-  'ignored_properties':saved['ignored_properties'],'properties':saved['properties']}
  saved.update(phase='verified',result=result);atomic(base/'receipt.json',saved)
  # Core still holds maintenance until it has settled identities. The agent never starts it.
  return result
@@ -966,8 +975,9 @@ def dispatch(action,request):
  elif action=='import_chunk':result=import_chunk(request)
  elif action=='import_finish':result=import_finish(request)
  elif action=='import_release':
-  server_stopped();marker=CONTROL/'import-block.json'
+  marker=CONTROL/'import-block.json'
   if marker.exists():
+   server_stopped()
    job,base=import_job(request)
    if json.loads(marker.read_bytes())['job_id']!=job:raise ValueError('Another import owns the start barrier')
    if json.loads((base/'receipt.json').read_bytes())['phase']!='verified':raise ValueError('Import verification is incomplete')
@@ -978,7 +988,10 @@ def dispatch(action,request):
   if (CONTROL/'inspection.json').exists():raise ValueError('Close file inspection before starting Minecraft')
   systemctl('start','lkjmc-game');result={'starting':True}
  elif action=='inspection_release':
-  server_stopped();(CONTROL/'inspection.json').unlink(missing_ok=True);os.sync();result={'released':True}
+  marker=CONTROL/'inspection.json'
+  if marker.exists():
+   server_stopped();marker.unlink();os.sync()
+  result={'released':True}
  elif action in ('inspection_open','inspection_close'):
   result=inspection(request,action=='inspection_open')
  elif action=='stop':

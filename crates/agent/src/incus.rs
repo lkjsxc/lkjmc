@@ -121,24 +121,13 @@ impl Incus {
         }
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        let (stdout, stderr, status) = tokio::time::timeout(
-            Duration::from_secs(
-                if args.first().is_some_and(|s| s == "export")
-                    || args.iter().any(|s| s == "import_finish")
-                {
-                    3600
-                } else {
-                    180
-                },
-            ),
-            async {
-                tokio::try_join!(
-                    bounded(stdout, 4 * 1024 * 1024),
-                    bounded(stderr, 128 * 1024),
-                    async { Ok::<_, anyhow::Error>(child.wait().await?) }
-                )
-            },
-        )
+        let (stdout, stderr, status) = tokio::time::timeout(operation_timeout(args), async {
+            tokio::try_join!(
+                bounded(stdout, 4 * 1024 * 1024),
+                bounded(stderr, 128 * 1024),
+                async { Ok::<_, anyhow::Error>(child.wait().await?) }
+            )
+        })
         .await
         .context("Incus operation timed out; reconcile before retry")??;
         ensure!(
@@ -382,6 +371,22 @@ impl Incus {
         self.run(&b.project, &args, None).await?;
         Ok(())
     }
+}
+
+fn operation_timeout(args: &[String]) -> Duration {
+    // Resuming an import hashes all staged chunks, just as finishing verifies
+    // the whole tree. Both operations need time proportional to bulk data.
+    Duration::from_secs(
+        if args.first().is_some_and(|s| s == "export")
+            || args
+                .iter()
+                .any(|s| matches!(s.as_str(), "import_begin" | "import_finish"))
+        {
+            3600
+        } else {
+            180
+        },
+    )
 }
 
 fn scoped_args(project: &str, args: &[String]) -> Result<Vec<String>> {
@@ -635,6 +640,43 @@ fn verify_acl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn resumable_import_scans_receive_the_same_bulk_timeout_as_verification() {
+        for action in [
+            "import_begin",
+            "import_finish",
+            "import_chunk",
+            "import_release",
+            "status",
+        ] {
+            let args = [
+                "exec",
+                "tenant",
+                "--",
+                "/usr/local/lib/lkjmc/guest.py",
+                action,
+            ]
+            .map(String::from);
+            let seconds = if matches!(action, "import_begin" | "import_finish") {
+                3600
+            } else {
+                180
+            };
+            assert_eq!(
+                operation_timeout(&args),
+                Duration::from_secs(seconds),
+                "{action}"
+            );
+        }
+        assert_eq!(
+            operation_timeout(&["export".into(), "tenant".into()]),
+            Duration::from_secs(3600)
+        );
+        assert_eq!(
+            operation_timeout(&["list".into()]),
+            Duration::from_secs(180)
+        );
+    }
     #[test]
     fn raw_queries_use_the_url_project_and_regular_commands_use_the_project_flag() {
         let query = vec![

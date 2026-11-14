@@ -1,4 +1,161 @@
 #[sqlx::test(migrations = "../../migrations")]
+async fn effect_free_import_failure_releases_only_its_pending_barrier(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    let replacement = account(&app, "Replacement admin", true).await;
+    let token = host_token(&app).await;
+    for banned in [false, true] {
+        let admin = account(&app, "Importer", true).await;
+        let server = custom_server(&app, owner.id).await;
+        sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1")
+            .bind(server)
+            .execute(&app.db)
+            .await
+            .unwrap();
+        let command = Command::ServerImport {
+            id: server,
+            bundle: Uuid::new_v4(),
+            manifest_sha256: "a".repeat(64),
+            runtime_ref: "runtime:original".into(),
+        };
+        let queued = run(&app, &admin, command.clone()).await;
+        sqlx::query("UPDATE accounts SET administrator=$2,banned_until=CASE WHEN $3 THEN now()+interval '1 day' END WHERE id=$1")
+            .bind(admin.id).bind(banned).bind(banned).execute(&app.db).await.unwrap();
+        let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+        let job = &leased["job"];
+        assert_eq!(job["id"], queued["job_id"]);
+        let (_, context) = host_http(
+            &app,
+            &token,
+            &format!("/internal/v1/jobs/{}/context", id(job, "id")),
+            json!({"lease_token":job["lease_token"]}),
+        )
+        .await;
+        assert!(!context["rejected"].is_null());
+        assert_eq!(context["effect"], "none");
+        let route = format!("/internal/v1/jobs/{}/ack", id(job, "id"));
+        // An uncertain failure cannot release either the DB or maintenance barrier.
+        for result in [json!({}), json!({"effect":"uncertain"})] {
+            assert_ne!(
+                host_http(
+                    &app,
+                    &token,
+                    &route,
+                    json!({"lease_token":job["lease_token"],"state":"failed","result":result})
+                )
+                .await
+                .0,
+                StatusCode::OK
+            );
+        }
+        let pending: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
+            .bind(server)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        assert_eq!(pending["import_state"], "pending");
+        assert_eq!(pending["maintenance"], true);
+        assert_eq!(pending["maintenance_job_id"], job["id"]);
+        let ack =
+            json!({"lease_token":job["lease_token"],"state":"failed","result":{"effect":"none"}});
+        assert_eq!(
+            host_http(&app, &token, &route, ack.clone()).await.0,
+            StatusCode::OK
+        );
+        let cleared: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
+            .bind(server)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        for field in [
+            "import_state",
+            "import_job_id",
+            "import_runtime_ref",
+            "maintenance_job_id",
+        ] {
+            assert!(cleared[field].is_null(), "{field}");
+        }
+        assert_eq!(cleared["maintenance"], false);
+        assert_eq!(cleared["observed"], "stopped");
+        // A replacement import is accepted, and a late duplicate failure cannot clear it.
+        let next = run(&app, &replacement, command).await;
+        assert_eq!(host_http(&app, &token, &route, ack).await.0, StatusCode::OK);
+        let pending: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
+            .bind(server)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+        assert_eq!(pending["import_state"], "pending");
+        assert_eq!(pending["import_job_id"], next["job_id"]);
+        assert_eq!(pending["maintenance"], true);
+        // Finish this effect-free fixture job so the next loop polls its own import.
+        let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+        let next_job = &leased["job"];
+        assert_eq!(next_job["id"], next["job_id"]);
+        assert_eq!(host_http(&app, &token,
+            &format!("/internal/v1/jobs/{}/ack", id(next_job, "id")),
+            json!({"lease_token":next_job["lease_token"],"state":"failed","result":{"effect":"none"}})).await.0,
+            StatusCode::OK);
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn authorized_import_keeps_its_barrier_and_can_recover_after_admin_revocation(pool: PgPool) {
+    let app = app(pool);
+    let admin = account(&app, "Importer", true).await;
+    let server = custom_server(&app, admin.id).await;
+    sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1")
+        .bind(server)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let queued = run(
+        &app,
+        &admin,
+        Command::ServerImport {
+            id: server,
+            bundle: Uuid::new_v4(),
+            manifest_sha256: "a".repeat(64),
+            runtime_ref: "runtime:original".into(),
+        },
+    )
+    .await;
+    let token = host_token(&app).await;
+    let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    assert_eq!(job["id"], queued["job_id"]);
+    let route = format!("/internal/v1/jobs/{}/context", id(job, "id"));
+    let lease = json!({"lease_token":job["lease_token"]});
+    let (status, context) = host_http(&app, &token, &route, lease.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(context["rejected"].is_null());
+    sqlx::query(
+        "UPDATE accounts SET administrator=false,banned_until=now()+interval '1 day' WHERE id=$1",
+    )
+    .bind(admin.id)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let (status, context) = host_http(&app, &token, &route, lease).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(context["rejected"].is_null());
+    assert_eq!(context["server"]["import_state"], "pending");
+    assert_eq!(context["server"]["maintenance"], true);
+    assert_eq!(host_http(&app, &token,
+        &format!("/internal/v1/jobs/{}/ack", id(job, "id")),
+        json!({"lease_token":job["lease_token"],"state":"waiting","result":{"effect":"uncertain"}})).await.0,
+        StatusCode::OK);
+    let pending: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
+        .bind(server)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(pending["import_state"], "pending");
+    assert_eq!(pending["maintenance_job_id"], job["id"]);
+    assert_eq!(pending["maintenance"], true);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn import_is_admin_only_stays_stopped_and_reports_known_pending_and_floodgate(pool: PgPool) {
     let app = app(pool);
     let admin = account(&app, "Importer", true).await;
