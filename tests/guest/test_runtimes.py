@@ -45,6 +45,160 @@ class Runtimes(unittest.TestCase):
         return dict(job_id=str(uuid.uuid4()),artifact_id=artifact,
                     sha256=runtime['sha256'],runtime=runtime)
 
+    def install_fixture(self, command, **kwargs):
+        runtime=json.loads(guest.CONFIG.read_text())['runtime']
+        stage=Path(next(arg.split('=',2)[2] for arg in command if arg.startswith('--property=WorkingDirectory=')))
+        output=stage/runtime['launch'].get('path','fabric-server-launch.jar')
+        output.parent.mkdir(parents=True,exist_ok=True)
+        output.write_bytes(b'launch fixture')
+        library=stage/'libraries/fixture/library.jar'
+        library.parent.mkdir(parents=True,exist_ok=True)
+        library.write_bytes(b'library fixture')
+
+    def component_request(self):
+        runtime=self.runtime('fabric')
+        component={**runtime['components'][0],'sha256':hashlib.sha256(b'fixture component').hexdigest()}
+        runtime['components']=[component]
+        self.prepare(runtime)
+        artifact=str(uuid.uuid4())
+        (guest.CONTROL/'incoming'/artifact).write_bytes(b'fixture component')
+        return dict(artifact_id=artifact,path=component['path'],sha256=component['sha256'])
+
+    def test_runtime_files_and_directory_entries_are_durable_before_receipts(self):
+        for kind in ('paper','forge'):
+            with self.subTest(kind=kind):
+                guest.CONFIG.unlink(missing_ok=True)
+                request=self.prepare(self.runtime(kind))
+                events=[];atomic=guest.atomic;fsync=guest.os.fsync
+                def sync(fd):
+                    fsync(fd)
+                    events.append(('sync',Path(os.readlink(f'/proc/self/fd/{fd}'))))
+                def persist(path,value):
+                    if path==guest.receipt_path(request['job_id']):events.append(('receipt',value['phase']))
+                    if path==guest.CONFIG.parent/'runtime-files.json':events.append(('manifest',None))
+                    atomic(path,value)
+                with patch.object(guest.os,'fsync',side_effect=sync), \
+                     patch.object(guest,'atomic',side_effect=persist), \
+                     patch.object(guest.subprocess,'run',side_effect=self.install_fixture):
+                    guest.runtime_build(request)
+                saved=json.loads(guest.receipt_path(request['job_id']).read_text())
+                prepared=events.index(('receipt','prepared'))
+                manifest=events.index(('manifest',None))
+                committed=events.index(('receipt','committed'))
+                for base,window in ((Path(saved['stage']),events[:prepared]),
+                                    (guest.ROOT,events[prepared:manifest])):
+                    positions={path:i for i,(event,path) in enumerate(window) if event=='sync'}
+                    for name in saved['files']:
+                        path=base/name
+                        self.assertIn(path,positions)
+                        while path!=guest.ROOT.parent:
+                            self.assertIn(path.parent,positions)
+                            self.assertLess(positions[path],positions[path.parent])
+                            path=path.parent
+                self.assertIn(('sync',guest.CONFIG.parent/'runtime-files.json'),events[manifest:committed])
+
+    def test_failed_runtime_flush_never_advances_receipt_and_retry_finishes(self):
+        for phase in ('prepared','committed'):
+            for directory in (False,True):
+                with self.subTest(phase=phase,directory=directory):
+                    guest.discard(guest.ROOT);guest.ROOT.mkdir()
+                    guest.CONFIG.unlink(missing_ok=True)
+                    request=self.prepare(self.runtime('forge'))
+                    stage=guest.ROOT.parent/'lkjmc-build'/request['job_id']
+                    base=stage if phase=='prepared' else guest.ROOT
+                    fail=base/'libraries/fixture'
+                    if not directory:fail=fail/'library.jar'
+                    fsync=guest.os.fsync
+                    def sync(fd):
+                        if Path(os.readlink(f'/proc/self/fd/{fd}'))==fail:raise OSError('simulated flush failure')
+                        fsync(fd)
+                    with patch.object(guest.subprocess,'run',side_effect=self.install_fixture) as install:
+                        with patch.object(guest.os,'fsync',side_effect=sync):
+                            with self.assertRaisesRegex(OSError,'flush failure'):guest.runtime_build(request)
+                        receipt=guest.receipt_path(request['job_id'])
+                        if phase=='prepared':self.assertFalse(receipt.exists())
+                        else:self.assertEqual(json.loads(receipt.read_text())['phase'],'prepared')
+                        self.assertEqual(guest.runtime_build(request)['effect'],'committed')
+                        self.assertEqual(install.call_count,2 if phase=='prepared' else 1)
+                    guest.verify_runtime()
+
+    def test_runtime_replays_a_partially_published_nested_manifest(self):
+        request=self.prepare(self.runtime('forge'))
+        replace=guest.os.replace
+        def interrupt(source,target):
+            replace(source,target)
+            if Path(target).is_relative_to(guest.ROOT):raise InterruptedError('power lost after rename')
+        with patch.object(guest.subprocess,'run',side_effect=self.install_fixture) as install:
+            with patch.object(guest.os,'replace',side_effect=interrupt):
+                with self.assertRaises(InterruptedError):guest.runtime_build(request)
+            self.assertEqual(json.loads(guest.receipt_path(request['job_id']).read_text())['phase'],'prepared')
+            self.assertEqual(guest.runtime_build(request)['effect'],'committed')
+            self.assertEqual(install.call_count,1)
+        guest.verify_runtime()
+
+    def test_component_partial_copy_or_bad_copy_never_publishes_and_retry_finishes(self):
+        request=self.component_request();target=guest.ROOT/request['path']
+        for failure in ('interrupted','disk full','checksum'):
+            with self.subTest(failure=failure):
+                target.unlink(missing_ok=True)
+                def copy(source,output):
+                    output.write(b'partial component')
+                    if failure=='interrupted':raise InterruptedError('interrupted copy')
+                    if failure=='disk full':raise OSError('disk full')
+                with patch.object(guest.shutil,'copyfileobj',side_effect=copy):
+                    with self.assertRaises((OSError,ValueError)):guest.runtime_component(request)
+                self.assertFalse(target.exists())
+                self.assertEqual(list(target.parent.iterdir()),[])
+                self.assertEqual(guest.runtime_component(request)['effect'],'committed')
+                self.assertEqual(guest.file_sha(target),request['sha256'])
+
+    def test_component_recovers_orphaned_stage_and_flushes_before_publication(self):
+        request=self.component_request();target=guest.ROOT/request['path']
+        target.parent.mkdir(parents=True)
+        temporary=target.with_name('.lkjmc-component-'+target.name)
+        temporary.write_bytes(b'left after process termination')
+        fsync=guest.os.fsync;replace=guest.os.replace;events=[]
+        def sync(fd):
+            fsync(fd);events.append(Path(os.readlink(f'/proc/self/fd/{fd}')))
+        def publish(source,destination):
+            self.assertEqual(destination,target)
+            self.assertEqual(guest.file_sha(Path(source)),request['sha256'])
+            self.assertEqual(Path(source).stat().st_mode & 0o777,0o644)
+            self.assertIn(Path(source),events)
+            replace(source,destination)
+            events.clear()
+        with patch.object(guest.os,'fsync',side_effect=sync), \
+             patch.object(guest.os,'replace',side_effect=publish):
+            self.assertEqual(guest.runtime_component(request)['effect'],'committed')
+        self.assertEqual(events,[target,target.parent,guest.ROOT,guest.ROOT.parent])
+        self.assertEqual(list(target.parent.iterdir()),[target])
+        with patch.object(guest.shutil,'copyfileobj') as copy:
+            guest.runtime_component(request)
+            copy.assert_not_called()
+        target.write_bytes(b'conflict')
+        with self.assertRaisesRegex(ValueError,'Existing component differs'):guest.runtime_component(request)
+
+    def test_component_flush_or_rename_failure_is_retryable(self):
+        request=self.component_request();target=guest.ROOT/request['path']
+        for failure in ('stage flush','rename','directory flush'):
+            with self.subTest(failure=failure):
+                target.unlink(missing_ok=True)
+                fsync=guest.os.fsync
+                def sync(fd):
+                    path=Path(os.readlink(f'/proc/self/fd/{fd}'))
+                    if (failure=='stage flush' and path.name.startswith('.lkjmc-component-')) or (failure=='directory flush' and path==target.parent):
+                        raise OSError('simulated flush failure')
+                    fsync(fd)
+                with patch.object(guest.os,'fsync',side_effect=sync):
+                    if failure=='rename':
+                        with patch.object(guest.os,'replace',side_effect=OSError('rename failed')):
+                            with self.assertRaises(OSError):guest.runtime_component(request)
+                    else:
+                        with self.assertRaises(OSError):guest.runtime_component(request)
+                self.assertEqual(target.exists(),failure=='directory flush')
+                self.assertEqual(guest.runtime_component(request)['effect'],'committed')
+                self.assertEqual(guest.file_sha(target),request['sha256'])
+
     def test_status_distinguishes_legacy_runner_after_helper_upgrade_from_new_startup(self):
         with patch.object(guest,'systemctl',return_value=SimpleNamespace(stdout='ActiveState=active\nResult=success\n')):
             self.assertIsNone(guest.dispatch('status',{})['ready'])

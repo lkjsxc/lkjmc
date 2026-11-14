@@ -642,6 +642,20 @@ def file_sha(path):
  if path.is_symlink() or not path.is_file() or path.stat().st_nlink!=1:raise ValueError('Runtime files must be regular single-link files')
  with path.open('rb') as source:return hashlib.file_digest(source,'sha256').hexdigest()
 
+def fsync_path(path):
+ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+ try:os.fsync(fd)
+ finally:os.close(fd)
+
+def flush_runtime_files(base,names):
+ # Persist file contents/metadata before directory entries, including newly
+ # created build/server ancestors. A receipt must never get ahead of these.
+ directories={base,ROOT.parent}
+ for name in names:
+  path=base/name;fsync_path(path)
+  directories.update(parent for parent in path.parents if parent.is_relative_to(ROOT.parent))
+ for path in sorted(directories,key=lambda p:len(p.parts),reverse=True):fsync_path(path)
+
 def verify_runtime():
  manifest=CONFIG.parent/'runtime-files.json'
  # Custom servers retain the manual jar path; managed runtimes require a build receipt.
@@ -721,6 +735,7 @@ def runtime_build(request):
     if name.endswith('.log'):continue
     raise ValueError('Unexpected installer output: '+name)
    files[name]=file_sha(path)
+  flush_runtime_files(stage,files)
   saved={'phase':'prepared','runtime':runtime,'files':files,'stage':str(stage)}
   atomic(receipt,saved)
  # Replays finish the same manifest; they never run an installer over live data.
@@ -738,7 +753,9 @@ def runtime_build(request):
    if not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Runtime target escapes server root')
    os.replace(stage/name,target)
   os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,saved['files'])
  atomic(CONFIG.parent/'runtime-files.json',{'runtime':runtime,'files':saved['files']});os.chmod(CONFIG.parent/'runtime-files.json',0o644)
+ fsync_path(CONFIG.parent/'runtime-files.json')
  saved['phase']='committed';atomic(receipt,saved)
  discard(stage);os.sync()
  return {'effect':'committed','files':len(saved['files']),'installer_sha256':runtime['sha256']}
@@ -752,8 +769,20 @@ def runtime_component(request):
  target=ROOT/request['path'];target.parent.mkdir(parents=True,exist_ok=True);os.chmod(target.parent,0o755)
  if target.is_symlink() or not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Linked component path')
  if target.exists() and file_sha(target)!=request['sha256']:raise ValueError('Existing component differs')
- if not target.exists():shutil.copyfile(source,target)
+ if not target.exists():
+  temporary=target.with_name('.lkjmc-component-'+target.name)
+  try:
+   # The guest lock serializes provisioning. An interrupted pre-publication
+   # copy is disposable; it must never become an authoritative destination.
+   temporary.unlink(missing_ok=True)
+   with temporary.open('xb') as output,source.open('rb') as stream:
+    shutil.copyfileobj(stream,output);output.flush()
+   if file_sha(temporary)!=request['sha256']:raise ValueError('Staged component checksum mismatch')
+   os.chown(temporary,0,0);os.chmod(temporary,0o644);fsync_path(temporary)
+   os.replace(temporary,target)
+  finally:temporary.unlink(missing_ok=True)
  os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,[request['path']])
  return {'effect':'committed','sha256':request['sha256']}
 
 def game_status():
