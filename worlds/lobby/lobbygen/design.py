@@ -1,11 +1,12 @@
 """The Crossing: a deterministic floating island with three distinct routes."""
 import math
+from . import finish
 
 
 def build(c):
     def radius(x, z):
         a = math.atan2(z, x)
-        return 57 + 3 * math.sin(3*a + .7) + 2 * math.sin(7*a)
+        return 55 + 5 * math.sin(3*a + .7) + 3 * math.sin(7*a) + 1.5 * math.sin(11*a + 1)
     def height(x, z):
         r = math.hypot(x, z)
         base = 70 if r <= 14 else 69 if r <= 17 else 68 if r <= 34 else 67 if r <= 37 else 66
@@ -13,16 +14,19 @@ def build(c):
         garden = r > 19 and abs(x)>9 and abs(z)>9 and not (r>34 and (abs(x)<22 and z<0 or abs(z)<17))
         return base + (max(0, round(1.3*math.sin(x*.16)*math.cos(z*.13)+.5*math.sin((x+z)*.23))) if garden else 0)
     # Terrain pass: layered surface and tapering, irregular stone underside.
-    for x in range(-62, 63):
-        for z in range(-62, 63):
+    for x in range(-65, 66):
+        for z in range(-65, 66):
             r = math.hypot(x, z)
             if r > radius(x,z): continue
             h = height(x,z)
-            depth = max(11, int  (11 + 29 * max(0, 1-r/radius(x,z))**1.15 + 1.5*math.sin(x*.24)*math.cos(z*.19)))
+            depth = max(6, int(11 + 5*math.sin(math.atan2(z,x)*5+.4) + 29 * max(0, 1-r/radius(x,z))**1.15))
             for y in range(h-depth, h+1):
                 noise = (x*19+y*31+z*43)%101
-                layer = ('stone','andesite','tuff','deepslate','cobbled_deepslate')[min(4,max(0,(h-y)//8))] if noise%7 else ('mossy_cobblestone' if y>h-12 else 'cobbled_deepslate')
-                material = (('grass_block','moss_block','coarse_dirt','podzol','rooted_dirt')[noise%5] if (math.sin(x*.23)+math.cos(z*.19)+math.sin((x+z)*.12)>1.5 and noise%5<2) else 'grass_block') if y == h else 'dirt' if y >= h-2 else ('coal_ore' if noise == 0 and y > 43 else 'iron_ore' if noise == 1 and y > 43 else layer)
+                # Alternating horizontal shelves cut back into the rim.
+                inset = (0, 2, 1, 3)[((h-y)//3)%4] if h-y > 2 else 0
+                if r > radius(x,z)-inset: continue
+                layer = ('stone','andesite','tuff','stone','deepslate')[((h-y)//3)%5] if noise%11 else ('mossy_cobblestone' if y>h-12 else 'cobbled_deepslate')
+                material = (('grass_block','moss_block','coarse_dirt','podzol','rooted_dirt')[noise%5] if (math.sin(x*.23)+math.cos(z*.19)+math.sin((x+z)*.12)>1.5 and noise%5<2) else 'grass_block') if y == h else ('dirt' if (x*7+z*11)%5<3 else 'rooted_dirt') if y >= h-1 else ('coal_ore' if noise == 0 and y > 43 else 'iron_ore' if noise == 1 and y > 43 else layer)
                 c.set(x,y,z,material)
     # Broken stone teeth and exposed roots interrupt the underside rim.
     for x, z, depth in ((-45,-24,10),(-51,15,12),(-30,42,9),(-7,53,13),
@@ -650,6 +654,11 @@ def build(c):
         x,z=round(rr*math.cos(a)),round(rr*math.sin(a)); h=height(x,z)
         if c.get(x,h+1,z) is None and c.get(x,h,z) in ('grass_block','moss_block','podzol','coarse_dirt','rooted_dirt'):
             c.set(x,h+1,z,'cobblestone_wall'); c.set(x,h+2,z,'lantern')
+    finish.terrain(c, radius, height)
+    finish.architecture(c, height)
+    finish.falls(c)
+    finish.terraces(c, radius, height)
+    finish.caves(c, radius, height)
     return {
         'spawn': {'x':0.5,'y':71.0,'z':0.5,'yaw':180.0,'pitch':0.0},
         'directory_hooks': {
@@ -658,6 +667,6 @@ def build(c):
             'creative': {'block':[-29,70,3], 'standing':[-26.5,69,3.5]},
         },
         'fall_protection': {'required':True,'rescue_below_y':45,'destination':'spawn'},
-        'region': {'min':[-72,20,-72],'max':[72,110,72]},
+        'region': {'min':[-72,10,-72],'max':[72,110,72]},
         'world': {'name':'lobby','biome':'minecraft:plains','gamerules':{'minecraft:advance_weather':'false'}},
     }
