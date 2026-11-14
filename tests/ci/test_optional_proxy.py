@@ -54,7 +54,7 @@ class OptionalProxy(unittest.TestCase):
             (root / 'ops').mkdir()
             (root / 'ops/component-candidates.json').write_text(json.dumps({'ambassador': {'sha256':hashlib.sha256(b'official-fixture').hexdigest()}}))
             (artifacts / 'ambassador.jar').write_bytes(b'official-fixture')
-            with patch.object(module,'ROOT',root), patch.object(module,'LOCAL',local), patch.object(module,'RIG',local / 'game'), patch.object(module,'cli'):
+            with patch.object(module,'ROOT',root), patch.object(module,'LOCAL',local), patch.object(module,'RIG',local / 'game'), patch.object(module,'cli'), patch.object(module,'prepare_lobby'):
                 module.setup(True)
                 proxy = local / 'game/proxy'
                 self.assertIn('announce-forge = true',(proxy / 'velocity.toml').read_text())

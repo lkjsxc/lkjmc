@@ -1,12 +1,32 @@
 #!/usr/bin/env python3
 """Private loopback Paper rig; never reuse its offline-mode configuration in production."""
-import argparse,json,os,secrets,shutil,subprocess,sys,uuid
+import argparse,hashlib,importlib.util,json,os,secrets,shutil,subprocess,sys,uuid
 from pathlib import Path
 ROOT=Path(__file__).resolve().parent.parent
 LOCAL=ROOT/'.local'
 RIG=LOCAL/'game'
 JAVA=Path(os.environ.get('JAVA_HOME',LOCAL/'toolchains'/'jdk-25.0.4.1+1'))/'bin'/'java'
 def cli(*args):subprocess.run([sys.executable,str(ROOT/'scripts/dev.py'),*args],cwd=ROOT,check=True)
+def prepare_lobby(root):
+ # This rig starts with a fresh void world. Install the real generated structure,
+ # rather than relying on terrain left behind by an earlier development run.
+ manifest=json.loads((ROOT/'worlds/lobby/manifest.json').read_text())
+ pack=root/'lobby/datapacks/lkjmc-lobby'
+ template=pack/'data/lkjmc/structure/lobby.nbt'
+ if template.exists():
+  if hashlib.sha256(template.read_bytes()).hexdigest()!=manifest['structure']['sha256']:
+   raise ValueError('Lobby fixture checksum mismatch')
+  return
+ if (root/'lobby/level.dat').exists():
+  raise ValueError('Use a fresh lobby fixture; refusing to modify an existing world')
+ spec=importlib.util.spec_from_file_location('lobby_generator',ROOT/'worlds/lobby/generate.py')
+ generator=importlib.util.module_from_spec(spec);spec.loader.exec_module(generator)
+ data,generated,_=generator.build()
+ if json.loads(json.dumps(generated))!=manifest:raise ValueError('Lobby manifest is stale')
+ template.parent.mkdir(parents=True,exist_ok=True)
+ template.write_bytes(data)
+ fmt=manifest['minecraft']['data_pack_format']
+ (pack/'pack.mcmeta').write_text(json.dumps({'pack':{'description':'lkjmc private lobby fixture','min_format':fmt,'max_format':fmt}}))
 def setup(network=False,ambassador=False):
  RIG.mkdir(parents=True,exist_ok=True,mode=0o700)
  state=RIG/'ids.json'
@@ -29,6 +49,7 @@ def setup(network=False,ambassador=False):
   for name in ['worldedit','worldguard','viaversion','viabackwards']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
   shutil.copy2(LOCAL/'artifacts'/'paper.jar',root/'paper.jar')
   primary='holding' if role=='official' else 'lobby'
+  if role=='lobby':prepare_lobby(root)
   (root/'eula.txt').write_text('eula=true\n')
   (root/'server.properties').write_text(f'server-ip=127.0.0.1\nserver-port={port}\nonline-mode=false\nenforce-secure-profile=false\nlevel-name={primary}\nallow-nether=false\nview-distance=4\nsimulation-distance=4\nspawn-protection=0\nmax-players=40\nmax-tick-time=120000\nenable-rcon=false\n')
   (root/'bukkit.yml').write_text(f'settings:\n  allow-end: false\nworlds:\n  {primary}:\n    generator: Lkjmc:void\n')

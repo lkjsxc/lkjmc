@@ -23,7 +23,7 @@ COPY game-artifacts /opt/ci/game-artifacts
 COPY ux-public/browser /opt/ci/browsers/chromium_headless_shell-1243
 COPY ux-public/paper-runtime /opt/ci/paper-runtime
 COPY upload-artifact /opt/ci/upload-artifact
-COPY check.py checkout.sh gitleaks.toml empty.gitleaksignore secret-policy.json secret_policy.py /opt/ci/lkjmc/
+COPY check.py checkout.sh gitleaks.toml empty.gitleaksignore secret_policy.py /opt/ci/lkjmc/
 COPY toolchains.lock.json ux-inputs.lock.json /opt/ci/lkjmc/
 RUN useradd --uid 1000 --create-home --home-dir /workspace --shell /bin/bash ci \
     && install -d -m 0755 -o ci -g ci /workspace /workspace/lkjsxc /workspace/lkjsxc/lkjmc \

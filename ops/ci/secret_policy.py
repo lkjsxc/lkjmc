@@ -9,6 +9,10 @@ import json
 from pathlib import Path
 import subprocess
 
+def load_policy(root):
+    """Read the exact checked-out revision's baseline, not an image snapshot."""
+    return json.loads((Path(root) / 'ops/ci/secret-policy.json').read_text())
+
 def expectations(spec, historical):
     """(commit, sha256, lines) groups a scan of the working tree or of history must match."""
     if historical:
