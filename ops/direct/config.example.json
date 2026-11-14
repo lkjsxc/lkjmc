@@ -1,0 +1,17 @@
+{
+  "core_url": "https://core.internal.example.invalid",
+  "routes": [
+    {
+      "server_id": "00000000-0000-0000-0000-000000000001",
+      "listen": "0.0.0.0:25593",
+      "public_address": "minecraft.example.invalid:25593",
+      "credential_file": "/etc/lkjmc-direct/kunshimc2.token"
+    },
+    {
+      "server_id": "00000000-0000-0000-0000-000000000002",
+      "listen": "0.0.0.0:25580",
+      "public_address": "minecraft.example.invalid:25580",
+      "credential_file": "/etc/lkjmc-direct/ashemaru.token"
+    }
+  ]
+}

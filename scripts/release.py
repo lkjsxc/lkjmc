@@ -97,7 +97,7 @@ def build(output):
             raise ValueError('Invalid release input: ' + name)
         files[name] = (source, mode)
 
-    for name in ['lkjmc-core', 'lkjmc-agent']:
+    for name in ['lkjmc-core', 'lkjmc-agent', 'lkjmc-direct']:
         add('bin/' + name, ROOT / 'target/release' / name, 0o755)
     add('plugins/shared/lkjmc-paper.jar', ROOT / 'plugins/paper/build/libs/lkjmc-paper.jar')
     add('plugins/proxy/lkjmc-velocity.jar', ROOT / 'plugins/proxy/build/libs/lkjmc-velocity.jar')
@@ -119,6 +119,10 @@ def build(output):
     add('guest/upgrade.py', ROOT / 'ops/guest/upgrade.py')
     add('verify-release.py', Path(__file__), 0o755)
     add('component-candidates.json', ROOT / 'ops/component-candidates.json')
+    add('server-runtimes.lock.json', ROOT / 'ops/server-runtimes.lock.json')
+    add('server-runtime-sources.json', ROOT / 'ops/server-runtime-sources.json')
+    add('direct/config.example.json', ROOT / 'ops/direct/config.example.json')
+    add('direct/lkjmc-direct.service', ROOT / 'ops/direct/lkjmc-direct.service')
     manifest = {'version': 1, 'git_commit': commit, 'source_timestamp': timestamp,
                 'production_acceptance': False, 'files': {name: {
                     'sha256': checksum(source), 'bytes': source.stat().st_size, 'mode': mode

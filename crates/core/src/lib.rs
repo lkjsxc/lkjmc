@@ -14,6 +14,8 @@ pub mod pages;
 pub mod player_views;
 pub mod presets;
 pub mod queries;
+#[path = "../../server_runtime.rs"]
+pub mod server_runtime;
 pub mod server_tools;
 pub mod services;
 pub mod social;
@@ -69,6 +71,7 @@ pub fn router(app: App) -> axum::Router {
         trace::TraceLayer,
     };
     Router::new()
+        .route("/internal/v1/direct/{id}", post(services::direct_route))
         .route(
             "/health/live",
             get(|| async { axum::Json(serde_json::json!({"live":true})) }),

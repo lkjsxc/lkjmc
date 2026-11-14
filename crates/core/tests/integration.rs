@@ -26,6 +26,7 @@ include!("cases/notifications.rs");
 include!("cases/timeline.rs");
 include!("cases/server_tools.rs");
 include!("cases/runtime.rs");
+include!("cases/server_runtimes.rs");
 include!("cases/join.rs");
 include!("cases/expeditions.rs");
 include!("cases/teams.rs");

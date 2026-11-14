@@ -172,7 +172,12 @@ pub fn safe_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) -> Result<Value> {
+pub async fn command(
+    app: &App,
+    db: &mut PgConnection,
+    actor: &Actor,
+    command: &Command,
+) -> Result<Value> {
     use Command::*;
     let me = actor.id;
     match command {
@@ -180,6 +185,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
             name,
             software,
             version,
+            loader_version,
             memory_mib,
             cpu_millis,
             storage_mib,
@@ -191,7 +197,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
             let version = label(version, 32)?;
             if !matches!(
                 software.as_str(),
-                "paper" | "fabric" | "forge" | "neoforge" | "custom"
+                "paper" | "purpur" | "folia" | "fabric" | "forge" | "neoforge" | "custom"
             ) {
                 return Err(Error::invalid("text.the_server_software_is_invalid"));
             }
@@ -226,9 +232,10 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                 ));
             }
             let id = Uuid::new_v4();
-            // Capabilities are populated only after the host and proxy have verified the installed runtime.
-            sqlx::query("INSERT INTO servers(id,owner,community_id,name,kind,visibility,version,software,memory_mib,cpu_millis,storage_mib) VALUES($1,$2,$3,$4,'custom',$5,$6,$7,$8,$9,$10)")
-                .bind(id).bind(me).bind(community).bind(name).bind(v).bind(version).bind(software).bind(memory_mib).bind(cpu_millis).bind(storage_mib).execute(&mut *db).await?;
+            let runtime =
+                crate::presets::select(app, software, &version, loader_version.as_deref())?;
+            sqlx::query("INSERT INTO servers(id,owner,community_id,name,kind,visibility,version,software,memory_mib,cpu_millis,storage_mib,runtime,capabilities,idle_seconds) VALUES($1,$2,$3,$4,'custom',$5,$6,$7,$8,$9,$10,$11,$12,$13)")
+                .bind(id).bind(me).bind(community).bind(name).bind(v).bind(version).bind(software).bind(memory_mib).bind(cpu_millis).bind(storage_mib).bind(runtime.map(|r| serde_json::to_value(r).expect("runtime serialization"))).bind(runtime.map(|r| {let mut c=r.capabilities();c["proxy_join"]=json!(false);c["bedrock"]=json!(false);c}).unwrap_or(json!({}))).bind(runtime.map(|r|if r.required_client_mods {1800} else {r.memory_profile.idle_seconds() as i32}).unwrap_or(600)).execute(&mut *db).await?;
             let result = job(
                 db,
                 me,
@@ -239,6 +246,42 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
             )
             .await?;
             Ok(json!({"server_id":id,"job_id":result["job_id"],"state":"queued"}))
+        }
+        ServerRuntimeMetadata {
+            id,
+            description,
+            category,
+            modpack,
+            idle_seconds,
+        } => {
+            server_permission(db, me, *id, true).await?;
+            if description.len() > 2048
+                || category.len() > 64
+                || !(60..=86400).contains(idle_seconds)
+            {
+                return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
+            }
+            if let Some(pack) = modpack {
+                if pack.name.is_empty()
+                    || pack.name.len() > 200
+                    || pack.version.is_empty()
+                    || pack.version.len() > 64
+                    || pack.url.as_ref().is_some_and(|u| {
+                        reqwest::Url::parse(u).map_or(true, |v| v.scheme() != "https")
+                    })
+                {
+                    return Err(Error::invalid("text.the_server_software_is_invalid"));
+                }
+            }
+            sqlx::query(
+                "UPDATE servers SET capabilities=capabilities || $2,idle_seconds=$3 WHERE id=$1",
+            )
+            .bind(id)
+            .bind(json!({"description":description,"category":category,"modpack":modpack}))
+            .bind(*idle_seconds as i32)
+            .execute(db)
+            .await?;
+            Ok(json!({"server_id":id}))
         }
         ServerStart { id } => {
             server_permission(db, me, *id, false).await?;

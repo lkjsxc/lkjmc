@@ -122,11 +122,15 @@ impl Incus {
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
         let (stdout, stderr, status) = tokio::time::timeout(
-            Duration::from_secs(if args.first().is_some_and(|s| s == "export") {
-                3600
-            } else {
-                180
-            }),
+            Duration::from_secs(
+                if args.first().is_some_and(|s| s == "export")
+                    || args.iter().any(|s| s == "runtime_build")
+                {
+                    3600
+                } else {
+                    180
+                },
+            ),
             async {
                 tokio::try_join!(
                     bounded(stdout, 4 * 1024 * 1024),
@@ -249,6 +253,8 @@ impl Incus {
                 | "directory_create"
                 | "operator"
                 | "install"
+                | "runtime_build"
+                | "runtime_component"
                 | "inspection_ready"
                 | "inspection_open"
                 | "inspection_close"

@@ -53,6 +53,17 @@ pub(crate) fn check_effect_lease() -> Result<()> {
         .unwrap_or(Ok(()))
 }
 
+/// Only an observed JVM exit or startup deadline is a terminal startup failure.
+/// Capacity, transport and lease errors keep their existing reconciliation path.
+#[derive(Debug)]
+struct StartupFailure(&'static str);
+impl std::fmt::Display for StartupFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for StartupFailure {}
+
 pub struct Worker {
     pub config: Config,
     pub client: Client,
@@ -228,12 +239,13 @@ impl Worker {
             let outcome = EFFECT_LEASE.scope(fence, self.execute(&job)).await;
             match outcome {
                 Ok(result) => {
-                    let state = if result["effect"] == "uncertain" {
-                        "delivery_unknown"
-                    } else {
-                        "succeeded"
+                    let state = match result["effect"].as_str() {
+                        Some("uncertain") => "delivery_unknown",
+                        Some("rolled_back") => "failed",
+                        _ => "succeeded",
                     };
-                    if let Err(e) = self.client.ack(&job, state, result, None).await {
+                    let error = (state == "failed").then_some("Minecraft startup failed or exceeded its runtime deadline. Inspect the console logs before retrying.");
+                    if let Err(e) = self.client.ack(&job, state, result, error).await {
                         tracing::warn!(error=%e,"Stored result awaits acknowledgement");
                     }
                 }
@@ -309,7 +321,7 @@ impl Worker {
             if let Some(receipt) = self.store.read::<Value>("jobs", id)? {
                 if matches!(
                     receipt["phase"].as_str(),
-                    Some("committed" | "delivery_unknown")
+                    Some("committed" | "delivery_unknown" | "rolled_back")
                 ) {
                     return Ok(receipt["result"].clone());
                 }
@@ -318,11 +330,12 @@ impl Worker {
 
         if kind == "server.create"
             && server["software"] != "custom"
-            && !self
-                .config
-                .presets
-                .iter()
-                .any(|p| server["software"] == p.software && server["version"] == p.version)
+            && !self.config.presets.iter().any(|p| {
+                server["software"] == p.software
+                    && server["version"] == p.version
+                    && (server["runtime"].is_null()
+                        || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
+            })
             && self.store.read::<Binding>("bindings", server_id)?.is_none()
         {
             let instances = self
@@ -374,8 +387,20 @@ impl Worker {
         let result = match kind {
             "server.create" => self.status_result(&binding, "stopped", server),
             "server.start" => {
-                self.start(&binding, server).await?;
-                self.status_result(&binding, "running", server)
+                match self.start(&binding, server).await {
+                    Ok(()) => self.status_result(&binding, "running", server),
+                    Err(error) if binding.custom && error.is::<StartupFailure>() => {
+                        // A failed/timed-out JVM must not stay in an automatic retry loop.
+                        // Prove rollback before Core can terminate the start job.
+                        check_effect_lease()?;
+                        self.stop(&binding).await.context(
+                            "Startup failed and stopping the VM requires reconciliation",
+                        )?;
+                        tracing::warn!(%error, "Minecraft start rolled back to a stopped VM");
+                        json!({"effect":"rolled_back","observed":"stopped"})
+                    }
+                    Err(error) => return Err(error),
+                }
             }
             "server.stop" => {
                 self.stop(&binding).await?;
@@ -514,7 +539,7 @@ impl Worker {
         };
         attempt.finish(&self.store, &result).await?;
         self.store
-            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else {"committed"},"result":result}))?;
+            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else if result["effect"]=="rolled_back" {"rolled_back"} else {"committed"},"result":result}))?;
         Ok(result)
     }
     pub(crate) fn binding(&self, id: Uuid) -> Result<Binding> {
@@ -539,15 +564,30 @@ impl Worker {
             "Servers need at least 16384 MiB of storage."
         );
         self.capacity(server, true).await?;
-        let preset = self
-            .config
-            .presets
-            .iter()
-            .find(|p| server["software"] == p.software && server["version"] == p.version);
+        let preset = self.config.presets.iter().find(|p| {
+            server["software"] == p.software
+                && server["version"] == p.version
+                && (server["runtime"].is_null()
+                    || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
+        });
         ensure!(
             preset.is_some() || server["software"] == "custom",
             "このバージョンのプリセットをホストに準備する必要があります。"
         );
+        if let Some(runtime) = preset {
+            if !self.config.development || runtime.required_client_mods {
+                ensure!(
+                    server["memory_mib"]
+                        .as_u64()
+                        .is_some_and(|m| m >= u64::from(runtime.memory_profile.memory_mib()))
+                        && server["cpu_millis"]
+                            .as_u64()
+                            .is_some_and(|c| c >= u64::from(runtime.memory_profile.cpu_millis())),
+                    "Runtime resource profile is undersized"
+                );
+                runtime.command(server["memory_mib"].as_u64().unwrap() as u32)?;
+            }
+        }
         let binding = if let Some(existing) = self.store.read::<Binding>("bindings", id)? {
             existing
         } else {
@@ -628,8 +668,12 @@ impl Worker {
         self.incus
             .push(&binding, &policy, "/usr/local/lib/lkjmc/managed-paths.json")
             .await?;
-        let secret = std::fs::read_to_string(&self.config.forwarding_secret_file)?;
-        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"forwarding_secret":secret.trim()})).await?;
+        let secret = if preset.is_some_and(|p| !p.required_client_mods) {
+            std::fs::read_to_string(&self.config.forwarding_secret_file)?
+        } else {
+            String::new()
+        };
+        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"runtime":preset,"forwarding_secret":secret.trim()})).await?;
         self.incus
             .helper(&binding, "inspection_ready", json!({}))
             .await?;
@@ -657,7 +701,31 @@ impl Worker {
                     &format!("/var/lib/lkjmc/incoming/{artifact}"),
                 )
                 .await?;
-            self.incus.helper(&binding,"install",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":server["storage_mib"]})).await?;
+            self.incus.helper(&binding,"runtime_build",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"runtime":preset})).await?;
+            for (index, component) in preset.components.iter().enumerate() {
+                let component_id = Uuid::from_u128(artifact.as_u128() ^ (index as u128 + 1));
+                let file = self
+                    .store
+                    .root
+                    .join("downloads")
+                    .join(component_id.to_string());
+                self.download(
+                    &component.url,
+                    false,
+                    &component.sha256,
+                    64 * 1024 * 1024,
+                    &file,
+                )
+                .await?;
+                self.incus
+                    .push(
+                        &binding,
+                        &file,
+                        &format!("/var/lib/lkjmc/incoming/{component_id}"),
+                    )
+                    .await?;
+                self.incus.helper(&binding,"runtime_component",json!({"job_id":component_id,"artifact_id":component_id,"sha256":component.sha256,"path":component.path})).await?;
+            }
         }
         self.incus.power(&binding, false).await?;
         Ok(binding)
@@ -779,6 +847,7 @@ impl Worker {
         }
     }
     async fn start(&self, b: &Binding, server: &Value) -> Result<()> {
+        let began = Instant::now();
         self.ensure_guest(b, server).await?;
         if b.custom {
             self.upgrade_helper(b).await?;
@@ -802,9 +871,32 @@ impl Worker {
                 .await?;
         }
         self.incus.helper(b, "start", json!({})).await?;
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let class = server
+            .get("runtime")
+            .filter(|r| !r.is_null())
+            .map(|r| serde_json::from_value::<crate::server_runtime::Runtime>(r.clone()))
+            .transpose()?
+            .map(|r| r.startup)
+            .unwrap_or_default();
+        let deadline = began + Duration::from_secs(class.timeout_seconds());
         loop {
-            if probe::minecraft(b.address).await.is_ok() {
+            let status = self.incus.helper(b, "status", json!({})).await?;
+            let phase = class.state(
+                status["elapsed_seconds"].as_u64().unwrap_or(0),
+                status["active"] == true,
+                status["ready"] == true,
+            );
+            if matches!(
+                phase,
+                crate::server_runtime::StartupState::Failed
+                    | crate::server_runtime::StartupState::TimedOut
+            ) {
+                return Err(StartupFailure(
+                    "Minecraft exited or exceeded its startup deadline; inspect the console logs",
+                )
+                .into());
+            }
+            if (status["ready"] == true || !b.custom) && probe::minecraft(b.address).await.is_ok() {
                 if b.custom {
                     return Ok(());
                 }
@@ -822,10 +914,9 @@ impl Worker {
                     return Ok(());
                 }
             }
-            ensure!(
-                Instant::now() < deadline,
-                "Minecraftの起動確認を待っています。コンソールログを確認してください。"
-            );
+            if Instant::now() >= deadline {
+                return Err(StartupFailure("Minecraft did not become ready before its startup deadline; inspect the console logs").into());
+            }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }
@@ -843,8 +934,18 @@ impl Worker {
         let mut result =
             json!({"effect":"committed","observed":state,"address":format!("{}:25565",b.address)});
         if b.custom {
-            let paper = server["software"] == "paper";
-            result["capabilities"] = json!({"proxy_join":paper,"vanilla_client":paper,"bedrock":paper,"official_progression":false,"isolated_vm":true,"java":self.config.presets.iter().find(|p|server["software"]==p.software&&server["version"]==p.version).map(|p|p.java).unwrap_or(25)});
+            if let Ok(runtime) =
+                serde_json::from_value::<crate::server_runtime::Runtime>(server["runtime"].clone())
+            {
+                let mut capabilities = runtime.capabilities();
+                // Keep mutable owner metadata and the ingress allocation in Core.
+                for key in ["description", "category", "modpack", "direct_address"] {
+                    capabilities.as_object_mut().unwrap().remove(key);
+                }
+                result["capabilities"] = capabilities;
+            } else {
+                result["capabilities"] = json!({"proxy_join":false,"vanilla_client":false,"bedrock":false,"official_progression":false,"isolated_vm":true});
+            }
         }
         result
     }
@@ -1222,7 +1323,18 @@ impl Worker {
                     .helper(&b, "inspection_ready", json!({}))
                     .await
                     .is_ok();
-            self.client.request("/internal/v1/observations",Some(json!({"server_id":b.server_id,"machine_observed":machine,"observed":if ping.is_some(){"running"}else if running && !stopped_guest{"starting"}else{"stopped"},"players":players,"metrics":{"instance":b.instance,"isolated_vm":b.custom,"minecraft_status":ping,"memory":instance["state"]["memory"],"cpu":instance["state"]["cpu"]}}))).await?;
+            let game = if running && !stopped_guest {
+                self.incus.helper(&b, "status", json!({})).await.ok()
+            } else {
+                None
+            };
+            let observed = runtime_observed(
+                running,
+                stopped_guest,
+                ping.is_some() && game.as_ref().is_some_and(|s| s["ready"] == true),
+                game.as_ref(),
+            );
+            self.client.request("/internal/v1/observations",Some(json!({"server_id":b.server_id,"machine_observed":machine,"observed":observed,"players":players,"metrics":{"instance":b.instance,"isolated_vm":b.custom,"minecraft_status":ping,"memory":instance["state"]["memory"],"cpu":instance["state"]["cpu"]}}))).await?;
         }
         Ok(())
     }
@@ -1426,5 +1538,52 @@ else: raise Exception('Read lane attempted a VM mutation')
             .await;
         // Read/observation tasks have no effect lease and retain their own bounds.
         assert!(check_effect_lease().is_ok());
+    }
+}
+
+/// A reachable VM and a live JVM do not prove Minecraft readiness.
+fn runtime_observed(
+    vm_running: bool,
+    inspecting: bool,
+    ready: bool,
+    game: Option<&Value>,
+) -> &'static str {
+    if !vm_running || inspecting {
+        "stopped"
+    } else if ready {
+        "running"
+    } else if game.is_some_and(|s| s["active"] == true) {
+        "starting"
+    } else if game.is_some_and(|s| s["failed"] == true) {
+        "error"
+    } else {
+        "unknown"
+    }
+}
+#[cfg(test)]
+mod runtime_state_tests {
+    use super::*;
+    #[test]
+    fn startup_readiness_and_failure_are_distinct() {
+        assert_eq!(runtime_observed(false, false, false, None), "stopped");
+        assert_eq!(runtime_observed(true, true, false, None), "stopped");
+        assert_eq!(
+            runtime_observed(true, false, false, Some(&json!({"active":true}))),
+            "starting"
+        );
+        assert_eq!(
+            runtime_observed(true, false, true, Some(&json!({"active":true}))),
+            "running"
+        );
+        assert_eq!(
+            runtime_observed(
+                true,
+                false,
+                false,
+                Some(&json!({"active":false,"failed":true}))
+            ),
+            "error"
+        );
+        assert_eq!(runtime_observed(true, false, false, None), "unknown");
     }
 }

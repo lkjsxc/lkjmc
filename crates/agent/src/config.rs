@@ -46,15 +46,7 @@ pub struct Config {
     #[serde(default)]
     pub development: bool,
 }
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Preset {
-    pub software: String,
-    pub version: String,
-    pub url: String,
-    pub sha256: String,
-    pub java: u32,
-}
+pub use crate::server_runtime::Runtime as Preset;
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Binding {
@@ -203,23 +195,7 @@ impl Config {
                 "Trusted instances require a separate rebuild project"
             );
         }
-        for preset in &self.presets {
-            let source = reqwest::Url::parse(&preset.url)?;
-            ensure!(
-                source.scheme() == "https"
-                    && source.username().is_empty()
-                    && source.password().is_none(),
-                "Preset downloads require HTTPS"
-            );
-            ensure!(
-                preset.sha256.len() == 64 && preset.sha256.bytes().all(|b| b.is_ascii_hexdigit()),
-                "Preset requires SHA256"
-            );
-            ensure!(
-                [8, 17, 21, 25].contains(&preset.java),
-                "Unsupported Java runtime"
-            );
-        }
+        crate::server_runtime::validate_catalog(&self.presets)?;
         Ok(())
     }
 }
