@@ -177,6 +177,13 @@ receipts remain in use. This is a full streaming export, not incremental remote
 backup. Off-host storage and an actual 55 GiB Incus export/restore acceptance test
 are still operator work; no production backup/restore is run by development tests.
 
+Restoring a snapshot reconciles its own import start barrier before reporting
+success. The guest is temporarily booted with game autostart disabled, its helper
+is updated, and only a barrier backed by that snapshot's verified import receipt
+is cleared. Missing or incomplete receipts keep the barrier and fail the restore.
+The VM is powered off again; Minecraft still requires a later explicit start,
+even when Core references a newer import than the restored snapshot.
+
 ## Development verification
 
 Use `CARGO_BUILD_JOBS=4`, `RUST_TEST_THREADS=4` and an isolated PostgreSQL 18:

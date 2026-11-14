@@ -2,6 +2,7 @@
 """Incus control-flow fixture; all effects are files alongside this executable."""
 import json
 from pathlib import Path
+import shutil
 import sys
 
 root = Path(__file__).parent
@@ -23,6 +24,16 @@ elif args[0] in ('start', 'stop'):
 elif args[0] == 'config':
     key, value = args[-1].split('=', 1)
     instance['expanded_config'][key] = value
+    path.write_text(json.dumps(instance))
+elif args[:2] == ['snapshot', 'restore']:
+    assert instance['status'] == 'Stopped'
+    shutil.rmtree(root / 'control', ignore_errors=True)
+    shutil.copytree(root / 'snapshot-control', root / 'control')
+    if (root / 'snapshot-stale-helper').exists():
+        (root / 'stale-helper').touch()
+        instance['expanded_config']['user.lkjmc.inspection-helper'] = 'a' * 64
+    if (root / 'snapshot-no-helper').exists():
+        instance['expanded_config'].pop('user.lkjmc.inspection-helper', None)
     path.write_text(json.dumps(instance))
 elif args[:2] == ['file', 'push']:
     assert instance['status'] == 'Running'
@@ -60,13 +71,29 @@ elif args[0] == 'exec':
             print(json.dumps({'effect':'committed', 'verified':True, 'game_stopped':True,
                               'observed':'stopped', 'manifest_sha256':saved['manifest_sha256'],
                               'file_count':len(manifest['files']), 'bytes':manifest['bytes']}))
-        elif action in ('import_release', 'inspection_release'):
+        elif action == 'inspection_release':
             assert not (root / 'stale-helper').exists()
             print('{"released":true}')
         elif action == 'status':
             print('{"active":false}')
-        elif action == 'start':
-            sys.exit('fixture reached Minecraft start')
+        elif action in ('import_release', 'import_restore_release', 'start'):
+            assert not (root / 'stale-helper').exists()
+            # Exercise the actual guest barrier logic across snapshot restore.
+            import importlib.util
+            spec = importlib.util.spec_from_file_location('guest', root / 'guest-source.py')
+            guest = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(guest)
+            guest.CONTROL = root / 'control'
+            def stopped():
+                if (root / 'game-active').exists():
+                    raise ValueError('game still active')
+            guest.server_stopped = stopped
+            guest.os.sync = lambda: None
+            guest.systemctl = lambda *args: sys.exit('fixture reached Minecraft start')
+            try:
+                print(json.dumps(guest.dispatch(action, request)))
+            except (ValueError, OSError) as error:
+                print(json.dumps({'error':str(error)}))
         else:
             raise AssertionError('Unexpected helper action')
     else:

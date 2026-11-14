@@ -974,11 +974,14 @@ def dispatch(action,request):
  elif action=='import_begin':result=import_begin(request)
  elif action=='import_chunk':result=import_chunk(request)
  elif action=='import_finish':result=import_finish(request)
- elif action=='import_release':
+ elif action in ('import_release','import_restore_release'):
   marker=CONTROL/'import-block.json'
   if marker.exists():
    server_stopped()
-   job,base=import_job(request)
+   # Only the authorized snapshot restore path may reconcile an older barrier.
+   # Ordinary starts must still name the import that owns the barrier.
+   restored=json.loads(marker.read_bytes())['job_id']
+   job,base=import_job({'job_id':restored} if action=='import_restore_release' else request)
    if json.loads(marker.read_bytes())['job_id']!=job:raise ValueError('Another import owns the start barrier')
    if json.loads((base/'receipt.json').read_bytes())['phase']!='verified':raise ValueError('Import verification is incomplete')
    marker.unlink();os.sync()

@@ -246,6 +246,7 @@ impl Incus {
                 | "import_chunk"
                 | "import_finish"
                 | "import_release"
+                | "import_restore_release"
                 | "inspection_ready"
                 | "inspection_open"
                 | "inspection_close"

@@ -97,6 +97,16 @@ impl Fixture {
         )
         .unwrap();
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            root.join("guest-source.py"),
+            include_bytes!("../../../ops/guest/guest.py"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("managed-paths.json"),
+            include_bytes!("../../../ops/guest/managed-paths.json"),
+        )
+        .unwrap();
         let config: Config = serde_json::from_value(json!({
             "core_url":origin,"core_address":null,"credential_file":token,"state_dir":root.join("state"),
             "operations_lock":root.join("operations.lock"),"management_manifest":null,"incus":binary,
@@ -143,6 +153,41 @@ impl Fixture {
 
     fn calls(&self) -> String {
         std::fs::read_to_string(self.root.join("calls")).unwrap_or_default()
+    }
+
+    fn snapshot(&self, phase: Option<&str>) -> (Value, Value, Uuid) {
+        let import = Uuid::new_v4();
+        let control = self.root.join("snapshot-control");
+        let receipt = control.join("imports").join(import.to_string());
+        std::fs::create_dir_all(&receipt).unwrap();
+        std::fs::write(
+            control.join("import-block.json"),
+            json!({"job_id":import}).to_string(),
+        )
+        .unwrap();
+        if let Some(phase) = phase {
+            std::fs::write(
+                receipt.join("receipt.json"),
+                json!({"phase":phase}).to_string(),
+            )
+            .unwrap();
+        }
+        let backup = Uuid::new_v4();
+        let bytes = b"fixture archive";
+        std::fs::write(
+            self.worker
+                .store
+                .root
+                .join("backups")
+                .join(format!("{backup}.tar.gz")),
+            bytes,
+        )
+        .unwrap();
+        (
+            json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}}),
+            json!({"manifest":{"server_id":self.binding.server_id,"sha256":hex::encode(Sha256::digest(bytes))}}),
+            import,
+        )
     }
 
     fn import(&mut self) -> Value {
@@ -303,4 +348,151 @@ async fn verified_import_upgrades_restored_or_previous_release_helper_before_rel
     assert!(upgrade < release);
     assert_eq!(calls.matches("\"python3\", \"-c\"").count(), 1);
     assert!(!fixture.root.join("stale-helper").exists());
+}
+
+#[tokio::test]
+async fn restoring_an_older_verified_import_reconciles_its_barrier_before_explicit_start() {
+    let mut fixture = Fixture::new().await;
+    let (job, backup, old_import) = fixture.snapshot(Some("verified"));
+    fixture.server["import_state"] = json!("verified");
+    fixture.server["import_job_id"] = json!(Uuid::new_v4());
+    assert_ne!(fixture.server["import_job_id"], json!(old_import));
+    let current = fixture
+        .root
+        .join("control/imports")
+        .join(fixture.server["import_job_id"].as_str().unwrap());
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::write(
+        current.join("receipt.json"),
+        json!({"phase":"verified"}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.root.join("control/import-block.json"),
+        json!({"job_id":fixture.server["import_job_id"]}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(fixture.root.join("snapshot-stale-helper"), "").unwrap();
+    // Restore replay must reconcile the barrier even after it has been released
+    // once. The snapshot itself always retains the old verified import barrier.
+    for _ in 0..2 {
+        let result = fixture
+            .worker
+            .restore(&job, &fixture.binding, &fixture.server, &backup)
+            .await
+            .unwrap();
+        assert_eq!(result["observed"], "stopped");
+        assert!(!fixture.root.join("control/import-block.json").exists());
+        let instance: Value =
+            serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
+                .unwrap();
+        assert_eq!(instance["status"], "Stopped");
+    }
+    let calls = fixture.calls();
+    assert!(!calls.contains("\"import_release\""));
+    assert!(!calls.contains("\"/usr/local/lib/lkjmc/guest.py\", \"start\""));
+    assert!(calls.find("\"snapshot\"").unwrap() < calls.find("\"python3\", \"-c\"").unwrap());
+    assert!(
+        calls.find("\"python3\", \"-c\"").unwrap()
+            < calls.find("\"import_restore_release\"").unwrap()
+    );
+    let error = fixture
+        .worker
+        .start(&fixture.binding, &fixture.server)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("fixture reached Minecraft start"),
+        "{error:#}"
+    );
+}
+
+#[tokio::test]
+async fn restore_preserves_unverified_barriers_and_powers_off_on_reconciliation_failure() {
+    for phase in [Some("receiving"), Some("committing"), None] {
+        let mut fixture = Fixture::new().await;
+        let (job, backup, old_import) = fixture.snapshot(phase);
+        fixture.server["import_state"] = json!("verified");
+        fixture.server["import_job_id"] = json!(Uuid::new_v4());
+        assert!(
+            fixture
+                .worker
+                .restore(&job, &fixture.binding, &fixture.server, &backup)
+                .await
+                .is_err()
+        );
+        let marker: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("control/import-block.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(marker["job_id"], json!(old_import));
+        let instance: Value =
+            serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
+                .unwrap();
+        assert_eq!(instance["status"], "Stopped");
+    }
+}
+
+#[tokio::test]
+async fn restore_without_an_import_barrier_succeeds_but_pending_core_imports_are_rejected() {
+    let mut fixture = Fixture::new().await;
+    let (job, backup, _) = fixture.snapshot(Some("verified"));
+    fixture.server["import_state"] = json!("pending");
+    assert!(
+        fixture
+            .worker
+            .restore(&job, &fixture.binding, &fixture.server, &backup)
+            .await
+            .is_err()
+    );
+    assert!(fixture.calls().is_empty());
+    fixture.server["import_state"] = Value::Null;
+    std::fs::remove_file(fixture.root.join("snapshot-control/import-block.json")).unwrap();
+    fixture
+        .worker
+        .restore(&job, &fixture.binding, &fixture.server, &backup)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn restore_never_boots_a_snapshot_without_the_disabled_autostart_marker() {
+    let fixture = Fixture::new().await;
+    let (job, backup, _) = fixture.snapshot(Some("verified"));
+    std::fs::write(fixture.root.join("snapshot-no-helper"), "").unwrap();
+    let error = fixture
+        .worker
+        .restore(&job, &fixture.binding, &fixture.server, &backup)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("disabled-autostart"),
+        "{error:#}"
+    );
+    assert!(!fixture.calls().contains("\"start\""));
+    assert!(fixture.root.join("control/import-block.json").exists());
+}
+
+#[tokio::test]
+async fn restore_barrier_release_requires_the_reviewed_helper_and_policy() {
+    let fixture = Fixture::new().await;
+    fixture
+        .worker
+        .ensure_guest(&fixture.binding, &fixture.server)
+        .await
+        .unwrap();
+    std::fs::write(fixture.root.join("stale-helper"), "").unwrap();
+    assert!(
+        fixture
+            .worker
+            .incus
+            .helper(&fixture.binding, "import_restore_release", json!({}))
+            .await
+            .is_err()
+    );
+    let calls = fixture.calls();
+    assert!(calls.contains("\"/usr/bin/sha256sum\""));
+    assert!(!calls.contains("\"import_restore_release\""));
 }

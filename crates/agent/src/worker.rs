@@ -1177,6 +1177,10 @@ impl Worker {
             b.custom && server["desired"] == "stopped" && server["observed"] == "stopped",
             "停止済みの個人サーバーだけを復元できます。"
         );
+        ensure!(
+            server["import_state"].is_null() || server["import_state"] == "verified",
+            "An incomplete import must be reconciled before restoring a backup"
+        );
         let id = uid(&job["payload"], "backup_id")?;
         let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
         ensure!(
@@ -1197,7 +1201,32 @@ impl Worker {
                 None,
             )
             .await?;
-        self.incus.verify(b, &self.incus.instance(b).await?)?;
+        let restored = self.incus.instance(b).await?;
+        self.incus.verify(b, &restored)?;
+        // This root-managed marker is published only after the helper upgrade
+        // disables autostart. Historical hashes are valid for a restore boot;
+        // the helper bytes will be upgraded before any reconciliation call.
+        ensure!(
+            restored["expanded_config"]["user.lkjmc.inspection-helper"]
+                .as_str()
+                .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Restore reconciliation requires a disabled-autostart guest snapshot"
+        );
+        // A snapshot can contain an older verified import's start barrier while
+        // Core references a later import. Reconcile the snapshot's own receipt
+        // only here, under the authorized restore, never during ordinary start.
+        let reconciled = async {
+            self.ensure_guest(b, server).await?;
+            self.upgrade_helper(b).await?;
+            self.incus.helper(b, "inspection_ready", json!({})).await?;
+            self.incus
+                .helper(b, "import_restore_release", json!({}))
+                .await?;
+            Ok::<(), anyhow::Error>(())
+        }
+        .await;
+        self.incus.power(b, false).await?;
+        reconciled?;
         Ok(self.status_result(b, "stopped", server))
     }
     pub async fn observe(&self) -> Result<()> {

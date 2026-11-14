@@ -117,6 +117,34 @@ class BulkImport(unittest.TestCase):
             guest.dispatch('import_release', request)
         self.assertTrue(marker.exists())
 
+    def test_restore_releases_snapshot_import_only_when_its_own_receipt_is_verified(self):
+        request = self.bundle(); guest.import_begin(request); self.transfer()
+        marker = guest.CONTROL / 'import-block.json'
+        receipt = guest.CONTROL / 'imports' / request['job_id'] / 'receipt.json'
+        for phase in ('receiving', 'committing'):
+            with self.subTest(phase=phase):
+                original = json.loads(receipt.read_bytes())
+                receipt.write_text(json.dumps({**original, 'phase':phase}))
+                with self.assertRaisesRegex(ValueError, 'incomplete'):
+                    guest.dispatch('import_restore_release', {})
+                self.assertTrue(marker.exists())
+        receipt.write_text(json.dumps({**original, 'phase':'receiving'}))
+        guest.import_finish(request)
+        # Core still names a later import; ordinary starts cannot release this one.
+        with self.assertRaisesRegex(ValueError, 'Another import'):
+            guest.dispatch('import_release', {'job_id':str(uuid.uuid4())})
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')):
+            with self.assertRaisesRegex(ValueError, 'game is running'):
+                guest.dispatch('import_restore_release', {})
+        self.assertTrue(marker.exists())
+        with patch.object(guest, 'systemctl') as service:
+            self.assertEqual(guest.dispatch('import_restore_release', {}), {'released':True})
+            service.assert_not_called()
+        self.assertFalse(marker.exists())
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')) as stopped:
+            self.assertEqual(guest.dispatch('import_restore_release', {}), {'released':True})
+            stopped.assert_not_called()
+
     def test_complete_report_is_bounded_before_any_destination_changes(self):
         request = self.bundle()
         # Valid excluded paths fit the manifest limit, but exceed the stdout limit.
