@@ -1,0 +1,182 @@
+{
+ "schema": 1,
+ "name": "lkjmc lobby",
+ "generator": "worlds/lobby/generate.py",
+ "minecraft": {
+  "java": "26.2",
+  "data_version": 4903,
+  "data_pack_format": 107
+ },
+ "structure": {
+  "file": "lobby.nbt",
+  "format": "minecraft:structure_template (gzip NBT)",
+  "id": "lkjmc:lobby",
+  "sha256": "44e28df9c2d6465e88424d19514f93c4fdca40b231898dab7246b39f6e19e289",
+  "bytes": 520706,
+  "origin": [
+   -67,
+   26,
+   -61
+  ],
+  "size": [
+   132,
+   77,
+   128
+  ],
+  "blocks": 183439,
+  "palette": 152,
+  "block_entities": 3,
+  "entities": 1
+ },
+ "spawn": {
+  "x": 0.5,
+  "y": 71.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "directory_hooks": {
+  "survival": {
+   "block": [
+    -3,
+    70,
+    -29
+   ],
+   "standing": [
+    -3.5,
+    69,
+    -26.5
+   ]
+  },
+  "modded": {
+   "block": [
+    29,
+    70,
+    -3
+   ],
+   "standing": [
+    26.5,
+    69,
+    -3.5
+   ]
+  },
+  "creative": {
+   "block": [
+    -29,
+    70,
+    3
+   ],
+   "standing": [
+    -26.5,
+    69,
+    3.5
+   ]
+  }
+ },
+ "fall_protection": {
+  "required": true,
+  "rescue_below_y": 45,
+  "destination": "spawn"
+ },
+ "world": {
+  "name": "lobby",
+  "biome": "minecraft:plains",
+  "gamerules": {
+   "minecraft:advance_weather": "false"
+  }
+ },
+ "protected_region": {
+  "min": [
+   -72,
+   20,
+   -72
+  ],
+  "max": [
+   72,
+   110,
+   72
+  ]
+ },
+ "safety": {
+  "ok": true,
+  "requires_fall_protection": true,
+  "hook_errors": [],
+  "reachable_positions": 9752,
+  "void_exposures": 322,
+  "leap_exposures": 1702,
+  "traps": 0,
+  "outside_region": 0,
+  "reachable_y": [
+   65.0,
+   72.0
+  ],
+  "void_examples": [
+   [
+    -57,
+    7
+   ],
+   [
+    -57,
+    8
+   ],
+   [
+    -57,
+    9
+   ],
+   [
+    -57,
+    10
+   ],
+   [
+    -57,
+    11
+   ],
+   [
+    -57,
+    12
+   ],
+   [
+    -57,
+    13
+   ],
+   [
+    -57,
+    14
+   ]
+  ],
+  "leap_examples": [
+   [
+    -57,
+    7
+   ],
+   [
+    -57,
+    8
+   ],
+   [
+    -57,
+    9
+   ],
+   [
+    -57,
+    10
+   ],
+   [
+    -57,
+    11
+   ],
+   [
+    -57,
+    12
+   ],
+   [
+    -57,
+    13
+   ],
+   [
+    -57,
+    14
+   ]
+  ]
+ }
+}
