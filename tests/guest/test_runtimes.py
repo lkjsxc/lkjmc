@@ -1,9 +1,12 @@
 """Runtime provisioning and launch boundaries; installers/systemd are simulated."""
 import hashlib
 import importlib.util
+import io
 import json
+import os
 from pathlib import Path
 import tempfile
+import threading
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -99,16 +102,135 @@ class Runtimes(unittest.TestCase):
             (stage/'libraries/pinned.jar').write_bytes(b'library')
             (stage/'run.sh').write_text('java @user_jvm_args.txt @'+runtime['launch']['path'])
             (stage/'user_jvm_args.txt').write_text('# memory is managed by lkjmc')
-        with patch.object(guest.subprocess,'run',side_effect=install) as run:
-            guest.runtime_build(request)
-            guest.runtime_build(request)
-            self.assertEqual(run.call_count,1)
+        old=os.umask(0o077)
+        try:
+            with patch.object(guest.subprocess,'run',side_effect=install) as run:
+                guest.runtime_build(request)
+                guest.runtime_build(request)
+                self.assertEqual(run.call_count,1)
+        finally:os.umask(old)
         manifest=json.loads((guest.CONFIG.parent/'runtime-files.json').read_text())
         self.assertEqual(manifest['files']['libraries/pinned.jar'],hashlib.sha256(b'library').hexdigest())
         self.assertEqual((guest.CONFIG.parent/'runtime-files.json').stat().st_mode & 0o777,0o644)
+        for path in (guest.ROOT/'libraries').rglob('*'):
+            self.assertEqual(path.stat().st_mode & 0o777,0o755 if path.is_dir() else 0o644)
         guest.verify_runtime()
         (guest.ROOT/'libraries/pinned.jar').write_bytes(b'wrong')
         with self.assertRaises(ValueError):guest.verify_runtime()
+
+    def test_installer_can_traverse_fresh_and_existing_build_parent_under_private_umask(self):
+        base=guest.ROOT.parent/'lkjmc-build'
+        for kind in ('fabric','forge','neoforge'):
+            for existing in (False,True):
+                with self.subTest(kind=kind,existing=existing):
+                    guest.discard(base)
+                    guest.CONFIG.unlink(missing_ok=True)
+                    request=self.prepare(self.runtime(kind))
+                    if existing:base.mkdir(mode=0o700)
+                    def install(command,**kwargs):
+                        stage=Path(next(arg.split('=',2)[2] for arg in command if arg.startswith('--property=WorkingDirectory=')))
+                        # The parent belongs to root; the installer owns only stage.
+                        self.assertEqual(base.stat().st_mode & 0o777,0o755)
+                        self.assertEqual(stage.stat().st_mode & 0o777,0o700)
+                        self.assertEqual((stage/'installer.jar').read_bytes(),b'fixture installer')
+                        raise InterruptedError('stop after verifying installer access')
+                    old=os.umask(0o077)
+                    try:
+                        with patch.object(guest.subprocess,'run',side_effect=install) as run:
+                            with self.assertRaises(InterruptedError):guest.runtime_build(request)
+                            run.assert_called_once()
+                    finally:os.umask(old)
+
+    def test_all_pinned_runtime_outputs_reject_file_operations_before_preparation(self):
+        for kind in ('paper','purpur','folia','fabric','forge','neoforge'):
+            with self.subTest(kind=kind):
+                guest.CONFIG.unlink(missing_ok=True)
+                runtime=self.runtime(kind)
+                upload=self.prepare(runtime)
+                # Every allowed installer output must remain immutable to tenant tools.
+                for path in ('server.jar','fabric-server-launch.jar','fabric-server-launcher.properties',
+                             'libraries/pinned.jar','run.sh','run.bat','user_jvm_args.txt',
+                             *(c['path'] for c in runtime['components'])):
+                    target=guest.ROOT/path
+                    target.parent.mkdir(parents=True,exist_ok=True)
+                    for action in ('install','file_write','file_delete','directory_create'):
+                        target.write_bytes(b'pinned bytes')
+                        request=dict(job_id=str(uuid.uuid4()),path=path,kind='jar',text='changed',
+                                     artifact_id=upload['artifact_id'],sha256=upload['sha256'],storage_mib=1024,
+                                     expected_sha256=hashlib.sha256(b'pinned bytes').hexdigest())
+                        with self.subTest(path=path,action=action):
+                            with self.assertRaisesRegex(ValueError,'protected'):
+                                guest.dispatch(action,request)
+                            self.assertFalse(guest.receipt_path(request['job_id']).exists())
+                            self.assertEqual(target.read_bytes(),b'pinned bytes')
+                self.assertTrue(guest.protected('SERVER.JAR'))
+                self.assertTrue(guest.protected('server.jar/child'))
+
+    def test_unmanaged_custom_server_retains_root_jar_upload_and_file_operations(self):
+        guest.runtime_configuration(21,2048,'custom')
+        for data in (b'original jar',b'replacement jar'):
+            artifact=str(uuid.uuid4())
+            (guest.CONTROL/'incoming'/artifact).write_bytes(data)
+            request=dict(job_id=str(uuid.uuid4()),artifact_id=artifact,path='server.jar',
+                         kind='jar',sha256=hashlib.sha256(data).hexdigest())
+            self.assertEqual(guest.dispatch('install',request)['effect'],'committed')
+            self.assertEqual((guest.ROOT/'server.jar').read_bytes(),data)
+            guest.verify_runtime()
+        request=dict(job_id=str(uuid.uuid4()),path='server.jar',text='custom jar',
+                     expected_sha256=hashlib.sha256(data).hexdigest())
+        self.assertEqual(guest.dispatch('file_write',request)['effect'],'committed')
+        self.assertEqual(guest.file_read({'path':'server.jar'})['text'],'custom jar')
+        request.update(job_id=str(uuid.uuid4()),expected_sha256=hashlib.sha256(b'custom jar').hexdigest())
+        self.assertEqual(guest.dispatch('file_delete',request)['effect'],'committed')
+        self.assertFalse((guest.ROOT/'server.jar').exists())
+
+    def test_runner_drains_buffered_exit_diagnostics_before_returning_child_status(self):
+        guest.runtime_configuration(21,2048,'custom')
+        (guest.ROOT/'server.jar').write_bytes(b'custom jar')
+        for code in (0,1):
+            with self.subTest(code=code):
+                waiting=threading.Event();buffered=threading.Event();release=threading.Event()
+                finished=threading.Event();drained=threading.Event()
+                result=[];errors=[];journal=io.StringIO()
+                prefix='Done (1.0s)! For help, type "help"\n' if code==0 else 'Exception in thread "main"\n'
+                def output():
+                    yield prefix
+                    buffered.set()
+                    if not release.wait(5):raise TimeoutError('test output reader was not released')
+                    yield 'Exception during shutdown\n'
+                    yield 'final diagnostic without newline'
+                    drained.set()
+                def wait():
+                    waiting.set()
+                    return code
+                child=SimpleNamespace(stdout=output(),wait=wait)
+                def run():
+                    try:result.append(guest.run())
+                    except BaseException as error:errors.append(error)
+                    finally:finished.set()
+                def console_stream(fd):
+                    os.close(fd)
+                    return io.StringIO('')
+                with patch.object(guest.subprocess,'Popen',return_value=child), \
+                     patch.object(guest.sys,'stdout',journal), \
+                     patch.object(guest.signal,'signal'), \
+                     patch.object(guest.os,'fdopen',side_effect=console_stream):
+                    runner=threading.Thread(target=run)
+                    runner.start()
+                    try:
+                        self.assertTrue(waiting.wait(5))
+                        self.assertTrue(buffered.wait(5))
+                        self.assertFalse(finished.wait(0.1),'runner returned while JVM diagnostics were buffered')
+                    finally:
+                        release.set()
+                        runner.join(5)
+                        self.assertTrue(drained.wait(5))
+                self.assertFalse(runner.is_alive())
+                self.assertEqual(errors,[])
+                self.assertEqual(result,[code])
+                self.assertEqual(journal.getvalue(),prefix+'Exception during shutdown\nfinal diagnostic without newline')
+                self.assertEqual((guest.FIFO.parent/'ready').is_file(),code==0)
+                self.assertFalse(guest.FIFO.exists())
 
     def test_bad_input_pin_never_executes_an_installer(self):
         request=self.prepare(self.runtime('neoforge'))

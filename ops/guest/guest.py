@@ -182,7 +182,12 @@ PASSIVE=('logs','files','file_read')
 MANAGED_PATHS=json.loads(Path(__file__).with_name('managed-paths.json').read_text())
 def protected(value):
  value=value.lower()
- return any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS)
+ if any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS):return True
+ # Root jars are pinned for managed runtimes, including Fabric's game jar.
+ # Custom/legacy servers without a descriptor retain manual jar installation.
+ if (value=='server.jar' or value.startswith('server.jar/')) and CONFIG.is_file():
+  return json.loads(CONFIG.read_text()).get('runtime') is not None
+ return False
 
 def validate_path(value,root=False,internal=False):
  if root and value=='':return value
@@ -682,6 +687,7 @@ def runtime_build(request):
   base=ROOT.parent/'lkjmc-build'
   if base.is_symlink():raise ValueError('Linked build directory')
   base.mkdir(mode=0o755,exist_ok=True)
+  os.chmod(base,0o755) # mkdir's mode is masked by the root helper's private umask.
   stage=base/job
   if stage.exists():discard(stage)
   stage.mkdir(mode=0o700);owner(stage)
@@ -771,7 +777,7 @@ def run():
   for line in child.stdout:
    sys.stdout.write(line);sys.stdout.flush()
    if re.search(r'Done \(.*\)! For help, type',line):ready.touch(mode=0o600)
- threading.Thread(target=output,daemon=True).start()
+ output_thread=threading.Thread(target=output,daemon=True);output_thread.start()
  lock=threading.Lock()
  def send(line):
   with lock:
@@ -784,7 +790,7 @@ def run():
  threading.Thread(target=reader,daemon=True).start()
  signal.signal(signal.SIGTERM,lambda *_:send('stop'))
  signal.signal(signal.SIGINT,lambda *_:send('stop'))
- code=child.wait();FIFO.unlink(missing_ok=True);return code
+ code=child.wait();output_thread.join();FIFO.unlink(missing_ok=True);return code
 
 @contextlib.contextmanager
 def guest_lock():
