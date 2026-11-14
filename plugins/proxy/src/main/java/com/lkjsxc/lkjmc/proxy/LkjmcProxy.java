@@ -275,7 +275,7 @@ public final class LkjmcProxy {
                 Directory.Entry world = selected.get();
                 if (CoreClient.string(s.data, "client", "java").equals("bedrock")) {
                   player.disconnect(
-                      screen(player, Messages.text(language(player), "game.modded.bedrock")));
+                      screen(player, SystemMessage.of("game.modded.bedrock")));
                   return;
                 }
                 destination = UUID.fromString(world.id());
@@ -289,8 +289,7 @@ public final class LkjmcProxy {
             player.disconnect(
                 screen(
                     player,
-                    Messages.text(
-                        language(player), "text.the_lobby_is_unavailable_please_reconnect")));
+                    SystemMessage.of("text.the_lobby_is_unavailable_please_reconnect")));
           }
         });
   }
@@ -1599,9 +1598,13 @@ public final class LkjmcProxy {
   }
 
   private Component screen(Player player, String encoded) {
+    return screen(player, SystemMessage.decode(encoded));
+  }
+
+  private Component screen(Player player, SystemMessage message) {
     return Chat.screen(
         Messages.text(language(player), "game.disconnect.title"),
-        Messages.error(language(player), encoded));
+        Messages.render(language(player), message));
   }
 
   private void tell(Player player, String encoded) {

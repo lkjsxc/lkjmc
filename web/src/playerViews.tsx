@@ -216,7 +216,7 @@ function ConnectPanel({ play, worlds }: { play?: Data; worlds: Data[] }) {
     me.account.identities?.some((identity: Data) =>
       ["java", "bedrock"].includes(identity.issuer),
     );
-  const bedrock = worlds.some((world) => world.capabilities?.bedrock);
+  const bedrock = worlds.some((world) => joinProfile(world).bedrock);
   return (
     <section className="connect-panel" aria-labelledby="connect-title">
       <div>

@@ -29,7 +29,12 @@ for (const c of cases)
     const profile = joinProfile(
       {
         ...c.server,
-        capabilities: { client_mods: true, direct_address: "wrong.test" },
+        capabilities: {
+          client_mods: true,
+          direct_address: "wrong.test",
+          bedrock: !c.listing.bedrock,
+          loader: "wrong-loader",
+        },
         listing: c.listing,
       },
       "lobby.example.test",
@@ -42,6 +47,7 @@ for (const c of cases)
     assert.equal(profile.loaderVersion, l.loader_version);
     assert.deepEqual(JSON.parse(JSON.stringify(profile.modpack)), l.modpack);
     assert.equal(profile.bedrock, l.bedrock);
+    assert.equal(profile.editions, l.bedrock ? "Java · Bedrock" : "Java");
     assert.equal(profile.connectionMode, l.connection_mode);
     assert.equal(
       profile.address,

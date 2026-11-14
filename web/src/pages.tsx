@@ -113,7 +113,7 @@ export function ManagedList({ data }: { data: Data }) {
                     : "—"}
                 </td>
                 <td className="inventory-software">
-                  {loaderName(server.capabilities?.loader ?? server.software)}{" "}
+                  {joinProfile(server).loader ?? loaderName(server.software)}{" "}
                   {server.version}
                   {joinProfile(server).needsMods && (
                     <span className="tag mods">{t("text.mods_required")}</span>

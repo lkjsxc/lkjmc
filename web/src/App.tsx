@@ -69,7 +69,7 @@ import {
   type Route,
 } from "./routes";
 import { ManagedList, CreateServer, AdminHome, PageNavigation } from "./pages";
-import { loaderName } from "./serverProfile";
+import { joinProfile, loaderName } from "./serverProfile";
 import { Inbox, Social, Life, Market, Settings, Admin } from "./views";
 
 type DialogSpec = {
@@ -897,17 +897,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                 <div className="hosting-identity">
                   <div className="hosting-identity-main">
                     <span>
-                      {loaderName(
-                        data.server.capabilities?.loader ??
-                          data.server.software,
-                      )}{" "}
+                      {joinProfile(data.server).loader ??
+                        loaderName(data.server.software)}{" "}
                       {data.server.version}
                     </span>
-                    <span>
-                      {data.server.capabilities?.bedrock
-                        ? "Java · Bedrock"
-                        : "Java"}
-                    </span>
+                    <span>{joinProfile(data.server).editions}</span>
                   </div>
                   <div className="hosting-identity-status">
                     <HostingRuntimeBadge server={data.server} />

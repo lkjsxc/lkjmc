@@ -35,3 +35,14 @@ val checkJoinPolicy = tasks.register<JavaExec>("checkJoinPolicy") {
     systemProperty("listingContract", rootProject.file("../tests/contracts/server-listing.json").absolutePath)
 }
 tasks.check { dependsOn(checkJoinPolicy) }
+
+// Exercise Velocity event handlers against the same provided APIs used in production.
+sourceSets.test { compileClasspath += configurations.compileClasspath.get() }
+val checkInitialConnection = tasks.register<JavaExec>("checkInitialConnection") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.proxy.InitialConnectionTest")
+    systemProperty("java.io.tmpdir", temporaryDir.absolutePath)
+    jvmArgs("-XX:-UsePerfData")
+}
+tasks.check { dependsOn(checkInitialConnection) }

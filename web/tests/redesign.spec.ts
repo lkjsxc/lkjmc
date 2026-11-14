@@ -32,6 +32,78 @@ async function stubClipboard(page: Page) {
   });
 }
 
+for (const scenario of [
+  { name: "modded", listing: modded, capability: true, edition: "Java" },
+  {
+    name: "Bedrock compatible",
+    listing: { ...modded, requires_client_mods: false, bedrock: true },
+    capability: false,
+    edition: "Java · Bedrock",
+  },
+  { name: "unlisted", listing: undefined, capability: true, edition: "Java" },
+]) {
+  test(`${scenario.name} edition badges follow the sanitized listing`, async ({
+    context,
+    page,
+  }) => {
+    const state = await mountFixture(context);
+    state.server.listing = scenario.listing;
+    state.server.capabilities.bedrock = scenario.capability;
+    await page.goto(url("/play"));
+    await expect(page.locator(".connect-panel .tag")).toHaveText(
+      scenario.edition,
+    );
+    await expect(
+      page.locator(".world-card .world-tags .tag:first-child"),
+    ).toHaveText([scenario.edition, scenario.edition]);
+    await page.goto(url(`/hosting/servers/${sid}`));
+    await expect(
+      page.locator(".hosting-identity-main > span").nth(1),
+    ).toHaveText(scenario.edition);
+    await page.goto(url(`/worlds/${sid}`));
+    await expect(
+      page
+        .locator(".details-list > div")
+        .filter({ has: page.locator("dt", { hasText: /^Edition$/ }) })
+        .locator("dd"),
+    ).toHaveText(scenario.edition === "Java" ? "Java" : "Java / Bedrock");
+  });
+}
+
+test("hosting loader labels and startup hints follow the sanitized listing", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.server.capabilities.loader = "neoforge";
+  // The authoritative listing describes an ordinary Paper server.
+  state.server.status.game_state = "starting";
+  await page.goto(url("/hosting/servers"));
+  await expect(page.locator(".inventory-software").first()).toContainText(
+    "Paper",
+  );
+  await page.goto(url(`/hosting/servers/${sid}`));
+  await expect(
+    page.locator(".hosting-identity-main > span").first(),
+  ).toContainText("Paper");
+  await expect(page.locator(".status-summary .notice")).toContainText(
+    "Large worlds can take a few minutes to start.",
+  );
+  state.server.listing = modded;
+  state.server.capabilities.loader = "paper";
+  await page.reload();
+  await expect(
+    page.locator(".hosting-identity-main > span").first(),
+  ).toContainText("NeoForge");
+  await expect(page.locator(".status-summary .notice")).toContainText(
+    "Modded worlds often take several minutes to start.",
+  );
+  await page.goto(url("/hosting/servers"));
+  await expect(page.locator(".inventory-software").first()).toContainText(
+    "NeoForge",
+  );
+});
+
 test("modded worlds tell players exactly how to join", async ({
   context,
   page,

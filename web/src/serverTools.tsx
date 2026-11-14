@@ -5,7 +5,7 @@ import { useApp } from "./App";
 import { message, messageError, t, translateError } from "./i18n";
 import { ActionForm, Card, Empty, Status } from "./ui";
 import { JoinDetails } from "./playerViews";
-import { family } from "./serverProfile";
+import { joinProfile } from "./serverProfile";
 import { serverProfileEditable } from "./pendingApi";
 import { clearServerReads, useServerRead, waitForJob } from "./serverReads";
 import { Files, clearFileDrafts } from "./hostingFiles";
@@ -317,7 +317,7 @@ function HostingOverview({ server: s }: { server: Data }) {
               {startingSince(s)
                 ? t("text.starting_for_0", startingSince(s)) + " "
                 : ""}
-              {family(s.capabilities?.loader ?? s.software) === "modded"
+              {joinProfile(s).family === "modded"
                 ? t(
                     "text.modded_worlds_often_take_several_minutes_to_start_this_1e9b9ad319",
                   )
