@@ -355,7 +355,9 @@ impl Runtime {
         json!({"loader":self.software,"loader_version":self.loader_version,"min_version":self.version,
             "version_range":if self.required_client_mods {json!({"min":self.version,"max":self.version})} else {Value::Null},"vanilla_client":proxy,"requires_client_mods":self.required_client_mods,"modpack":self.modpack.as_ref().map(Modpack::listing),
             "description":self.description,"category":self.category,"direct_address":null,
-            "proxy_join":proxy,"bedrock":proxy,"official_progression":false,"isolated_vm":true,
+            // Proxy forwarding alone does not translate Geyser's Java protocol.
+            // No descriptor currently provisions a verified pinned translator.
+            "proxy_join":proxy,"bedrock":false,"official_progression":false,"isolated_vm":true,
             "memory_profile":self.memory_profile,"default_idle_seconds":if self.required_client_mods {1800}else{self.memory_profile.idle_seconds()},"java":self.java,"startup_class":self.startup,"startup_timeout_seconds":self.startup.timeout_seconds()})
     }
 }
@@ -418,6 +420,18 @@ mod tests {
         }
         assert_eq!(heap_mib(12288), 10444);
         assert_eq!(MemoryProfile::Modpack.idle_seconds(), 1800);
+    }
+    #[test]
+    fn proxy_forwarding_does_not_establish_bedrock_protocol_compatibility() {
+        for runtime in catalog() {
+            let capabilities = runtime.capabilities();
+            assert_eq!(capabilities["proxy_join"], !runtime.required_client_mods);
+            assert_eq!(
+                capabilities["vanilla_client"],
+                !runtime.required_client_mods
+            );
+            assert_eq!(capabilities["bedrock"], false, "{}", runtime.reference());
+        }
     }
     #[test]
     fn modded_startup_waits_minutes_and_has_a_finite_deadline() {

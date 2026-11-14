@@ -15,6 +15,11 @@ is allowed only when the catalogue contains one match. Core snapshots the comple
 descriptor into `servers.runtime`; a catalogue update cannot silently upgrade a
 server. The host verifies that this exact descriptor is admitted locally.
 
+Creates queued before runtime descriptors keep the original Paper jar-install
+contract, including the existing bootstrap configuration and prepared/committed
+install receipts. Only successful provisioning publishes their resolved ingress
+capabilities; later starts, stops and restores preserve those verified flags.
+
 `GET /api/v1/server-presets` exposes the resource recommendations and public runtime
 facts, excluding artifact URLs/hashes. Standard/large/modpack profiles are
 4096/8192/12288 MiB and 2/4/6 CPU cores. Production creation and host provisioning
@@ -76,9 +81,11 @@ expose the private backend address or the artifact descriptor.
 
 Paper, Purpur and Folia use modern Velocity forwarding. Server-only Fabric has
 online-mode enabled and a pinned FabricProxy-Lite component; bootstrap supplies
-its protected forwarding configuration. Both paths advertise proxy/vanilla/Bedrock
-capability after provisioning; actual external and Bedrock acceptance still needs
-its own client tests. Forge/NeoForge and client-modded Fabric advertise no proxy or
+its protected forwarding configuration. Both paths advertise proxy/vanilla
+capability after provisioning. Descriptor-based runtimes advertise no Bedrock
+capability: forwarding does not translate Geyser's Java protocol, and these
+presets provision no verified pinned translator. Existing verified legacy ingress
+flags survive ordinary starts, stops and restores. Forge/NeoForge and client-modded Fabric advertise no proxy or
 Bedrock capability and retain online-mode authentication in the backend.
 Managed direct backends enable `accepts-transfers` for Java 1.20.5+ transfer
 connections; older runtimes ignore the property.

@@ -58,6 +58,14 @@ elif args[0] == 'exec':
         request = json.load(sys.stdin)
         if action == 'stop':
             print('{"stopped":true}')
+        elif action == 'bootstrap':
+            # A legacy create must not silently switch to descriptor provisioning.
+            assert request['runtime'] is None
+            (root / 'bootstrap-request.json').write_text(json.dumps(request))
+            print('{"configured":true}')
+        elif action == 'install':
+            (root / 'install-request.json').write_text(json.dumps(request))
+            print(json.dumps({'effect':'committed','sha256':request['sha256']}))
         elif action == 'inspection_ready':
             print('{"error":"game still active"}' if (root / 'game-active').exists() else '{"game_stopped":true,"guest_ready":true}')
         elif action == 'import_begin':

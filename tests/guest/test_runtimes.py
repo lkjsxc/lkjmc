@@ -84,6 +84,57 @@ class Runtimes(unittest.TestCase):
         return dict(job_id=str(uuid.uuid4()),artifact_id=artifact,
                     sha256=runtime['sha256'],runtime=runtime)
 
+    def test_legacy_bootstrap_and_prepared_or_committed_jar_install_resume(self):
+        def guest_path(value):
+            path = Path(value)
+            return self.root/'guest-fs'/path.relative_to('/') if path.is_absolute() and not path.is_relative_to(self.root) else path
+        helper = guest_path(guest.__file__)
+        helper.parent.mkdir(parents=True)
+        helper.write_text('fixture helper')
+        image = guest_path('/etc/lkjmc-guest-image')
+        image.parent.mkdir(parents=True, exist_ok=True)
+        image.write_text('rebuild-v1')
+        guest_path('/etc/systemd/system').mkdir(parents=True)
+        java = guest_path('/opt/lkjmc/java/25/bin/java')
+        java.parent.mkdir(parents=True)
+        java.touch()
+        guest.CONFIG.parent.mkdir(parents=True)
+        # This is the exact pre-descriptor configuration, including its old heap.
+        legacy = {'java':25, 'heap_mib':4096-512, 'software':'paper'}
+        guest.CONFIG.write_text(json.dumps(legacy))
+        original = guest.CONFIG.read_bytes()
+        properties = guest.ROOT/'server.properties'
+        properties.write_text('online-mode=false\nlevel-name=existing-world\n')
+        original_properties = properties.read_bytes()
+        bootstrap = dict(server_id=str(uuid.uuid4()), software='paper', memory_mib=4096,
+                         java=25, runtime=None, forwarding_secret='a'*64)
+        job = str(uuid.uuid4())
+        data = b'previously pinned Paper jar'
+        (guest.CONTROL/'incoming'/job).write_bytes(data)
+        install = dict(job_id=job, artifact_id=job, sha256=hashlib.sha256(data).hexdigest(),
+                       kind='jar', path='server.jar', storage_mib=16384)
+        atomic = guest.atomic
+        def interrupt_commit(path, value):
+            if path == guest.receipt_path(job) and value['phase'] == 'committed':
+                raise InterruptedError('power loss before committed install receipt')
+            atomic(path, value)
+        with patch.object(guest, 'Path', side_effect=guest_path), \
+             patch.object(guest.os, 'geteuid', return_value=0), \
+             patch.object(guest.pwd, 'getpwnam'), patch.object(guest, 'systemctl'):
+            self.assertTrue(guest.bootstrap(bootstrap)['configured'])
+            with patch.object(guest, 'atomic', side_effect=interrupt_commit):
+                with self.assertRaises(InterruptedError):guest.install(install)
+            self.assertEqual(json.loads(guest.receipt_path(job).read_text())['phase'], 'prepared')
+            for _ in range(2):  # Prepared recovery, then lost-ack committed recovery.
+                self.assertTrue(guest.bootstrap(bootstrap)['configured'])
+                self.assertEqual(guest.install(install)['effect'], 'committed')
+                self.assertEqual(guest.CONFIG.read_bytes(), original)
+                self.assertEqual(properties.read_bytes(), original_properties)
+                self.assertIn('enabled: true', (guest.ROOT/'config/paper-global.yml').read_text())
+                guest.verify_runtime()
+                self.assertIn('-Xmx3584M', guest.launch_command(legacy))
+        self.assertEqual((guest.ROOT/'server.jar').read_bytes(), data)
+
     def install_fixture(self, command, **kwargs):
         runtime=json.loads(guest.CONFIG.read_text())['runtime']
         stage=Path(next(arg.split('=',2)[2] for arg in command if arg.startswith('--property=WorkingDirectory=')))

@@ -247,6 +247,7 @@ mod tests {
                 }
             );
             assert_eq!(actual["min_version"], runtime.version);
+            assert_eq!(actual["bedrock"], false);
         }
     }
 

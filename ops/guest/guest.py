@@ -126,7 +126,10 @@ def bootstrap(request):
  ROOT.mkdir(parents=True,exist_ok=True);CONTROL.mkdir(parents=True,exist_ok=True)
  for folder in ['incoming','receipts']: (CONTROL/folder).mkdir(exist_ok=True)
  os.chmod(CONTROL,0o700);Path(__file__).parent.chmod(0o755);Path(__file__).chmod(0o755)
- runtime=request.get('runtime');proxy=runtime is not None and not runtime['required_client_mods']
+ runtime=request.get('runtime')
+ # Queued pre-descriptor Paper creates replay the original bootstrap/install
+ # contract, including an existing configuration's heap and mutation receipts.
+ proxy=not runtime['required_client_mods'] if runtime is not None else request['software']=='paper'
  runtime_configuration(java,memory,request['software'],runtime)
  (ROOT/'eula.txt').write_text('eula=true\n')
  if not (ROOT/'server.properties').exists():

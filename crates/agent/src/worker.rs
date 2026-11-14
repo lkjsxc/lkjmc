@@ -331,12 +331,7 @@ impl Worker {
 
         if kind == "server.create"
             && server["software"] != "custom"
-            && !self.config.presets.iter().any(|p| {
-                server["software"] == p.software
-                    && server["version"] == p.version
-                    && (server["runtime"].is_null()
-                        || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
-            })
+            && self.preset(server).is_none()
             && self.store.read::<Binding>("bindings", server_id)?.is_none()
         {
             let instances = self
@@ -386,7 +381,7 @@ impl Worker {
         self.incus
             .verify(&binding, &self.incus.instance(&binding).await?)?;
         let result = match kind {
-            "server.create" => Self::status_result(&binding, "stopped", server),
+            "server.create" => Self::create_result(&binding, server, self.preset(server)),
             "server.start" => {
                 match self.start(&binding, server).await {
                     Ok(()) => Self::status_result(&binding, "running", server),
@@ -552,6 +547,19 @@ impl Worker {
             .read("bindings", id)?
             .context("No managed VM binding exists for this server")
     }
+    fn preset(&self, server: &Value) -> Option<&crate::config::Preset> {
+        self.config.presets.iter().find(|p| {
+            server["software"] == p.software
+                && server["version"] == p.version
+                && (server["runtime"].is_null()
+                    || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
+                && (!server["runtime"].is_null()
+                    || p.software == "paper"
+                        && p.launch == crate::server_runtime::Launch::Jar
+                        && !p.required_client_mods
+                        && p.components.is_empty())
+        })
+    }
     async fn create(&self, server: &Value) -> Result<Binding> {
         ensure!(
             server["kind"] == "custom",
@@ -566,17 +574,15 @@ impl Worker {
             "Servers need at least 16384 MiB of storage."
         );
         self.capacity(server, true).await?;
-        let preset = self.config.presets.iter().find(|p| {
-            server["software"] == p.software
-                && server["version"] == p.version
-                && (server["runtime"].is_null()
-                    || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
-        });
+        let preset = self.preset(server);
         ensure!(
             preset.is_some() || server["software"] == "custom",
             "このバージョンのプリセットをホストに準備する必要があります。"
         );
-        if let Some(runtime) = preset {
+        // Legacy creates must replay the old bootstrap and jar-install receipts.
+        // A catalogue match alone must not upgrade their provisioning contract.
+        let runtime = preset.filter(|_| !server["runtime"].is_null());
+        if let Some(runtime) = runtime {
             if !self.config.development || runtime.required_client_mods {
                 ensure!(
                     server["memory_mib"]
@@ -675,7 +681,7 @@ impl Worker {
         } else {
             String::new()
         };
-        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"runtime":preset,"forwarding_secret":secret.trim()})).await?;
+        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"runtime":runtime,"forwarding_secret":secret.trim()})).await?;
         self.incus
             .helper(&binding, "inspection_ready", json!({}))
             .await?;
@@ -703,8 +709,17 @@ impl Worker {
                     &format!("/var/lib/lkjmc/incoming/{artifact}"),
                 )
                 .await?;
-            self.incus.helper(&binding,"runtime_build",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"runtime":preset})).await?;
-            for (index, component) in preset.components.iter().enumerate() {
+            if runtime.is_none() {
+                self.incus.helper(&binding,"install",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":server["storage_mib"]})).await?;
+            } else {
+                self.incus.helper(&binding,"runtime_build",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"runtime":preset})).await?;
+            }
+            for (index, component) in preset
+                .components
+                .iter()
+                .enumerate()
+                .filter(|_| runtime.is_some())
+            {
                 let component_id = Uuid::from_u128(artifact.as_u128() ^ (index as u128 + 1));
                 let file = self
                     .store
@@ -949,6 +964,16 @@ impl Worker {
         self.incus.helper(b, "stop", json!({})).await?;
         self.incus.power(b, false).await?;
         Ok(())
+    }
+    fn create_result(b: &Binding, server: &Value, preset: Option<&crate::config::Preset>) -> Value {
+        // Called only after provisioning has verified the selected preset. Ordinary
+        // start/stop/restore results cannot establish new legacy ingress grants.
+        if server["runtime"].is_null()
+            && let Some(preset) = preset
+        {
+            return Self::status_result(b, "stopped", &json!({"runtime":preset}));
+        }
+        Self::status_result(b, "stopped", server)
     }
     fn status_result(b: &Binding, state: &str, server: &Value) -> Value {
         let mut result =
@@ -1659,6 +1684,36 @@ mod runtime_state_tests {
             ),
             "running"
         );
+    }
+
+    #[test]
+    fn legacy_create_with_empty_capabilities_establishes_verified_java_ingress() {
+        let binding = Binding {
+            server_id: Uuid::new_v4(),
+            project: "fixture".into(),
+            instance: "fixture".into(),
+            address: "127.0.0.1".parse().unwrap(),
+            custom: true,
+        };
+        let preset = serde_json::from_str::<Vec<crate::config::Preset>>(include_str!(
+            "../../../ops/server-runtimes.lock.json"
+        ))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.software == "paper")
+        .unwrap();
+        let server = json!({"software":"paper","runtime":null,"capabilities":{}});
+        let result = Worker::create_result(&binding, &server, Some(&preset));
+        assert_eq!(result["capabilities"]["proxy_join"], true);
+        assert_eq!(result["capabilities"]["vanilla_client"], true);
+        assert_eq!(result["capabilities"]["bedrock"], false);
+        // Starting an unprovisioned guest or creating a custom jar cannot grant ingress.
+        for result in [
+            Worker::status_result(&binding, "running", &server),
+            Worker::create_result(&binding, &server, None),
+        ] {
+            assert!(result["capabilities"]["proxy_join"].is_null());
+        }
     }
 
     #[test]

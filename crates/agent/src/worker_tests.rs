@@ -226,6 +226,94 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingress() {
+    let mut fixture = Fixture::new().await;
+    let mut preset: crate::config::Preset = serde_json::from_str::<Vec<crate::config::Preset>>(
+        include_str!("../../../ops/server-runtimes.lock.json"),
+    )
+    .unwrap()
+    .into_iter()
+    .find(|r| r.software == "paper" && r.version == "26.2")
+    .unwrap();
+    let bytes = b"fixture pinned legacy jar";
+    preset.sha256 = hex::encode(Sha256::digest(bytes));
+    fixture.server["software"] = json!(preset.software);
+    fixture.server["version"] = json!(preset.version);
+    fixture.server["runtime"] = Value::Null;
+    fixture.server["capabilities"] = json!({});
+    let mut config = fixture.worker.config.clone();
+    config.presets = vec![preset.clone()];
+    drop(fixture.worker);
+    fixture.worker = Worker::new(config).unwrap();
+    let artifact =
+        Uuid::from_u128(fixture.binding.server_id.as_u128() ^ 0x314d35e211064a349f28104baeee0101);
+    std::fs::write(
+        fixture
+            .worker
+            .store
+            .root
+            .join("downloads")
+            .join(artifact.to_string()),
+        bytes,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let binding = fixture.worker.create(&fixture.server).await.unwrap();
+        let bootstrap: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("bootstrap-request.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(bootstrap["runtime"].is_null());
+        assert_eq!(bootstrap["java"], preset.java);
+        let install: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("install-request.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            install,
+            json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":1024})
+        );
+        let result = Worker::create_result(
+            &binding,
+            &fixture.server,
+            fixture.worker.preset(&fixture.server),
+        );
+        assert_eq!(result["capabilities"]["proxy_join"], true);
+        assert_eq!(result["capabilities"]["vanilla_client"], true);
+        assert_eq!(result["capabilities"]["bedrock"], false);
+        assert_eq!(result["observed"], "stopped");
+        fixture.server["capabilities"] = result["capabilities"].clone();
+        for state in ["running", "stopped"] {
+            let update = Worker::status_result(&binding, state, &fixture.server);
+            for (key, value) in update["capabilities"].as_object().unwrap() {
+                fixture.server["capabilities"][key] = value.clone();
+            }
+            assert_eq!(fixture.server["capabilities"]["proxy_join"], true);
+            assert_eq!(fixture.server["capabilities"]["vanilla_client"], true);
+            assert_eq!(fixture.server["capabilities"]["bedrock"], false);
+        }
+    }
+    let calls = fixture.calls();
+    assert!(!calls.contains("\"runtime_build\""));
+    assert!(!calls.contains("\"runtime_component\""));
+    assert_eq!(calls.matches("\"install\"").count(), 2);
+    // Other loaders never had a legacy jar/forwarding provisioning contract.
+    let fabric = serde_json::from_str::<Vec<crate::config::Preset>>(include_str!(
+        "../../../ops/server-runtimes.lock.json"
+    ))
+    .unwrap()
+    .into_iter()
+    .find(|r| r.software == "fabric")
+    .unwrap();
+    fixture.server["software"] = json!(fabric.software);
+    fixture.server["version"] = json!(fabric.version);
+    fixture.worker.config.presets.push(fabric.clone());
+    assert!(fixture.worker.preset(&fixture.server).is_none());
+    fixture.server["runtime"] = json!(fabric);
+    assert!(fixture.worker.preset(&fixture.server).is_some());
+}
+
+#[tokio::test]
 async fn excess_create_queue_allows_admission_and_existing_guests_to_boot() {
     let fixture = Fixture::new().await;
     fixture

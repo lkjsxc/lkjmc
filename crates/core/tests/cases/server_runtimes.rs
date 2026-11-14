@@ -28,6 +28,10 @@ async fn runtime_creation_freezes_exact_build_and_rejects_ambiguous_or_small_pac
     assert_eq!(idle,1800);
     let (_,catalog)=http(&app,&owner,"GET","/api/v1/server-presets",json!({}),false).await;
     assert!(!catalog.to_string().contains("installer.jar"));
+    for preset in catalog["presets"].as_array().unwrap() {
+        assert_eq!(preset["capabilities"]["bedrock"], false);
+        assert_eq!(preset["listing"]["bedrock"], false);
+    }
 }
 
 #[sqlx::test(migrations = "../../migrations")]
