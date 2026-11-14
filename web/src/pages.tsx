@@ -212,36 +212,63 @@ function HostingCapacity({ hosting }: { hosting?: Data }) {
     </dl>
   );
 }
+function presetKey(preset: Data) {
+  return `${preset.software}/${preset.version}/${preset.loader_version ?? ""}`;
+}
+function presetLabel(preset: Data) {
+  return `${loaderName(preset.software)} ${preset.version}${preset.loader_version ? ` · ${preset.loader_version}` : ""}`;
+}
 export function CreateServer({ data }: { data: Data }) {
   const { send, go } = useApp();
   const hosting: Data | undefined = data.hosting;
   const limits = hosting?.limits ?? {};
-  const minimumMemory = Number(hosting?.minimum_server_memory_mib ?? 0) / 1024;
-  const minimumCPU = Number(hosting?.minimum_server_cpu_millis ?? 0) / 1000;
+  const [preset, setPreset] = useState("");
+  const choices: Data[] = data.presets ?? [];
+  const selected = choices.find((p) => presetKey(p) === preset) ?? choices[0];
+  const custom = preset === "custom" || !selected;
+  const minima = (choice?: Data) => ({
+    memory:
+      Math.max(
+        Number(hosting?.minimum_server_memory_mib ?? 0),
+        Number(choice?.memory_mib ?? 0),
+      ) / 1024,
+    cpu:
+      Math.max(
+        Number(hosting?.minimum_server_cpu_millis ?? 0),
+        Number(choice?.cpu_millis ?? 0),
+      ) / 1000,
+  });
+  const { memory: minimumMemory, cpu: minimumCPU } = minima(
+    custom ? undefined : selected,
+  );
   const cpuStep = Number(hosting?.server_cpu_step_millis ?? 0) / 1000;
   const minimumStorage =
     Number(hosting?.minimum_server_storage_mib ?? 0) / 1024;
   const maximumMemory = Number(limits.memory_mib ?? 0) / 1024;
   const maximumCPU = Number(limits.cpu_millis ?? 0) / 1000;
   const maximumStorage = Number(hosting?.remaining?.storage_mib ?? 0) / 1024;
-  const [preset, setPreset] = useState("");
   const [draft, setDraft] = useState(() => ({
     name: "",
     version: "",
-    memory: String(Math.min(2, maximumMemory)),
+    memory: String(Math.max(minimumMemory, Math.min(2, maximumMemory))),
     cpu: String(minimumCPU),
     storage: String(minimumStorage),
     visibility: "private",
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const choices: Data[] = data.presets ?? [];
-  const selected =
-    choices.find((p) => p.software + "/" + p.version === preset) ?? choices[0];
-  const custom = preset === "custom" || !selected;
   const canCreate = hosting?.can_create === true;
   const update = (field: keyof typeof draft, value: string) =>
     setDraft((old) => ({ ...old, [field]: value }));
+  const selectPreset = (key: string) => {
+    setPreset(key);
+    const minimum = minima(choices.find((p) => presetKey(p) === key));
+    setDraft((old) => ({
+      ...old,
+      memory: String(Math.max(Number(old.memory), minimum.memory)),
+      cpu: String(Math.max(Number(old.cpu), minimum.cpu)),
+    }));
+  };
   const access = [
     ["private", "text.you_and_administrators"],
     ["invite", "text.invited_players"],
@@ -258,6 +285,7 @@ export function CreateServer({ data }: { data: Data }) {
         name: draft.name,
         software: custom ? "custom" : selected.software,
         version: custom ? draft.version : selected.version,
+        loader_version: custom ? null : (selected.loader_version ?? null),
         memory_mib: Number(draft.memory) * 1024,
         cpu_millis: Number(draft.cpu) * 1000,
         storage_mib: Number(draft.storage) * 1024,
@@ -306,10 +334,8 @@ export function CreateServer({ data }: { data: Data }) {
             <label className="field">
               {t("text.server_software")}
               <select
-                value={
-                  custom ? "custom" : selected.software + "/" + selected.version
-                }
-                onChange={(event) => setPreset(event.target.value)}
+                value={custom ? "custom" : presetKey(selected)}
+                onChange={(event) => selectPreset(event.target.value)}
               >
                 {(["plugins", "modded", "vanilla", "other"] as const).map(
                   (kind) => {
@@ -323,11 +349,10 @@ export function CreateServer({ data }: { data: Data }) {
                       >
                         {group.map((choice) => (
                           <option
-                            key={choice.software + "/" + choice.version}
-                            value={choice.software + "/" + choice.version}
+                            key={presetKey(choice)}
+                            value={presetKey(choice)}
                           >
-                            {loaderName(choice.software)} {choice.version} ·
-                            Java {choice.java}
+                            {presetLabel(choice)} · Java {choice.java}
                           </option>
                         ))}
                       </optgroup>
@@ -416,6 +441,10 @@ export function CreateServer({ data }: { data: Data }) {
                   onChange={(event) => update("memory", event.target.value)}
                 />
                 <small>
+                  {t("hosting.storage_minimum", {
+                    amount: `${money(minimumMemory)} GiB`,
+                  })}{" "}
+                  ·{" "}
                   {t("hosting.resource_max", {
                     amount: `${money(maximumMemory)} GiB`,
                   })}
@@ -434,6 +463,10 @@ export function CreateServer({ data }: { data: Data }) {
                   onChange={(event) => update("cpu", event.target.value)}
                 />
                 <small>
+                  {t("hosting.storage_minimum", {
+                    amount: `${money(minimumCPU)} vCPU`,
+                  })}{" "}
+                  ·{" "}
                   {t("hosting.resource_max", {
                     amount: `${money(maximumCPU)} vCPU`,
                   })}
@@ -529,11 +562,7 @@ export function CreateServer({ data }: { data: Data }) {
             </div>
             <div>
               <dt>{t("text.server_software")}</dt>
-              <dd>
-                {custom
-                  ? t("text.custom_jar")
-                  : `${loaderName(selected.software)} ${selected.version}`}
-              </dd>
+              <dd>{custom ? t("text.custom_jar") : presetLabel(selected)}</dd>
             </div>
             <div>
               <dt>{t("text.memory")}</dt>

@@ -99,14 +99,20 @@ def server_stopped():
   events=Path('/sys/fs/cgroup'+group)/'cgroup.events'
   if events.exists() and 'populated 0' not in events.read_text().splitlines():raise ValueError('Game processes are still running; wait for a complete stop')
 
-def runtime_configuration(java,memory,software):
+def runtime_configuration(java,memory,software,runtime=None):
  # The service runs as lkjmc-game, while bootstrap runs as root with umask 077.
  # This file contains only public launch settings. Credentials retain their
  # own private modes; changing the directory never changes those files.
  CONFIG.parent.mkdir(parents=True,exist_ok=True)
  if CONFIG.parent.is_symlink() or CONFIG.is_symlink():raise ValueError('Linked runtime configuration is forbidden')
  os.chmod(CONFIG.parent,0o755)
- if not CONFIG.exists():atomic(CONFIG,{'java':java,'heap_mib':max(256,memory-512),'software':software})
+ value={'java':java,'heap_mib':max(256,memory-max(1024,(memory*15+99)//100)),'software':software}
+ if runtime is not None:
+  value['runtime']=runtime
+  launch_command(value) # Reject malformed launch contracts before persisting them.
+ if CONFIG.exists():
+  if runtime is not None and json.loads(CONFIG.read_text())!=value:raise ValueError('Runtime changed; reconcile the existing server before provisioning')
+ else:atomic(CONFIG,value)
  os.chmod(CONFIG,0o644)
 
 def bootstrap(request):
@@ -120,15 +126,18 @@ def bootstrap(request):
  ROOT.mkdir(parents=True,exist_ok=True);CONTROL.mkdir(parents=True,exist_ok=True)
  for folder in ['incoming','receipts']: (CONTROL/folder).mkdir(exist_ok=True)
  os.chmod(CONTROL,0o700);Path(__file__).parent.chmod(0o755);Path(__file__).chmod(0o755)
- runtime_configuration(java,memory,request['software'])
+ runtime=request.get('runtime');proxy=runtime is not None and not runtime['required_client_mods']
+ runtime_configuration(java,memory,request['software'],runtime)
  (ROOT/'eula.txt').write_text('eula=true\n')
  if not (ROOT/'server.properties').exists():
-  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if request['software']=='paper' else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\nmax-players=40\nview-distance=8\nsimulation-distance=6\n')
- if request['software']=='paper':
+  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\nmax-players=40\nview-distance=8\nsimulation-distance=6\n')
+ if proxy and request['software'] in ('paper','purpur','folia','fabric'):
   (ROOT/'config').mkdir(exist_ok=True)
   secret=request['forwarding_secret']
   if len(secret)<32 or not all(c in '0123456789abcdef' for c in secret):raise ValueError('Invalid forwarding key')
-  (ROOT/'config/paper-global.yml').write_text(f'proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: "{secret}"\n')
+  if request['software']=='fabric':
+   (ROOT/'config/FabricProxy-Lite.toml').write_text('hackOnlineMode = true\nhackEarlySend = false\nhackMessageChain = true\nsecret = "'+secret+'"\n')
+  else:(ROOT/'config/paper-global.yml').write_text(f'proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: "{secret}"\n')
  owner(ROOT)
  Path('/etc/systemd/system/lkjmc-game.service').write_text('''[Unit]
 Description=lkjmc Minecraft instance
@@ -173,7 +182,12 @@ PASSIVE=('logs','files','file_read')
 MANAGED_PATHS=json.loads(Path(__file__).with_name('managed-paths.json').read_text())
 def protected(value):
  value=value.lower()
- return any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS)
+ if any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS):return True
+ # Root jars are pinned for managed runtimes, including Fabric's game jar.
+ # Custom/legacy servers without a descriptor retain manual jar installation.
+ if (value=='server.jar' or value.startswith('server.jar/')) and CONFIG.is_file():
+  return json.loads(CONFIG.read_text()).get('runtime') is not None
+ return False
 
 def validate_path(value,root=False,internal=False):
  if root and value=='':return value
@@ -601,12 +615,198 @@ def inspection(request,opening):
   marker.unlink(missing_ok=True);os.sync()
  return {'guest_ready':True,'game_stopped':True}
 
+def launch_command(config):
+ java=int(config['java']);heap=int(config['heap_mib'])
+ if java not in (8,17,21,25) or heap<256:raise ValueError('Invalid launch resource settings')
+ runtime=config.get('runtime')
+ launch=runtime['launch'] if runtime else {'kind':'jar'}
+ command=[f'/opt/lkjmc/java/{java}/bin/java','-Duser.timezone=UTC','-Xms'+('1024M' if heap>=1024 else '256M'),f'-Xmx{heap}M']
+ if launch['kind']=='argfile':
+  kind=runtime['software'];loader=runtime['loader_version'];mc=runtime['version']
+  if not all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9._+-]{1,64}',v) for v in (loader,mc)):raise ValueError('Invalid pinned loader version')
+  if kind=='forge':expected=f'libraries/net/minecraftforge/forge/{mc}-{loader}/unix_args.txt'
+  elif kind=='neoforge':expected=f'libraries/net/neoforged/neoforge/{loader}/unix_args.txt'
+  else:raise ValueError('Argfiles require a Forge-family runtime')
+  if launch['path']!=expected:raise ValueError('Argfile differs from the pinned loader coordinate')
+  command.append('@'+expected)
+ elif launch['kind']=='fabric':
+  if runtime['software']!='fabric':raise ValueError('Fabric launch requires Fabric')
+  command+=['-jar','fabric-server-launch.jar']
+ elif launch['kind']=='jar':
+  if runtime and runtime['software'] not in ('paper','purpur','folia'):raise ValueError('Jar launch requires a Paper-family runtime')
+  command+=['-jar','server.jar']
+ else:raise ValueError('Unknown launch template')
+ return command+['nogui']
+
+def file_sha(path):
+ if path.is_symlink() or not path.is_file() or path.stat().st_nlink!=1:raise ValueError('Runtime files must be regular single-link files')
+ with path.open('rb') as source:return hashlib.file_digest(source,'sha256').hexdigest()
+
+def fsync_path(path):
+ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+ try:os.fsync(fd)
+ finally:os.close(fd)
+
+def flush_runtime_files(base,names):
+ # Persist file contents/metadata before directory entries, including newly
+ # created build/server ancestors. A receipt must never get ahead of these.
+ directories={base,ROOT.parent}
+ for name in names:
+  path=base/name;fsync_path(path)
+  directories.update(parent for parent in path.parents if parent.is_relative_to(ROOT.parent))
+ for path in sorted(directories,key=lambda p:len(p.parts),reverse=True):fsync_path(path)
+
+def verify_runtime():
+ manifest=CONFIG.parent/'runtime-files.json'
+ # Custom servers retain the manual jar path; managed runtimes require a build receipt.
+ config=json.loads(CONFIG.read_text())
+ if config.get('runtime') is None:
+  file_sha(ROOT/'server.jar');return
+ if not manifest.is_file():raise ValueError('Pinned runtime build has not completed')
+ receipt=json.loads(manifest.read_text())
+ if receipt['runtime']!=config['runtime']:raise ValueError('Runtime receipt does not match the selected descriptor')
+ for name,digest in receipt['files'].items():
+  if file_sha(ROOT/name)!=digest:raise ValueError('Runtime file differs from its build receipt: '+name)
+ for component in config['runtime'].get('components',[]):
+  if file_sha(ROOT/component['path'])!=component['sha256']:raise ValueError('Runtime component is missing or changed')
+
+def build_command(runtime,installer):
+ java=f'/opt/lkjmc/java/{runtime["java"]}/bin/java'
+ if runtime['software']=='fabric':
+  return [java,'-XX:ActiveProcessorCount=4','-jar',str(installer),'server','-mcversion',runtime['version'],'-loader',runtime['loader_version'],'-downloadMinecraft']
+ if runtime['software'] in ('forge','neoforge'):return [java,'-XX:ActiveProcessorCount=4','-jar',str(installer),'--installServer']
+ raise ValueError('Runtime does not use an installer')
+
+def runtime_build(request):
+ """Isolated provisioning build inside the tenant VM; never executed by the host.
+
+ Only a private scratch tree is writable to the unprivileged installer. It sees
+ neither live world data nor forwarding/control credentials. The generated
+ library/argfile manifest is durable before any runtime file is installed.
+ """
+ server_stopped();job=str(uuid.UUID(request['job_id']));receipt=receipt_path(job)
+ runtime=request['runtime'];config=json.loads(CONFIG.read_text())
+ if config.get('runtime')!=runtime or runtime['sha256']!=request['sha256']:raise ValueError('Build descriptor changed')
+ launch_command(config)
+ source=CONTROL/'incoming'/str(uuid.UUID(request['artifact_id']))
+ if file_sha(source)!=runtime['sha256']:raise ValueError('Installer checksum mismatch')
+ if receipt.exists():
+  saved=json.loads(receipt.read_text())
+  if saved['runtime']!=runtime:raise ValueError('Build receipt changed')
+  if saved['phase']=='committed':
+   for name,digest in saved['files'].items():
+    if file_sha(ROOT/name)!=digest:raise ValueError('Installed runtime changed; reconcile before rebuilding')
+   return {'effect':'committed','files':len(saved['files']),'installer_sha256':runtime['sha256']}
+ else:
+  base=ROOT.parent/'lkjmc-build'
+  if base.is_symlink():raise ValueError('Linked build directory')
+  base.mkdir(mode=0o755,exist_ok=True)
+  os.chmod(base,0o755) # mkdir's mode is masked by the root helper's private umask.
+  stage=base/job
+  if stage.exists():discard(stage)
+  stage.mkdir(mode=0o700);owner(stage)
+  if runtime['launch']['kind']=='jar':shutil.copyfile(source,stage/'server.jar')
+  else:
+   installer=stage/'installer.jar';shutil.copyfile(source,installer);owner(installer)
+   # systemd creates the build sandbox INSIDE this already isolated VM. No host
+   # paths, sockets, credentials, world files or imported mods are mounted here.
+   command=['systemd-run','--quiet','--wait','--pipe','--collect',
+    '--unit=lkjmc-build-'+job,'--uid=lkjmc-game',
+    '--property=NoNewPrivileges=yes','--property=PrivateTmp=yes',
+    '--property=ProtectSystem=strict','--property=ProtectHome=yes',
+    '--property=ReadWritePaths='+str(stage),
+    '--property=InaccessiblePaths='+str(ROOT)+' '+str(CONTROL)+' '+str(CONFIG.parent),
+    '--property=WorkingDirectory='+str(stage),'--property=RuntimeMaxSec=600',
+    '--property=MemoryMax='+str(max(2048,config['heap_mib']))+'M',
+    '--property=CPUQuota=400%',*build_command(runtime,installer)]
+   # Installer diagnostics stay in the guest. Never return arbitrary installer output.
+   with (stage/'build.log').open('wb') as log:
+    subprocess.run(command,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=660)
+   installer.unlink();(stage/'build.log').unlink()
+  expected=runtime['launch'].get('path') if runtime['launch']['kind']=='argfile' else ('fabric-server-launch.jar' if runtime['launch']['kind']=='fabric' else 'server.jar')
+  file_sha(stage/expected)
+  files={}
+  for path in sorted(stage.rglob('*')):
+   if path.is_symlink():raise ValueError('Installer generated a link')
+   if path.is_dir():continue
+   name=path.relative_to(stage).as_posix()
+   if name.split('/')[0] not in ('libraries','server.jar','fabric-server-launch.jar','fabric-server-launcher.properties','run.sh','run.bat','user_jvm_args.txt'):
+    # Installer logs are diagnostic only and cannot become executable runtime inputs.
+    if name.endswith('.log'):continue
+    raise ValueError('Unexpected installer output: '+name)
+   files[name]=file_sha(path)
+  flush_runtime_files(stage,files)
+  saved={'phase':'prepared','runtime':runtime,'files':files,'stage':str(stage)}
+  atomic(receipt,saved)
+ # Replays finish the same manifest; they never run an installer over live data.
+ stage=Path(saved['stage'])
+ for name,digest in saved['files'].items():
+  target=ROOT/name
+  if target.exists():
+   if file_sha(target)!=digest:raise ValueError('Existing runtime conflicts with pinned build: '+name)
+  else:
+   if file_sha(stage/name)!=digest:raise ValueError('Staged runtime changed')
+   target.parent.mkdir(parents=True,exist_ok=True)
+   for parent in target.parents:
+    if parent==ROOT:break
+    os.chmod(parent,0o755)
+   if not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Runtime target escapes server root')
+   os.replace(stage/name,target)
+  os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,saved['files'])
+ atomic(CONFIG.parent/'runtime-files.json',{'runtime':runtime,'files':saved['files']});os.chmod(CONFIG.parent/'runtime-files.json',0o644)
+ fsync_path(CONFIG.parent/'runtime-files.json')
+ saved['phase']='committed';atomic(receipt,saved)
+ discard(stage);os.sync()
+ return {'effect':'committed','files':len(saved['files']),'installer_sha256':runtime['sha256']}
+
+def runtime_component(request):
+ server_stopped();config=json.loads(CONFIG.read_text())
+ component={'path':request['path'],'sha256':request['sha256']}
+ if not any(all(c[k]==v for k,v in component.items()) for c in config['runtime']['components']):raise ValueError('Component is not pinned in the runtime descriptor')
+ source=CONTROL/'incoming'/str(uuid.UUID(request['artifact_id']))
+ if file_sha(source)!=request['sha256']:raise ValueError('Component checksum mismatch')
+ target=ROOT/request['path'];target.parent.mkdir(parents=True,exist_ok=True);os.chmod(target.parent,0o755)
+ if target.is_symlink() or not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Linked component path')
+ if target.exists() and file_sha(target)!=request['sha256']:raise ValueError('Existing component differs')
+ if not target.exists():
+  temporary=target.with_name('.lkjmc-component-'+target.name)
+  try:
+   # The guest lock serializes provisioning. An interrupted pre-publication
+   # copy is disposable; it must never become an authoritative destination.
+   temporary.unlink(missing_ok=True)
+   with temporary.open('xb') as output,source.open('rb') as stream:
+    shutil.copyfileobj(stream,output);output.flush()
+   if file_sha(temporary)!=request['sha256']:raise ValueError('Staged component checksum mismatch')
+   os.chown(temporary,0,0);os.chmod(temporary,0o644);fsync_path(temporary)
+   os.replace(temporary,target)
+  finally:temporary.unlink(missing_ok=True)
+ os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,[request['path']])
+ return {'effect':'committed','sha256':request['sha256']}
+
+def game_status():
+ # Upgrading this script leaves an existing runner alive. Only new runners write
+ # startup.json, so null explicitly preserves legacy ping-based readiness until restart.
+ status=systemctl('show','lkjmc-game','--property=ActiveState,Result').stdout
+ values=dict(line.split('=',1) for line in status.splitlines() if '=' in line)
+ marker=FIFO.parent/'startup.json'
+ elapsed=max(0,int(time.monotonic()-json.loads(marker.read_text())['monotonic'])) if marker.is_file() else None
+ return {'elapsed_seconds':elapsed,'ready':(FIFO.parent/'ready').is_file() if marker.is_file() else None,'active':values.get('ActiveState') in ('active','activating'),'failed':values.get('ActiveState')=='failed' or values.get('Result') not in (None,'success')}
+
 def run():
- config=json.loads(CONFIG.read_text());java=f'/opt/lkjmc/java/{config["java"]}/bin/java'
- if not (ROOT/'server.jar').is_file():raise ValueError('server.jar is not installed')
+ config=json.loads(CONFIG.read_text());command=launch_command(config)
+ verify_runtime()
+ ready=FIFO.parent/'ready';ready.unlink(missing_ok=True)
+ atomic(FIFO.parent/'startup.json',{'monotonic':time.monotonic()})
  if FIFO.exists():FIFO.unlink()
  os.mkfifo(FIFO,0o600);fd=os.open(FIFO,os.O_RDWR)
- child=subprocess.Popen([java,'-Duser.timezone=UTC',f'-Xms256M',f'-Xmx{config["heap_mib"]}M','-jar','server.jar','nogui'],cwd=ROOT,stdin=subprocess.PIPE,text=True,bufsize=1)
+ child=subprocess.Popen(command,cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ def output():
+  for line in child.stdout:
+   sys.stdout.write(line);sys.stdout.flush()
+   if re.search(r'Done \(.*\)! For help, type',line):ready.touch(mode=0o600)
+ output_thread=threading.Thread(target=output,daemon=True);output_thread.start()
  lock=threading.Lock()
  def send(line):
   with lock:
@@ -619,7 +819,7 @@ def run():
  threading.Thread(target=reader,daemon=True).start()
  signal.signal(signal.SIGTERM,lambda *_:send('stop'))
  signal.signal(signal.SIGINT,lambda *_:send('stop'))
- code=child.wait();FIFO.unlink(missing_ok=True);return code
+ code=child.wait();output_thread.join();FIFO.unlink(missing_ok=True);return code
 
 @contextlib.contextmanager
 def guest_lock():
@@ -643,6 +843,8 @@ def main():
 def dispatch(action,request):
  if action=='bootstrap':result=bootstrap(request)
  elif action=='install':result=install(request)
+ elif action=='runtime_build':result=runtime_build(request)
+ elif action=='runtime_component':result=runtime_component(request)
  elif action=='console':result=console(request)
  elif action=='files':result=files(request)
  elif action=='file_read':result=file_read(request)
@@ -665,7 +867,8 @@ def dispatch(action,request):
   enabled=systemctl('is-enabled','lkjmc-game',check=False).stdout.strip()
   if enabled not in ('disabled','static'):raise ValueError('Game autostart must be disabled by a reviewed guest upgrade')
   result={'guest_ready':True,'game_stopped':True}
- elif action=='status':result={'active':systemctl('is-active','lkjmc-game',check=False).returncode==0}
+ elif action=='status':
+  result=game_status()
  elif action=='logs':result=logs(request)
  else:raise ValueError('Unknown guest operation')
  return result

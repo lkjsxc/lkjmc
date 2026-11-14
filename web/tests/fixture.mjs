@@ -36,6 +36,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       minimum_server_storage_mib:1024,minimum_server_memory_mib:512,minimum_server_cpu_millis:1000,server_cpu_step_millis:1000,
       can_create:true,creation_blocked_reason:null,
     },
+    presets: [{ software: "paper", version: "1.21.11", java: 21 }],
     csrf: "fixture",
     requests: [],
     failures: {},
@@ -537,7 +538,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       return json({
         minimum_storage_mib: state.hosting.minimum_server_storage_mib,
         hosting:state.hosting,
-        presets: [{ software: "paper", version: "1.21.11", java: 21 }],
+        presets: state.presets,
       });
     if (p === "/api/v1/view/social" && url.searchParams.get("section") === "teams")
       return json({teams:[team],contribution_team_id:teamId});

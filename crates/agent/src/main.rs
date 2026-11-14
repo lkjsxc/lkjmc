@@ -8,6 +8,8 @@ mod inspection;
 mod management;
 mod probe;
 mod retention;
+#[path = "../../server_runtime.rs"]
+mod server_runtime;
 mod state;
 mod worker;
 use anyhow::Result;

@@ -1,0 +1,59 @@
+{
+  "resolved_at": "2026-11-14",
+  "sources": {
+    "paper-1.21.4-232": {
+      "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.4/builds/232",
+      "sha256": "5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc"
+    },
+    "paper-1.21.8-60": {
+      "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.8/builds/60",
+      "sha256": "8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e"
+    },
+    "paper-1.21.11-116": {
+      "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds/116",
+      "sha256": "e708e8c132dc143ffd73528cccb9532e2eb17628b1a0eee74469bf466c7003f8"
+    },
+    "paper-1.21.11-130": {
+      "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds/130",
+      "sha256": "25eb85bd8415195ce4bc188e1939e0c7cef77fb51d26d4e766407ee922561097"
+    },
+    "folia-1.21.8-6": {
+      "metadata": "https://fill.papermc.io/v3/projects/folia/versions/1.21.8/builds/6",
+      "sha256": "233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f"
+    },
+    "folia-1.21.11-14": {
+      "metadata": "https://fill.papermc.io/v3/projects/folia/versions/1.21.11/builds/14",
+      "sha256": "f52c408490a0225611e67907a3ca19f7e6da2c6bc899e715d5f46844e7103c39"
+    },
+    "purpur-26.2-2633": {
+      "metadata": "https://api.purpurmc.org/v2/purpur/26.2/2633",
+      "upstream_md5": "3f3c933f2d518af98571c7461fa42278",
+      "sha256": "41f7c0535c1cec47ede48d25c8d9bd7f053d4dc44f87293e5a007314dbcfc32c"
+    },
+    "purpur-26.3-2637": {
+      "metadata": "https://api.purpurmc.org/v2/purpur/26.3/2637",
+      "upstream_md5": "d7e33740aa99b91f9bd8dcd6430310f4",
+      "sha256": "5caf0c26bbe348432413449b951476de676fabed1ffa392065f0fddf2756a175"
+    },
+    "forge": {
+      "metadata": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar.sha256",
+      "sha256": "1912760b4cb6b803d8a826de603c9076b1da71ec2765e9a1f8c1ca78f65278e3"
+    },
+    "neoforge": {
+      "metadata": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.265/neoforge-21.1.265-installer.jar.sha256",
+      "sha256": "a547ccc30a80a675d1c61d04b55d10c45c39a86971e09731482c50a24399d1a2"
+    }
+  },
+  "fabric_installer": {
+    "version": "1.1.2",
+    "url": "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
+    "sha256": "61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f"
+  },
+  "fabric_proxy": {
+    "metadata": "https://api.modrinth.com/v2/version/HuwRuGXe",
+    "upstream_sha512": "707daf7298147d93ce9c67b5a78ea0751e605ab3858b301f289946a5b9699c45da16d54897f49e15a520dae9c1d47dd5f2ce8d840767c4de57da7c4719a106d8",
+    "path": "mods/FabricProxy-Lite.jar",
+    "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/HuwRuGXe/FabricProxy-Lite-2.5.0.jar",
+    "sha256": "4272c3279903096d6f3955a5b31fb21057040c9da6772c8c76a3ffeb1ac34fc6"
+  }
+}
