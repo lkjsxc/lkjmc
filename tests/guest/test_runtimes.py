@@ -37,6 +37,45 @@ class Runtimes(unittest.TestCase):
     def runtime(self, kind):
         return next(r.copy() for r in CATALOG if r['software']==kind)
 
+    def test_bootstrap_enables_transfers_for_direct_runtimes_with_online_authentication(self):
+        runtimes = [r.copy() for r in CATALOG]
+        def guest_path(value):
+            path = Path(value)
+            if path.is_absolute() and not path.is_relative_to(self.root):
+                return self.root/'guest-fs'/path.relative_to('/')
+            return path
+        helper = guest_path(guest.__file__)
+        helper.parent.mkdir(parents=True)
+        helper.write_text('fixture helper')
+        image = guest_path('/etc/lkjmc-guest-image')
+        image.parent.mkdir(parents=True, exist_ok=True)
+        image.write_text('rebuild-v1')
+        guest_path('/etc/systemd/system').mkdir(parents=True)
+        for runtime in runtimes:
+            with self.subTest(software=runtime['software'], version=runtime['version'], direct=runtime['required_client_mods']):
+                guest.CONFIG.unlink(missing_ok=True)
+                properties = guest.ROOT/'server.properties'
+                properties.unlink(missing_ok=True)
+                java = guest_path(f"/opt/lkjmc/java/{runtime['java']}/bin/java")
+                java.parent.mkdir(parents=True, exist_ok=True)
+                java.touch()
+                request = dict(java=runtime['java'], memory_mib=12288, software=runtime['software'],
+                               runtime=runtime, forwarding_secret='a'*64, server_id=str(uuid.uuid4()))
+                with patch.object(guest, 'Path', side_effect=guest_path), \
+                     patch.object(guest.os, 'geteuid', return_value=0), \
+                     patch.object(guest.pwd, 'getpwnam'), patch.object(guest, 'systemctl'):
+                    self.assertTrue(guest.bootstrap(request)['configured'])
+                    props = dict(line.split('=', 1) for line in properties.read_text().splitlines())
+                    if runtime['required_client_mods']:
+                        self.assertEqual(props.get('accepts-transfers'), 'true')
+                        self.assertEqual(props['online-mode'], 'true')
+                    else:
+                        self.assertNotIn('accepts-transfers', props)
+                    self.assertEqual(props['enable-rcon'], 'false')
+                    original = properties.read_bytes()
+                    guest.bootstrap(request)
+                    self.assertEqual(properties.read_bytes(), original)
+
     def prepare(self, runtime):
         runtime['sha256']=hashlib.sha256(b'fixture installer').hexdigest()
         guest.runtime_configuration(runtime['java'],12288,runtime['software'],runtime)

@@ -80,6 +80,8 @@ its protected forwarding configuration. Both paths advertise proxy/vanilla/Bedro
 capability after provisioning; actual external and Bedrock acceptance still needs
 its own client tests. Forge/NeoForge and client-modded Fabric advertise no proxy or
 Bedrock capability and retain online-mode authentication in the backend.
+Managed direct backends enable `accepts-transfers` for Java 1.20.5+ transfer
+connections; older runtimes ignore the property.
 
 `lkjmc-direct` runs in the trusted proxy VM, using the same permitted proxy-to-tenant
 TCP 25565 route as Velocity. `ops/direct/config.example.json` shows explicit port
@@ -90,7 +92,7 @@ addresses/listeners are rejected. Credentials belong to the gate service user an
 must be protected files. The release includes the binary, catalogue, source
 receipts and an example service/config; no service is installed by building it.
 
-Status pings never wake a VM. Login handshakes request a deduplicated wake, then
+Status pings never wake a VM. Login and transfer handshakes request a deduplicated wake, then
 receive a starting/waiting/failure message until the backend is ready. Reconnect
 when ready; a login socket is not held for ten minutes. Ready handshakes, including
 Forge/NeoForge host-string markers, are passed byte-for-byte to the backend and

@@ -130,7 +130,10 @@ def bootstrap(request):
  runtime_configuration(java,memory,request['software'],runtime)
  (ROOT/'eula.txt').write_text('eula=true\n')
  if not (ROOT/'server.properties').exists():
-  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\nmax-players=40\nview-distance=8\nsimulation-distance=6\n')
+  # Direct clients arrive via Java's transfer handshake. Older runtimes ignore
+  # this property; modern ones require it even with online authentication.
+  transfers='accepts-transfers=true\n' if runtime is not None and not proxy else ''
+  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\n'+transfers+'max-players=40\nview-distance=8\nsimulation-distance=6\n')
  if proxy and request['software'] in ('paper','purpur','folia','fabric'):
   (ROOT/'config').mkdir(exist_ok=True)
   secret=request['forwarding_secret']

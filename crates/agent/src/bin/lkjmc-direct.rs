@@ -1,4 +1,4 @@
-//! Loader-agnostic TCP ingress. Wake on login only; sleeping status pings report
+//! Loader-agnostic TCP ingress. Wake on login or transfer; sleeping status pings report
 //! reality without starting a VM. The backend authenticates licensed clients.
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
@@ -115,7 +115,7 @@ fn handshake(body: &[u8]) -> Result<(u32, u32)> {
     offset += size + 2;
     let state = take_varint(body, &mut offset)?;
     ensure!(
-        offset == body.len() && (state == 1 || state == 2),
+        offset == body.len() && matches!(state, 1..=3),
         "Invalid handshake state"
     );
     Ok((protocol, state))
@@ -152,7 +152,7 @@ async fn connection(mut stream: TcpStream, gate: Arc<Gate>) -> Result<()> {
     let (frame, body) = tokio::time::timeout(Duration::from_secs(5), packet(&mut stream)).await??;
     let (protocol, state) = handshake(&body)?;
     let route = gate
-        .route(state == 2)
+        .route(matches!(state, 2 | 3))
         .await
         .unwrap_or(json!({"state":"unavailable"}));
     if route["ready"] == true {
@@ -261,10 +261,18 @@ mod tests {
         varint(host.len() as u32, &mut body);
         body.extend(host);
         body.extend(25593u16.to_be_bytes());
-        body.push(2);
-        let original = body.clone();
-        assert_eq!(handshake(&body).unwrap(), (767, 2));
-        assert_eq!(body, original);
+        for state in 0..=4 {
+            let mut candidate = body.clone();
+            candidate.push(state);
+            let original = candidate.clone();
+            if (1..=3).contains(&state) {
+                assert_eq!(handshake(&candidate).unwrap(), (767, state.into()));
+            } else {
+                assert!(handshake(&candidate).is_err());
+            }
+            assert_eq!(candidate, original);
+        }
+        body.push(3);
         body.push(0);
         assert!(handshake(&body).is_err());
         assert!(take_varint(&[255; 5], &mut 0).is_err());
@@ -346,16 +354,46 @@ mod tests {
         (client, task, request)
     }
     #[tokio::test]
-    async fn login_requests_wake_and_returns_a_protocol_disconnect_while_starting() {
-        let (mut client, task, request) = gate_connection(2).await;
-        let (_, body) = packet(&mut client).await.unwrap();
-        let mut offset = 0;
-        assert_eq!(take_varint(&body, &mut offset).unwrap(), 0);
-        let length = take_varint(&body, &mut offset).unwrap() as usize;
-        let message: Value = serde_json::from_slice(&body[offset..offset + length]).unwrap();
-        assert!(message["text"].as_str().unwrap().contains("600"));
-        assert_eq!(request.await.unwrap()["wake"], true);
-        task.await.unwrap().unwrap();
+    async fn login_and_transfer_request_wake_and_disconnect_while_starting() {
+        for state in [2, 3] {
+            let (mut client, task, request) = gate_connection(state).await;
+            let (_, body) = packet(&mut client).await.unwrap();
+            let mut offset = 0;
+            assert_eq!(take_varint(&body, &mut offset).unwrap(), 0);
+            let length = take_varint(&body, &mut offset).unwrap() as usize;
+            let message: Value = serde_json::from_slice(&body[offset..offset + length]).unwrap();
+            assert!(message["text"].as_str().unwrap().contains("600"));
+            assert_eq!(request.await.unwrap()["wake"], true);
+            task.await.unwrap().unwrap();
+        }
+    }
+    #[tokio::test]
+    async fn transfer_frame_preserves_loader_markers_and_following_traffic() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (mut stream, _) = listener.accept().await.unwrap();
+        let host = b"pack.example\0FML3\0";
+        let mut body = vec![0];
+        varint(767, &mut body);
+        varint(host.len() as u32, &mut body);
+        body.extend(host);
+        body.extend(25593u16.to_be_bytes());
+        body.push(3);
+        // A valid non-minimal length encoding must also survive unchanged.
+        let mut frame = vec![body.len() as u8 | 128, 0];
+        frame.extend(&body);
+        client.write_all(&frame).await.unwrap();
+        let following = [1, 0];
+        client.write_all(&following).await.unwrap();
+        let (forwarded, received) = packet(&mut stream).await.unwrap();
+        assert_eq!(handshake(&received).unwrap(), (767, 3));
+        assert_eq!(forwarded, frame);
+        assert_eq!(received, body);
+        let mut remaining = [0; 2];
+        stream.read_exact(&mut remaining).await.unwrap();
+        assert_eq!(remaining, following);
     }
     #[tokio::test]
     async fn status_ping_does_not_wake_and_pong_is_preserved() {
