@@ -1,0 +1,106 @@
+{
+ "schema": 1,
+ "name": "lkjmc lobby",
+ "generator": "worlds/lobby/generate.py",
+ "minecraft": {
+  "java": "26.2",
+  "data_version": 4903,
+  "data_pack_format": 107
+ },
+ "structure": {
+  "file": "lobby.nbt",
+  "format": "minecraft:structure_template (gzip NBT)",
+  "id": "lkjmc:lobby",
+  "sha256": "da28f2c750bf1f37a23311e49c180239df6c761706f02badb90582b836a37aeb",
+  "bytes": 43087,
+  "origin": [
+   -38,
+   63,
+   -38
+  ],
+  "size": [
+   77,
+   15,
+   77
+  ],
+  "blocks": 15058,
+  "palette": 30,
+  "block_entities": 0
+ },
+ "spawn": {
+  "x": 0.5,
+  "y": 65.0,
+  "z": 0.5,
+  "yaw": 180.0,
+  "pitch": 0.0
+ },
+ "directory_hooks": {
+  "survival": {
+   "block": [
+    -3,
+    66,
+    -24
+   ],
+   "standing": [
+    -3.5,
+    65,
+    -22.5
+   ]
+  },
+  "modded": {
+   "block": [
+    24,
+    66,
+    -3
+   ],
+   "standing": [
+    22.5,
+    65,
+    -3.5
+   ]
+  },
+  "creative": {
+   "block": [
+    -24,
+    66,
+    3
+   ],
+   "standing": [
+    -22.5,
+    65,
+    3.5
+   ]
+  }
+ },
+ "world": {
+  "name": "lobby",
+  "biome": "minecraft:plains",
+  "gamerules": {
+   "minecraft:advance_weather": "false"
+  }
+ },
+ "protected_region": {
+  "min": [
+   -38,
+   63,
+   -38
+  ],
+  "max": [
+   38,
+   78,
+   38
+  ]
+ },
+ "safety": {
+  "ok": true,
+  "reachable_positions": 5517,
+  "void_exposures": 0,
+  "leap_exposures": 0,
+  "traps": 0,
+  "outside_region": 0,
+  "reachable_y": [
+   65.0,
+   66.0
+  ]
+ }
+}
