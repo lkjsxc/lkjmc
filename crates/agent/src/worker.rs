@@ -385,10 +385,10 @@ impl Worker {
         self.incus
             .verify(&binding, &self.incus.instance(&binding).await?)?;
         let result = match kind {
-            "server.create" => self.status_result(&binding, "stopped", server),
+            "server.create" => Self::status_result(&binding, "stopped", server),
             "server.start" => {
                 match self.start(&binding, server).await {
-                    Ok(()) => self.status_result(&binding, "running", server),
+                    Ok(()) => Self::status_result(&binding, "running", server),
                     Err(error) if binding.custom && error.is::<StartupFailure>() => {
                         // A failed/timed-out JVM must not stay in an automatic retry loop.
                         // Prove rollback before Core can terminate the start job.
@@ -404,7 +404,7 @@ impl Worker {
             }
             "server.stop" => {
                 self.stop(&binding).await?;
-                self.status_result(&binding, "stopped", server)
+                Self::status_result(&binding, "stopped", server)
             }
             "server.file.write"
             | "server.file.delete"
@@ -884,7 +884,7 @@ impl Worker {
             let phase = class.state(
                 status["elapsed_seconds"].as_u64().unwrap_or(0),
                 status["active"] == true,
-                status["ready"] == true,
+                helper_ready(&status),
             );
             if matches!(
                 phase,
@@ -896,7 +896,7 @@ impl Worker {
                 )
                 .into());
             }
-            if (status["ready"] == true || !b.custom) && probe::minecraft(b.address).await.is_ok() {
+            if (helper_ready(&status) || !b.custom) && probe::minecraft(b.address).await.is_ok() {
                 if b.custom {
                     return Ok(());
                 }
@@ -930,7 +930,7 @@ impl Worker {
         self.incus.power(b, false).await?;
         Ok(())
     }
-    fn status_result(&self, b: &Binding, state: &str, server: &Value) -> Value {
+    fn status_result(b: &Binding, state: &str, server: &Value) -> Value {
         let mut result =
             json!({"effect":"committed","observed":state,"address":format!("{}:25565",b.address)});
         if b.custom {
@@ -943,6 +943,10 @@ impl Worker {
                     capabilities.as_object_mut().unwrap().remove(key);
                 }
                 result["capabilities"] = capabilities;
+            } else if server["runtime"].is_null() {
+                // Pre-descriptor guests keep their already verified ingress flags.
+                // A missing descriptor is not evidence that their proxy setup changed.
+                result["capabilities"] = json!({"official_progression":false,"isolated_vm":true});
             } else {
                 result["capabilities"] = json!({"proxy_join":false,"vanilla_client":false,"bedrock":false,"official_progression":false,"isolated_vm":true});
             }
@@ -1275,7 +1279,7 @@ impl Worker {
             )
             .await?;
         self.incus.verify(b, &self.incus.instance(b).await?)?;
-        Ok(self.status_result(b, "stopped", server))
+        Ok(Self::status_result(b, "stopped", server))
     }
     pub async fn observe(&self) -> Result<()> {
         let mut bindings = self.store.all::<Binding>("bindings")?;
@@ -1328,12 +1332,7 @@ impl Worker {
             } else {
                 None
             };
-            let observed = runtime_observed(
-                running,
-                stopped_guest,
-                ping.is_some() && game.as_ref().is_some_and(|s| s["ready"] == true),
-                game.as_ref(),
-            );
+            let observed = runtime_observed(running, stopped_guest, ping.is_some(), game.as_ref());
             self.client.request("/internal/v1/observations",Some(json!({"server_id":b.server_id,"machine_observed":machine,"observed":observed,"players":players,"metrics":{"instance":b.instance,"isolated_vm":b.custom,"minecraft_status":ping,"memory":instance["state"]["memory"],"cpu":instance["state"]["cpu"]}}))).await?;
         }
         Ok(())
@@ -1541,16 +1540,23 @@ else: raise Exception('Read lane attempted a VM mutation')
     }
 }
 
-/// A reachable VM and a live JVM do not prove Minecraft readiness.
+/// Old helpers, and upgraded helpers serving an old runner, have no readiness
+/// signal. Require an active service plus a Minecraft ping during that transition.
+/// An explicit false from a new runner must never take this compatibility path.
+fn helper_ready(status: &Value) -> bool {
+    status["active"] == true && (status["ready"] == true || status["ready"].is_null())
+}
+
+/// New runners need both their readiness marker and a Minecraft ping.
 fn runtime_observed(
     vm_running: bool,
     inspecting: bool,
-    ready: bool,
+    ping: bool,
     game: Option<&Value>,
 ) -> &'static str {
     if !vm_running || inspecting {
         "stopped"
-    } else if ready {
+    } else if ping && game.is_some_and(helper_ready) {
         "running"
     } else if game.is_some_and(|s| s["active"] == true) {
         "starting"
@@ -1563,6 +1569,80 @@ fn runtime_observed(
 #[cfg(test)]
 mod runtime_state_tests {
     use super::*;
+    #[test]
+    fn readiness_survives_helper_and_runner_upgrade_without_skipping_new_markers() {
+        for status in [json!({"active":true}), json!({"active":true,"ready":null})] {
+            assert_eq!(
+                runtime_observed(true, false, true, Some(&status)),
+                "running"
+            );
+            assert_eq!(
+                runtime_observed(true, false, false, Some(&status)),
+                "starting"
+            );
+        }
+        for status in [
+            json!({"active":true,"ready":false}),
+            json!({"active":false,"ready":true}),
+            json!({"active":false}),
+        ] {
+            assert_ne!(
+                runtime_observed(true, false, true, Some(&status)),
+                "running"
+            );
+            assert!(!helper_ready(&status));
+        }
+        assert_eq!(runtime_observed(true, false, true, None), "unknown");
+        assert_eq!(
+            runtime_observed(
+                true,
+                false,
+                true,
+                Some(&json!({"active":true,"ready":true}))
+            ),
+            "running"
+        );
+    }
+
+    #[test]
+    fn legacy_status_results_preserve_verified_capabilities_without_granting_new_ones() {
+        let binding = Binding {
+            server_id: Uuid::new_v4(),
+            project: "fixture".into(),
+            instance: "fixture".into(),
+            address: "127.0.0.1".parse().unwrap(),
+            custom: true,
+        };
+        for state in ["running", "stopped"] {
+            for verified in [true, false] {
+                let server = json!({"software":"paper","runtime":null,"capabilities":{
+                    "proxy_join":verified,"vanilla_client":verified,"bedrock":verified,"description":"Owner text"
+                }});
+                let result = Worker::status_result(&binding, state, &server);
+                let mut merged = server["capabilities"].clone();
+                for (key, value) in result["capabilities"].as_object().unwrap() {
+                    merged[key] = value.clone();
+                }
+                for key in ["proxy_join", "vanilla_client", "bedrock"] {
+                    assert_eq!(merged[key], verified);
+                }
+                assert_eq!(merged["description"], "Owner text");
+                assert_eq!(merged["official_progression"], false);
+            }
+        }
+        let invalid = Worker::status_result(&binding, "running", &json!({"runtime":{}}));
+        assert_eq!(invalid["capabilities"]["proxy_join"], false);
+        let catalog: Vec<crate::server_runtime::Runtime> =
+            serde_json::from_str(include_str!("../../../ops/server-runtimes.lock.json")).unwrap();
+        for runtime in catalog {
+            let result = Worker::status_result(&binding, "running", &json!({"runtime":runtime}));
+            assert_eq!(
+                result["capabilities"]["proxy_join"],
+                runtime.capabilities()["proxy_join"]
+            );
+        }
+    }
+
     #[test]
     fn startup_readiness_and_failure_are_distinct() {
         assert_eq!(runtime_observed(false, false, false, None), "stopped");

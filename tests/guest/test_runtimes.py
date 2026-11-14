@@ -4,6 +4,7 @@ import importlib.util
 import json
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import uuid
@@ -40,6 +41,15 @@ class Runtimes(unittest.TestCase):
         (guest.CONTROL/'incoming'/artifact).write_bytes(b'fixture installer')
         return dict(job_id=str(uuid.uuid4()),artifact_id=artifact,
                     sha256=runtime['sha256'],runtime=runtime)
+
+    def test_status_distinguishes_legacy_runner_after_helper_upgrade_from_new_startup(self):
+        with patch.object(guest,'systemctl',return_value=SimpleNamespace(stdout='ActiveState=active\nResult=success\n')):
+            self.assertIsNone(guest.dispatch('status',{})['ready'])
+            guest.FIFO.parent.mkdir(parents=True)
+            (guest.FIFO.parent/'startup.json').write_text(json.dumps({'monotonic':guest.time.monotonic()}))
+            self.assertIs(guest.dispatch('status',{})['ready'],False)
+            (guest.FIFO.parent/'ready').touch()
+            self.assertIs(guest.dispatch('status',{})['ready'],True)
 
     def test_launch_templates_cover_every_pinned_kind_without_shell_expansion(self):
         for runtime in CATALOG:

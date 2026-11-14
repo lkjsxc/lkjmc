@@ -750,6 +750,15 @@ def runtime_component(request):
  os.chown(target,0,0);os.chmod(target,0o644)
  return {'effect':'committed','sha256':request['sha256']}
 
+def game_status():
+ # Upgrading this script leaves an existing runner alive. Only new runners write
+ # startup.json, so null explicitly preserves legacy ping-based readiness until restart.
+ status=systemctl('show','lkjmc-game','--property=ActiveState,Result').stdout
+ values=dict(line.split('=',1) for line in status.splitlines() if '=' in line)
+ marker=FIFO.parent/'startup.json'
+ elapsed=max(0,int(time.monotonic()-json.loads(marker.read_text())['monotonic'])) if marker.is_file() else None
+ return {'elapsed_seconds':elapsed,'ready':(FIFO.parent/'ready').is_file() if marker.is_file() else None,'active':values.get('ActiveState') in ('active','activating'),'failed':values.get('ActiveState')=='failed' or values.get('Result') not in (None,'success')}
+
 def run():
  config=json.loads(CONFIG.read_text());command=launch_command(config)
  verify_runtime()
@@ -824,11 +833,7 @@ def dispatch(action,request):
   if enabled not in ('disabled','static'):raise ValueError('Game autostart must be disabled by a reviewed guest upgrade')
   result={'guest_ready':True,'game_stopped':True}
  elif action=='status':
-  status=systemctl('show','lkjmc-game','--property=ActiveState,Result').stdout
-  values=dict(line.split('=',1) for line in status.splitlines() if '=' in line)
-  marker=FIFO.parent/'startup.json'
-  elapsed=max(0,int(time.monotonic()-json.loads(marker.read_text())['monotonic'])) if marker.is_file() else None
-  result={'elapsed_seconds':elapsed,'ready':(FIFO.parent/'ready').is_file(),'active':values.get('ActiveState') in ('active','activating'),'failed':values.get('ActiveState')=='failed' or values.get('Result') not in (None,'success')}
+  result=game_status()
  elif action=='logs':result=logs(request)
  else:raise ValueError('Unknown guest operation')
  return result

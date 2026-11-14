@@ -1196,7 +1196,7 @@ for (const language of ["en", "ja"] as const)
     await visibility.selectOption("invite");
     await software.selectOption("custom");
     await form.locator('input[name="version"]').fill("1.21.11-custom");
-    await software.selectOption("paper/1.21.11");
+    await software.selectOption("paper/1.21.11/");
     await expect(name).toHaveValue("Workshop draft");
     await expect(memory).toHaveValue("1.5");
     await expect(cpu).toHaveValue("2");
@@ -1244,6 +1244,7 @@ for (const language of ["en", "ja"] as const)
         name: "Workshop draft",
         software: "custom",
         version: "1.21.11-custom",
+        loader_version: null,
         memory_mib: 1536,
         cpu_millis: 2000,
         storage_mib: 6656,
@@ -1255,6 +1256,7 @@ for (const language of ["en", "ja"] as const)
         name: "Workshop draft",
         software: "custom",
         version: "1.21.11-custom",
+        loader_version: null,
         memory_mib: 1536,
         cpu_millis: 2000,
         storage_mib: 6656,
@@ -1262,3 +1264,146 @@ for (const language of ["en", "ja"] as const)
       },
     ]);
   });
+
+for (const build of ["116", "130"])
+  test(`Hosting submits Paper's selected build ${build} with runtime resource defaults`, async ({
+    context,
+    page,
+  }) => {
+    const state = await mountFixture(context);
+    const catalog = JSON.parse(
+      fs.readFileSync(
+        new URL("../../ops/server-runtimes.lock.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    state.presets = catalog
+      .filter((p: any) => p.software === "paper" && p.version === "1.21.11")
+      .map((p: any) => ({ ...p, memory_mib: 4096, cpu_millis: 2000 }));
+    await page.goto(url("/hosting/servers/new"));
+    const form = page.locator(".hosting-create-form");
+    const software = form.locator("select").first();
+    const memory = form.locator('input[name="memory"]');
+    const cpu = form.locator('input[name="cpu"]');
+    await expect(software.locator("option")).toHaveText([
+      "paper 1.21.11 · 116 · Java 21",
+      "paper 1.21.11 · 130 · Java 21",
+      catalogs.en["text.custom_jar"],
+    ]);
+    await software.selectOption(`paper/1.21.11/${build}`);
+    await expect(page.locator(".hosting-create-summary")).toContainText(
+      `paper 1.21.11 · ${build}`,
+    );
+    await expect(memory).toHaveValue("4");
+    await expect(memory).toHaveAttribute("min", "4");
+    await expect(cpu).toHaveValue("2");
+    await expect(cpu).toHaveAttribute("min", "2");
+    await expect(memory.locator("..")).toContainText("At least 4 GiB");
+    await expect(cpu.locator("..")).toContainText("At least 2 vCPU");
+    await form.locator('input[name="name"]').fill("Paper build");
+    const submit = form.getByRole("button", {
+      name: "Create server",
+      exact: true,
+    });
+    for (const [field, invalid, valid] of [
+      [memory, "3", "4"],
+      [cpu, "1", "2"],
+    ] as const) {
+      await field.fill(invalid);
+      await submit.click();
+      expect(
+        state.commands.filter((c: any) => c.type === "server_create"),
+      ).toHaveLength(0);
+      expect(
+        await field.evaluate(
+          (e: HTMLInputElement) => e.validity.rangeUnderflow,
+        ),
+      ).toBe(true);
+      await field.fill(valid);
+    }
+    await submit.click();
+    await expect(page).toHaveURL(url(`/hosting/servers/${otherSid}`));
+    expect(
+      state.commands.filter((c: any) => c.type === "server_create"),
+    ).toEqual([
+      {
+        type: "server_create",
+        community: null,
+        name: "Paper build",
+        software: "paper",
+        version: "1.21.11",
+        loader_version: build,
+        memory_mib: 4096,
+        cpu_millis: 2000,
+        storage_mib: 1024,
+        visibility: "private",
+      },
+    ]);
+  });
+
+test("Hosting runtime switching raises minima, preserves larger drafts, and blocks insufficient allowances", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.hosting.limits.memory_mib = 16384;
+  state.hosting.limits.cpu_millis = 8000;
+  state.presets = [
+    {
+      software: "paper",
+      version: "1.21.11",
+      loader_version: "130",
+      java: 21,
+      memory_mib: 4096,
+      cpu_millis: 2000,
+    },
+    {
+      software: "forge",
+      version: "1.20.1",
+      loader_version: "47.4.10",
+      java: 17,
+      memory_mib: 12288,
+      cpu_millis: 6000,
+    },
+  ];
+  await page.goto(url("/hosting/servers/new"));
+  const form = page.locator(".hosting-create-form");
+  const software = form.locator("select").first();
+  const memory = form.locator('input[name="memory"]');
+  const cpu = form.locator('input[name="cpu"]');
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await expect(memory).toHaveValue("12");
+  await expect(memory).toHaveAttribute("min", "12");
+  await expect(cpu).toHaveValue("6");
+  await expect(cpu).toHaveAttribute("min", "6");
+  await memory.fill("14");
+  await cpu.fill("7");
+  await software.selectOption("paper/1.21.11/130");
+  await expect(memory).toHaveValue("14");
+  await expect(cpu).toHaveValue("7");
+  await software.selectOption("custom");
+  await expect(memory).toHaveAttribute("min", "0.5");
+  await expect(cpu).toHaveAttribute("min", "1");
+  await memory.fill("1");
+  await cpu.fill("1");
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await expect(memory).toHaveValue("12");
+  await expect(cpu).toHaveValue("6");
+
+  state.hosting.limits.memory_mib = 4096;
+  state.hosting.limits.cpu_millis = 4000;
+  await page.reload();
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await form.locator('input[name="name"]').fill("Too large");
+  await form
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  await expect(memory).toHaveAttribute("min", "12");
+  await expect(memory).toHaveAttribute("max", "4");
+  expect(
+    await memory.evaluate((e: HTMLInputElement) => e.validity.rangeOverflow),
+  ).toBe(true);
+  expect(
+    state.commands.filter((c: any) => c.type === "server_create"),
+  ).toHaveLength(0);
+});
