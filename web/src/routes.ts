@@ -349,7 +349,6 @@ export function childPages(
   if (route.area === "hosting") {
     pairs = [
       ["servers", "text.your_servers"],
-      ["servers/new", "text.create_a_server"],
       ["communities", "text.server_communities"],
     ];
     if (route.id) {

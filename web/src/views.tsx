@@ -6,7 +6,15 @@ import { useApp, LanguagePicker, PageBlock } from "./App";
 import { NotificationItem } from "./jobs";
 import { Achievements } from "./achievements";
 import { AdminOperations } from "./adminOperations";
-import { ActionForm, Card, Empty, Icon, Status, type Field } from "./ui";
+import {
+  ActionForm,
+  Card,
+  Empty,
+  Icon,
+  Status,
+  ThemePicker,
+  type Field,
+} from "./ui";
 export { Social } from "./social";
 const rows = (data: Data, key: string): Data[] => data[key] ?? [];
 type OwnerPermission = "can_build" | "can_sell" | "can_spend";
@@ -372,10 +380,17 @@ export function Life({ data }: { data: Data }) {
                 }
               >
                 <strong>{c.name}</strong>
-                <p>
-                  {c.chunks} {t("text.chunks_x")}
-                  {c.min_x}〜{c.max_x} / Z {c.min_z}〜{c.max_z}
-                </p>
+                <small>
+                  {[
+                    Number.isFinite(c.chunks) &&
+                      `${c.chunks}${t("text.chunks")}`,
+                    [c.min_x, c.max_x, c.min_z, c.max_z].every(
+                      Number.isFinite,
+                    ) && `X ${c.min_x}〜${c.max_x} / Z ${c.min_z}〜${c.max_z}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
               </Row>
             )}
           />
@@ -743,6 +758,7 @@ export function Market({ data }: { data: Data }) {
             <button
               key={v}
               className={v === kind ? "selected" : ""}
+              aria-pressed={v === kind}
               onClick={() => setKind(v)}
             >
               {n}
@@ -1275,7 +1291,10 @@ export function Settings({ data }: { data: Data }) {
             <LanguagePicker
               save={(language) => send("language", { language })}
             />
-            <p>{t("text.your_language_is_shared_with_linked_game_accounts")}</p>
+            <p className="field-help">
+              {t("text.your_language_is_shared_with_linked_game_accounts")}
+            </p>
+            <ThemePicker />
             <label className="field">
               {t("text.account_id")}
               <input readOnly value={me.account.id} />
@@ -1473,21 +1492,24 @@ export function Settings({ data }: { data: Data }) {
           />
         </Card>
       </PageBlock>
-      <button
-        className="quiet danger"
-        onClick={() =>
-          open({
-            title: message("text.sign_out_of_this_account"),
-            submit: message("text.sign_out"),
-            action: async () => {
-              await api("/auth/logout", { method: "POST", body: "{}" });
-              location.assign("/");
-            },
-          })
-        }
-      >
-        {t("text.sign_out_on_this_device")}
-      </button>
+      <div className="account-session">
+        <span>{t("text.signed_in_as_0", me.account.name)}</span>
+        <button
+          className="danger"
+          onClick={() =>
+            open({
+              title: message("text.sign_out_of_this_account"),
+              submit: message("text.sign_out"),
+              action: async () => {
+                await api("/auth/logout", { method: "POST", body: "{}" });
+                location.assign("/");
+              },
+            })
+          }
+        >
+          {t("text.sign_out_on_this_device")}
+        </button>
+      </div>
     </>
   );
 }

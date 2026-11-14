@@ -22,4 +22,9 @@ val checkTeamMenus = tasks.register<JavaExec>("checkTeamMenus") {
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.lkjsxc.lkjmc.paper.TeamMenuPolicyTest")
 }
-tasks.check { dependsOn(checkTeamMenus) }
+val checkDirectory = tasks.register<JavaExec>("checkDirectory") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.lkjsxc.lkjmc.paper.DirectoryRowsTest")
+}
+tasks.check { dependsOn(checkTeamMenus, checkDirectory) }

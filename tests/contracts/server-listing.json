@@ -1,0 +1,210 @@
+[
+  {
+    "name": "paper",
+    "server": {
+      "id": "paper",
+      "name": "Same name",
+      "software": "paper",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "other",
+      "min_version": null,
+      "loader": null,
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "direct",
+    "server": {
+      "id": "direct",
+      "name": "Same name",
+      "software": "neoforge",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": false,
+        "direct_address": "mods.example.test:25570",
+        "modpack": {
+          "name": "Sky Pack",
+          "link": "https://example.test/pack"
+        },
+        "loader_version": "21.1.77",
+        "bedrock": true
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "modded",
+      "min_version": null,
+      "loader": "neoforge",
+      "loader_version": "21.1.77",
+      "modpack": {
+        "name": "Sky Pack",
+        "link": "https://example.test/pack"
+      },
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": "mods.example.test:25570",
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "proxy",
+    "server": {
+      "id": "proxy",
+      "name": "Same name",
+      "software": "forge",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": true,
+        "connection_mode": "proxy",
+        "proxy_address": "forge.example.test",
+        "direct_address": "backend.example.test:25570",
+        "description": "  Forge world\u0007 ",
+        "min_version": "1.20.1"
+      }
+    },
+    "listing": {
+      "description": "Forge world",
+      "category": "modded",
+      "min_version": "1.20.1",
+      "loader": "forge",
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": "backend.example.test:25570",
+      "bedrock": false,
+      "connection_mode": "proxy",
+      "proxy_address": "forge.example.test"
+    }
+  },
+  {
+    "name": "missing",
+    "server": {
+      "id": "missing",
+      "name": "Same name",
+      "software": "paper",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": false
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "other",
+      "min_version": null,
+      "loader": null,
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "override",
+    "server": {
+      "id": "override",
+      "name": "Same name",
+      "software": "forge",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": true,
+        "connection_mode": "direct"
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "modded",
+      "min_version": null,
+      "loader": "forge",
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": true,
+      "vanilla_client": false,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "invalid",
+    "server": {
+      "id": "invalid",
+      "name": "Same name",
+      "software": "paper",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": true,
+        "connection_mode": "typo",
+        "direct_address": "https://bad/path",
+        "proxy_address": "a:0",
+        "modpack": {
+          "link": "http://insecure.test"
+        },
+        "min_version": "bad version"
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "other",
+      "min_version": null,
+      "loader": null,
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": false,
+      "connection_mode": "direct",
+      "proxy_address": null
+    }
+  },
+  {
+    "name": "server-only",
+    "server": {
+      "id": "server-only",
+      "name": "Same name",
+      "software": "fabric",
+      "version": "1.21.1",
+      "capabilities": {
+        "proxy_join": true,
+        "requires_client_mods": false,
+        "bedrock": true
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "other",
+      "min_version": null,
+      "loader": "fabric",
+      "loader_version": null,
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  }
+]

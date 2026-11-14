@@ -1129,13 +1129,14 @@ test("Hosting inventory separates owned allocations from active reservations and
   const inventory = page.getByRole("table");
   await expect(inventory.getByRole("columnheader")).toHaveText([
     "Server",
-    "Minecraft",
+    "Status",
+    "Players online",
     "Software",
     "Allocation",
     "Last checked",
   ]);
   await expect(inventory.locator(".status").first()).toHaveText("Stopped");
-  await expect(inventory).not.toContainText("Sleeping");
+  await expect(inventory).not.toContainText("Asleep");
   await expect(
     page
       .locator(".hosting-collection")

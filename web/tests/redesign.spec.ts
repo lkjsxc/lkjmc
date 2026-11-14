@@ -1,0 +1,295 @@
+import { test, expect, type Page } from "@playwright/test";
+import { mountFixture, sid, rid } from "./fixture.mjs";
+
+const url = (path: string) => "https://ux.fixture/#" + path;
+const modded = {
+  connection_mode: "proxy",
+  proxy_address: "mods.example.test",
+  direct_address: null,
+  min_version: null,
+  requires_client_mods: true,
+  bedrock: false,
+  vanilla_client: false,
+  loader: "neoforge",
+  loader_version: "21.1.77",
+  modpack: {
+    name: "Create: Above and Beyond",
+    link: "https://example.test/pack",
+  },
+  description: "Long-running modded survival.",
+  category: "modded",
+};
+async function stubClipboard(page: Page) {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: {
+        writeText: async (value: string) => {
+          (window as any).__copied = value;
+        },
+      },
+    });
+  });
+}
+
+test("modded worlds tell players exactly how to join", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.server.software = "neoforge";
+  state.server.version = "1.21.1";
+  state.server.listing = modded;
+  await stubClipboard(page);
+  await page.goto(url("/worlds"));
+  const card = page.locator(`a.world-card[href="#/worlds/${sid}"]`);
+  await expect(card.locator(".world-tags")).toContainText("NeoForge");
+  await expect(card.locator(".world-tags")).toContainText("Needs mods");
+  await expect(card).toContainText("Long-running modded survival.");
+  await card.click();
+  const join = page
+    .locator("section.card")
+    .filter({ has: page.getByRole("heading", { name: "How to join" }) });
+  await expect(join.locator(".details-list")).toContainText("NeoForge 21.1.77");
+  await expect(
+    join.getByRole("link", { name: "Create: Above and Beyond" }),
+  ).toHaveAttribute("href", "https://example.test/pack");
+  await expect(join.locator(".join-steps li")).toHaveText([
+    "Install NeoForge 21.1.77 for Minecraft 1.21.1.",
+    "Install the modpack. Get the modpack",
+    "Add this proxy address in Multiplayer and join this world directly with your modded profile.",
+  ]);
+  await join.getByRole("button", { name: "Copy Minecraft address" }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__copied))
+    .toBe("mods.example.test");
+});
+
+test("a direct address replaces the community address for that world only", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.server.listing = {
+    ...state.server.listing,
+    connection_mode: "direct",
+    direct_address: "modded.example.test:25570",
+  };
+  await stubClipboard(page);
+  await page.goto(url(`/worlds/${sid}`));
+  const join = page
+    .locator("section.card")
+    .filter({ has: page.getByRole("heading", { name: "How to join" }) });
+  await expect(join.locator("code")).toHaveText("modded.example.test:25570");
+  await join.getByRole("button", { name: "Copy Minecraft address" }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as any).__copied))
+    .toBe("modded.example.test:25570");
+  await expect(page.locator(".topbar .connection")).toContainText(
+    "example.test:25591",
+  );
+});
+
+test("Play leads with the address and the next step", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.play = {
+    preferred_server_id: sid,
+    identity_ready: false,
+    game_session: null,
+  };
+  await page.goto(url("/play"));
+  const panel = page.locator(".connect-panel");
+  await expect(panel.locator("code")).toHaveText("example.test:25591");
+  await expect(panel).toContainText(
+    "In Minecraft, add a server with this address and join it.",
+  );
+  await expect(
+    panel.getByRole("link", { name: "Link a game account" }),
+  ).toHaveAttribute("href", "#/account/linking");
+  state.play = {
+    preferred_server_id: sid,
+    identity_ready: true,
+    game_session: { server_id: sid, client: "java" },
+  };
+  await page.reload();
+  await expect(panel).toContainText(
+    "You are in Minecraft now. Choose a world to travel there.",
+  );
+});
+
+test("appearance follows the device and can be pinned on this device", async ({
+  context,
+  page,
+}) => {
+  await mountFixture(context);
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.goto(url("/account"));
+  const html = page.locator("html");
+  await expect(html).not.toHaveAttribute("data-theme", /.+/);
+  const dark = await page.evaluate(
+    () => getComputedStyle(document.body).backgroundColor,
+  );
+  await page.getByRole("radio", { name: "Light", exact: true }).click();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  expect(
+    await page.evaluate(() => getComputedStyle(document.body).backgroundColor),
+  ).not.toBe(dark);
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", "light");
+  await expect(
+    page.getByRole("radio", { name: "Light", exact: true }),
+  ).toHaveAttribute("aria-checked", "true");
+  await page.getByRole("radio", { name: "Match device", exact: true }).click();
+  await expect(html).not.toHaveAttribute("data-theme", /.+/);
+});
+
+test("phones show one conversation at a time with a way back", async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mountFixture(context);
+  await page.goto(url("/timeline?room=" + rid));
+  const list = page.getByRole("navigation", { name: "Conversations" });
+  await expect(list).toBeHidden();
+  await expect(page.getByLabel("Message", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Back to conversations" }).click();
+  await expect(page).toHaveURL(url("/timeline"));
+  await expect(list).toBeVisible();
+});
+
+test("the composer sends on Enter but never while an IME is composing", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  await page.goto(url("/timeline?room=" + rid));
+  const box = page.getByLabel("Message", { exact: true });
+  await box.fill("こんにちは");
+  await box.dispatchEvent("keydown", {
+    key: "Enter",
+    isComposing: true,
+    keyCode: 229,
+  });
+  await page.waitForTimeout(200);
+  expect(
+    state.commands.filter((c: any) => c.type === "message_send"),
+  ).toHaveLength(0);
+  await box.press("Shift+Enter");
+  await expect(box).toHaveValue("こんにちは\n");
+  await box.press("Enter");
+  await expect
+    .poll(
+      () => state.commands.filter((c: any) => c.type === "message_send").length,
+    )
+    .toBe(1);
+});
+
+for (const mode of ["proxy", "direct"] as const) {
+  test(`${mode} modded entry without an address reports unavailable details`, async ({
+    context,
+    page,
+  }) => {
+    const state = await mountFixture(context);
+    state.server.software = "neoforge";
+    state.server.listing = {
+      ...modded,
+      connection_mode: mode,
+      proxy_address: null,
+      direct_address: null,
+    };
+    await page.goto(url(`/worlds/${sid}`));
+    const join = page
+      .locator("section.card")
+      .filter({ has: page.getByRole("heading", { name: "How to join" }) });
+    await expect(join).toContainText(
+      "Connection details are not available yet.",
+    );
+    await expect(
+      join.getByRole("button", { name: "Copy Minecraft address" }),
+    ).toHaveCount(0);
+    await expect(join).not.toContainText("example.test:25591");
+  });
+}
+
+test("direct-only vanilla world without an address never advertises the lobby", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.server.capabilities.proxy_join = false;
+  state.server.listing.connection_mode = "direct";
+  await page.goto(url(`/worlds/${sid}`));
+  const join = page
+    .locator("section.card")
+    .filter({ has: page.getByRole("heading", { name: "How to join" }) });
+  await expect(join).toContainText("Connection details are not available yet.");
+  await expect(
+    join.getByRole("button", { name: "Copy Minecraft address" }),
+  ).toHaveCount(0);
+});
+
+test("backup overview controls follow administration permission", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.server.can_manage = true;
+  state.server.can_administer = false;
+  await page.goto(url(`/hosting/servers/${sid}`));
+  await expect(
+    page.getByRole("link", { name: "Backups", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "Backups", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Back up now", exact: true }),
+  ).toHaveCount(0);
+  state.server.can_administer = true;
+  await page.reload();
+  await expect(
+    page.getByRole("heading", { name: "Backups", exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Back up now", exact: true }),
+  ).toBeEnabled();
+});
+
+test("selected tabs stay within a scroller offset by the sidebar and content", async ({
+  context,
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await mountFixture(context);
+  await page.addInitScript(() => {
+    const style = document.createElement("style");
+    style.textContent =
+      ".people-tabs { width:240px!important; margin-left:180px!important; } .people-tabs>a { flex:0 0 150px!important; }";
+    document.addEventListener("DOMContentLoaded", () =>
+      document.head.append(style),
+    );
+  });
+  await page.goto(url("/people/teams"));
+  const bar = page.locator(".people-tabs");
+  await expect(bar.locator('[aria-current="page"]')).toBeVisible();
+  const bounds = await bar.evaluate((element) => {
+    const bar = element.getBoundingClientRect();
+    const tab = element
+      .querySelector('[aria-current="page"]')!
+      .getBoundingClientRect();
+    return {
+      left: tab.left - bar.left,
+      right: bar.right - tab.right,
+      scroll: element.scrollLeft,
+      overflow: element.scrollWidth > element.clientWidth,
+    };
+  });
+  expect(bounds.overflow).toBe(true);
+  expect(bounds.scroll).toBeGreaterThan(0);
+  expect(bounds.left).toBeGreaterThanOrEqual(-1);
+  expect(bounds.right).toBeGreaterThanOrEqual(-1);
+});

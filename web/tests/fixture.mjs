@@ -92,6 +92,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
     players: 0,
     last_observed_at: new Date().toISOString(),
     capabilities: { proxy_join: true, bedrock: true },
+    listing: { description:null, category:"other", min_version:null, loader:null, loader_version:null, modpack:null, requires_client_mods:false, vanilla_client:true, direct_address:null, bedrock:true, connection_mode:"proxy", proxy_address:null },
     members: [
       {
         account_id: aid,

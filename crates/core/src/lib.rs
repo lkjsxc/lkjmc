@@ -14,6 +14,7 @@ pub mod pages;
 pub mod player_views;
 pub mod presets;
 pub mod queries;
+pub mod server_listing;
 pub mod server_tools;
 pub mod services;
 pub mod social;

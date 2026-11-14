@@ -28,7 +28,7 @@ export async function protocolSql(root, sql) {
   const config = JSON.parse(await fs.readFile(path.join(root, ".local/dev.json"), "utf8"));
   const database = checkedDatabase(config);
   if (!process.env.LKJMC_TEST_PSQL) {
-    return promisify(execFile)("docker", ["exec", "lkjmc-rebuild-dev-postgres", "psql", "-U", "lkjmc", "-d", database, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql]);
+    return promisify(execFile)("docker", ["exec", process.env.LKJMC_TEST_PG_CONTAINER ?? "lkjmc-rebuild-dev-postgres", "psql", "-U", "lkjmc", "-d", database, "-X", "-q", "-v", "ON_ERROR_STOP=1", "-c", sql]);
   }
   const url = new URL(config.database_url);
   const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("PG")));

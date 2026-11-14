@@ -17,6 +17,37 @@ import {
   type FormEvent,
 } from "react";
 import { api, type Data, states } from "./api";
+import { setTheme, useTheme, type Theme } from "./theme";
+
+/** Appearance is stored on this device only. */
+export function ThemePicker() {
+  const theme = useTheme();
+  const choices: [Theme, string][] = [
+    ["system", t("text.match_device")],
+    ["light", t("text.light")],
+    ["dark", t("text.dark")],
+  ];
+  return (
+    <fieldset className="theme-picker">
+      <legend>{t("text.appearance")}</legend>
+      <div className="tabs" role="radiogroup" aria-label={t("text.appearance")}>
+        {choices.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={theme === value}
+            aria-pressed={theme === value}
+            onClick={() => setTheme(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <small>{t("text.saved_on_this_device_only")}</small>
+    </fieldset>
+  );
+}
 
 export function Icon({ name }: { name: string }) {
   const paths: Record<string, ReactNode> = {

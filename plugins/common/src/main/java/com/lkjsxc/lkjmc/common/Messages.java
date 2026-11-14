@@ -10,12 +10,18 @@ import java.util.regex.*;
 public final class Messages {
   private static final JsonObject REGISTRY = read("languages.json");
   private static final Map<String, JsonObject> CATALOGS = new HashMap<>();
+  /**
+   * In-game wording. It overrides a shared ID for Minecraft players only and may add game-only IDs;
+   * the Web keeps the shared catalog. An override must keep the shared parameter names.
+   */
+  private static final Map<String, JsonObject> GAME = new HashMap<>();
   private static final Pattern SLOT = Pattern.compile("\\{([A-Za-z_0-9]+)\\}");
 
   static {
     for (JsonElement item : REGISTRY.getAsJsonArray("languages")) {
       String code = item.getAsJsonObject().get("code").getAsString();
       CATALOGS.put(code, read(code + ".json"));
+      GAME.put(code, readOptional("game." + code + ".json"));
     }
   }
 
@@ -31,6 +37,26 @@ public final class Messages {
     }
   }
 
+  private static JsonObject readOptional(String file) {
+    try (InputStream stream = Messages.class.getResourceAsStream("/locales/" + file)) {
+      return stream == null
+          ? new JsonObject()
+          : JsonParser.parseReader(new InputStreamReader(stream, StandardCharsets.UTF_8))
+              .getAsJsonObject();
+    } catch (IOException e) {
+      throw new ExceptionInInitializerError(e);
+    }
+  }
+
+  /** Game overlay templates, for tests that check them against the shared contract. */
+  public static JsonObject gameCatalog(String language) {
+    return GAME.getOrDefault(language, new JsonObject()).deepCopy();
+  }
+
+  public static JsonObject sharedCatalog(String language) {
+    return CATALOGS.get(language).deepCopy();
+  }
+
   public static JsonArray languages() {
     return REGISTRY.getAsJsonArray("languages").deepCopy();
   }
@@ -44,10 +70,12 @@ public final class Messages {
   }
 
   public static String render(String language, SystemMessage message) {
-    JsonObject catalog =
-        CATALOGS.getOrDefault(language, CATALOGS.get(REGISTRY.get("default").getAsString()));
-    if (!catalog.has(message.id())) return unknown(catalog, message);
-    String template = catalog.get(message.id()).getAsString();
+    String code = CATALOGS.containsKey(language) ? language : REGISTRY.get("default").getAsString();
+    JsonObject catalog = CATALOGS.get(code);
+    JsonObject game = GAME.get(code);
+    JsonObject source = game.has(message.id()) ? game : catalog;
+    if (!source.has(message.id())) return unknown(catalog, message);
+    String template = source.get(message.id()).getAsString();
     Matcher matcher = SLOT.matcher(template);
     Set<String> required = new HashSet<>();
     while (matcher.find()) required.add(matcher.group(1));

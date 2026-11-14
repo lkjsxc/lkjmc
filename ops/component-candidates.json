@@ -38,5 +38,12 @@
     "build": 1247,
     "sha256": "3ef64b8afe8778873c06e55e89a73f8109214781ab1f964636031a52d2eee619",
     "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.11.3/builds/1247/downloads/velocity"
+  },
+  "ambassador": {
+    "version": "1.4.5",
+    "optional": true,
+    "sha256": "7c57a649c3948672cbef35a3baa8f73b046ac509ea8ffa6ee3008890d36f2c17",
+    "url": "https://github.com/adde0109/Ambassador/releases/download/v1.4.5/Ambassador-Velocity-1.4.5-all.jar",
+    "source": "https://github.com/adde0109/Ambassador/releases/tag/v1.4.5"
   }
 }

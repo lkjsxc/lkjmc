@@ -18,6 +18,7 @@ export default defineConfig({
         "playerPicker.spec.ts",
         "partyUi.spec.ts",
         "teleportUi.spec.ts",
+        "redesign.spec.ts",
       ],
       use: { baseURL: "https://ux.fixture" },
     },

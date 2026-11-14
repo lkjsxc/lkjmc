@@ -1,3 +1,24 @@
+# Web and in-game integration candidate
+
+Both 2026-11-14 redesign branches are merged in the worktree-local Git metadata.
+Core's typed listing now drives all join instructions; proxy/direct modded entry,
+all seven review findings, and optional pinned Ambassador packaging are corrected.
+See [integration changes, verification and sandbox limits](2026-11-14-integration.md).
+No push or deployment was performed.
+
+---
+
+# Web redesign: local candidate
+
+Branch `ux/web-redesign-20261114` from `d1a1b54`. See
+[scope, pending Core contracts and evidence](2026-11-14-web-redesign.md).
+A token-based light/dark design system, first-class joining for plugin and
+modded worlds, and calmer Hosting, Timeline and Account screens. Web only:
+126 browser fixtures, 27 state/API/language tests, 115 Rust/real-DB tests and
+five real-Core journeys pass locally. Not merged or deployed.
+
+---
+
 # Direct party and game UX: local continuation
 
 Current branch: `work/direct-ux-20261007`, entry `14ddbe5`.

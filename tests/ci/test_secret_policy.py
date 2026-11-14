@@ -15,7 +15,10 @@ class SecretPolicy(unittest.TestCase):
     def setUp(self):
         self.policy = json.loads((ROOT / 'ops/ci/secret-policy.json').read_text())
         self.findings = [{'File': name, 'StartLine': line, 'EndLine': line, 'RuleID': 'generic-api-key',
-            'Commit': item['historical_commit']} for name,item in self.policy['manifests'].items() for line in item['lines']]
+            'Commit': item['historical_commit']} for name,item in self.policy['manifests'].items() for line in item.get('current',item)['lines']]
+        self.history = [{'File': name, 'StartLine': line, 'EndLine': line, 'RuleID': 'generic-api-key', 'Commit': commit}
+            for name,item in self.policy['manifests'].items()
+            for commit,_,lines in policy_module.expectations(item, True) for line in lines]
 
     def test_reviewed_dependency_checksums_do_not_disable_secret_detection(self):
         self.assertEqual(policy_module.classify(self.findings,self.policy,ROOT,False)['unclassified'],0)
@@ -28,6 +31,14 @@ class SecretPolicy(unittest.TestCase):
             else:changed[0]['StartLine']+=100
             with self.subTest(mutation=mutation),self.assertRaises(AssertionError):
                 policy_module.classify(changed,self.policy,ROOT,False)
+
+    def test_history_with_repinned_manifest_matches_every_reviewed_revision(self):
+        self.assertEqual(policy_module.classify(self.history,self.policy,ROOT,True)['unclassified'],0)
+        dropped=self.history[:-1]
+        with self.assertRaises(AssertionError):policy_module.classify(dropped,self.policy,ROOT,True)
+        moved=copy.deepcopy(self.history)
+        moved[-1]['Commit']=moved[0]['Commit']
+        with self.assertRaises(AssertionError):policy_module.classify(moved,self.policy,ROOT,True)
 
     def test_changed_blob_or_history_coordinate_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:

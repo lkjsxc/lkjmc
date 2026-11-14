@@ -1,0 +1,126 @@
+/** Core server_listing::Listing is the sole public join-information contract. */
+import { t } from "./i18n";
+
+export type ServerListing = {
+  description: string | null;
+  category:
+    | "survival"
+    | "creative"
+    | "minigames"
+    | "modded"
+    | "community"
+    | "other";
+  min_version: string | null;
+  loader: "neoforge" | "forge" | "fabric" | "quilt" | null;
+  loader_version: string | null;
+  modpack: { name: string | null; link: string | null } | null;
+  requires_client_mods: boolean;
+  vanilla_client: boolean;
+  direct_address: string | null;
+  bedrock: boolean;
+  connection_mode: "proxy" | "direct";
+  proxy_address: string | null;
+};
+
+export type ListedServer = {
+  listing?: ServerListing;
+  software?: string;
+  version?: string;
+};
+
+export type Family = "plugins" | "modded" | "vanilla" | "other";
+const pluginLoaders = ["paper", "purpur", "folia", "spigot", "bukkit"];
+const moddedLoaders = ["neoforge", "forge", "fabric", "quilt"];
+const loaderNames: Record<string, string> = {
+  paper: "Paper",
+  purpur: "Purpur",
+  folia: "Folia",
+  spigot: "Spigot",
+  neoforge: "NeoForge",
+  forge: "Forge",
+  fabric: "Fabric",
+  quilt: "Quilt",
+  vanilla: "Vanilla",
+  custom: "Custom",
+};
+export const family = (software?: string): Family => {
+  const value = String(software ?? "").toLowerCase();
+  if (pluginLoaders.includes(value)) return "plugins";
+  if (moddedLoaders.includes(value)) return "modded";
+  if (value === "vanilla") return "vanilla";
+  return "other";
+};
+export const familyLabel = (value: Family) =>
+  value === "plugins"
+    ? t("text.plugins")
+    : value === "modded"
+      ? t("text.modded")
+      : value === "vanilla"
+        ? t("text.vanilla")
+        : null;
+export const loaderName = (software?: string) => {
+  const value = String(software ?? "");
+  return loaderNames[value.toLowerCase()] ?? value;
+};
+
+export type JoinProfile = {
+  address: string | null;
+  direct: boolean;
+  connectionMode: "proxy" | "direct" | null;
+  editions: string;
+  bedrock: boolean;
+  version: string | null;
+  minVersion: string | null;
+  loader: string | null;
+  loaderVersion: string | null;
+  family: Family;
+  needsMods: boolean;
+  modpack: {
+    name: string | null;
+    link: string | null;
+  } | null;
+  description: string | null;
+  category: string | null;
+};
+
+const text = (value: unknown) =>
+  typeof value === "string" && value.trim() ? value.trim() : null;
+export function joinProfile(
+  world: ListedServer,
+  communityAddress?: string | null,
+): JoinProfile {
+  const listing = world.listing;
+  const software = listing?.loader ?? world.software;
+  const direct = listing?.connection_mode === "direct";
+  // A modded client should enter its forced host directly, avoiding an incompatible lobby.
+  const address = direct
+    ? (listing?.direct_address ?? null)
+    : listing?.connection_mode === "proxy"
+      ? (listing.proxy_address ??
+        (listing.requires_client_mods ? null : text(communityAddress)))
+      : null;
+  return {
+    address,
+    direct,
+    connectionMode: listing?.connection_mode ?? null,
+    editions: listing?.bedrock ? "Java · Bedrock" : "Java",
+    bedrock: listing?.bedrock === true,
+    version: text(world.version),
+    minVersion: listing?.min_version ?? null,
+    loader: software && software !== "custom" ? loaderName(software) : null,
+    loaderVersion: listing?.loader_version ?? null,
+    family: family(software),
+    needsMods: listing?.requires_client_mods === true,
+    modpack: listing?.modpack ?? null,
+    description: listing?.description ?? null,
+    category: listing?.category ?? null,
+  };
+}
+
+/** "1.20.1 – 1.21.11" when older clients are accepted. */
+export const versionRange = (profile: JoinProfile) =>
+  profile.version
+    ? profile.minVersion && profile.minVersion !== profile.version
+      ? profile.minVersion + " – " + profile.version
+      : profile.version
+    : null;

@@ -86,6 +86,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         server["status"] = serde_json::to_value(crate::server_tools::server_status(server))
             .map_err(Error::internal)?;
         server["observed"] = server["status"]["game_state"].clone();
+        server["listing"] = crate::server_listing::project(server);
     }
     Ok(servers)
 }

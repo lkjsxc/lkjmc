@@ -18,6 +18,10 @@ subprojects {
     dependencyLocking { lockAllConfigurations() }
     extensions.configure<JavaPluginExtension> { toolchain.languageVersion.set(JavaLanguageVersion.of(25)) }
     tasks.withType<JavaCompile>().configureEach { options.encoding = "UTF-8" }
+    // The adapters' tests are plain main programs (no JUnit): each module registers a JavaExec task
+    // (checkMessages, checkTeamMenus, ...) that `check` depends on. Gradle's own `test` task has
+    // nothing to discover, which must not fail the build.
+    tasks.withType<Test>().configureEach { failOnNoDiscoveredTests = false }
     tasks.withType<Jar>().configureEach { isPreserveFileTimestamps = false; isReproducibleFileOrder = true }
     // Gradle 9.8's verification metadata writer fails on duplicate snapshot module
     // identities. Lock versions and verify the actual compiler/runtime JAR bytes.

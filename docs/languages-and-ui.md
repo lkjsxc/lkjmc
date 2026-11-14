@@ -38,10 +38,24 @@ Routes preserve resource identities and selections in the URL. Old navigation
 aliases are retired during the coordinated release. Authorization always remains
 in Core, including read endpoints, history, job details, and file operations.
 
-The visual system has one set of tokens and shared components. Graphite surfaces,
-neutral text, emerald primary actions, and violet Expedition accents communicate
-hierarchy without making color the only state indicator. Layouts support 320px
-screens, visible keyboard focus, large touch targets, and reduced motion.
+The visual system is one stylesheet (`web/src/style.css`) built from tokens with
+light and dark themes. The theme follows the device unless the player picks
+Light or Dark in Account; that choice stays on the device. Neutral surfaces,
+emerald primary actions and violet Expedition accents carry hierarchy; status
+pills pair a dot with a word so color is never the only signal. Each page has
+one primary tab row; a second tier (world tools, friend lists, team sections)
+is a segmented control. Tab rows scroll sideways on phones instead of wrapping.
+The sticky top bar shows the breadcrumb, whose last item is the page title.
+Layouts support 320px screens, visible keyboard focus, large touch targets, and
+reduced motion.
+
+Joining is first-class: Play starts with the community address and what to do
+next (in game, not linked, or linked), every world card shows status, edition,
+version range, loader or plugin family and whether mods are needed, and each
+world and hosted server has a "How to join" card with the address, required
+loader and version, modpack link and copy button. Server kind fields come from
+`servers.capabilities` (see `web/src/serverProfile.ts`); fields Core does not
+project yet are optional and marked as stubs there and in `web/src/pendingApi.ts`.
 Background refresh preserves same-session drafts, focus, and scroll; identity
 changes and permission revocation remove private data.
 
@@ -88,3 +102,25 @@ rule through `title_message`, `description_message`, and `name_message`.
 `scripts/migrate_messages.py` is an offline authoring tool for adopting stable
 IDs; it is not a runtime translation fallback. Catalog checks and browser/game
 acceptance cover both languages, dynamic system content, and language changes.
+
+## In-game text and commands
+
+Minecraft wording lives in the shared catalogs plus an adapter-only overlay,
+`plugins/common/src/main/resources/locales/game.<code>.json`. An overlay entry
+may reword a shared ID for Minecraft players without touching the Web copy, but
+must keep its parameter names; game-only IDs start with `game.`. Both languages
+must stay in step (`tests/ci/test_locales.py`, `MessagesTest`).
+
+Every chat line is `lkjmc » <symbol> text`, built from one place per adapter
+(`Chat`) with the tones in `common/Tone`: info, success, wait, warning, error.
+The symbol means colour is never the only signal. Disconnects and refused logins
+use a title, a blank line and one plain sentence saying what to do. Players never
+see IDs, session or lease words, or raw exception text; unknown errors show the
+localized "something went wrong" line with a short reference.
+
+Commands: `/worlds` lists the worlds the player may see with status (open,
+asleep, starting, here, Java only, needs mods) and a clickable name;
+`/go <name>` joins by name (partial names, `_` for spaces, Tab completion);
+`/go cancel` stops a trip; `/hub` returns to the lobby; `/lkjmc help` lists the
+rest. While a world wakes, the action bar shows live elapsed time and a title
+announces arrival.

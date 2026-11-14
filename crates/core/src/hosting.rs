@@ -302,17 +302,21 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
             }
             can_join(db, me, *id).await?;
             crate::world::not_in_combat(db, me).await?;
-            let server = sqlx::query("SELECT name,capabilities FROM servers WHERE id=$1")
+            let server = sqlx::query("SELECT name,software,capabilities FROM servers WHERE id=$1")
                 .bind(id)
                 .fetch_one(&mut *db)
                 .await?;
             let capabilities: Value = server.get("capabilities");
-            if capabilities["proxy_join"] != true {
+            if !crate::server_listing::supports_proxy(&capabilities) {
                 return Err(Error::conflict(
                     "text.this_server_does_not_yet_support_joining_through_the_lo_230baeb850",
                 ));
             }
-            if session.get::<String, _>("client") == "bedrock" && capabilities["bedrock"] != true {
+            if session.get::<String, _>("client") == "bedrock"
+                && !crate::server_listing::supports_bedrock(
+                    &json!({"software":server.get::<String, _>("software"),"capabilities":capabilities}),
+                )
+            {
                 return Err(Error::conflict(
                     "text.this_server_does_not_support_bedrock_players",
                 ));

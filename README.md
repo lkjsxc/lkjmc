@@ -20,6 +20,7 @@ and recovery records are preserved through updates.
 
 - [Navigation and languages](docs/languages-and-ui.md)
 - [Interaction and recovery contracts](docs/ux-contract.md)
+- [Entry, server directory and modded worlds](docs/entry-and-modded.md)
 - [Current implementation and verification](docs/work/active.md)
 - [Acceptance boundaries](docs/acceptance.md)
 

@@ -4,7 +4,9 @@ import { jobTitle, api, date, money, type Data } from "./api";
 import { t, messageError, renderSystemMessage, translateError } from "./i18n";
 import { Card, Empty, Status } from "./ui";
 import { jobTarget } from "./jobs";
-import { HostingRuntimeBadge } from "./hostingStatus";
+import { HostingRuntimeBadge, hostingStatus } from "./hostingStatus";
+import { family, familyLabel, joinProfile, loaderName } from "./serverProfile";
+import { worldImportAvailable } from "./pendingApi";
 
 export function PageNavigation({ data }: { data: Data }) {
   const { route } = useApp();
@@ -84,6 +86,7 @@ export function ManagedList({ data }: { data: Data }) {
             <tr>
               <th scope="col">{t("hosting.inventory_name")}</th>
               <th scope="col">{t("hosting.inventory_runtime")}</th>
+              <th scope="col">{t("text.players_online_ae9bb529")}</th>
               <th scope="col">{t("hosting.inventory_software")}</th>
               <th scope="col">{t("hosting.inventory_allocation")}</th>
               <th scope="col">{t("hosting.inventory_observed")}</th>
@@ -103,8 +106,18 @@ export function ManagedList({ data }: { data: Data }) {
                 <td className="inventory-runtime">
                   <HostingRuntimeBadge server={server} />
                 </td>
+                <td className="inventory-players">
+                  {hostingStatus(server).game_state === "running" &&
+                  Number.isFinite(server.players)
+                    ? money(server.players)
+                    : "—"}
+                </td>
                 <td className="inventory-software">
-                  {server.software} {server.version}
+                  {loaderName(server.capabilities?.loader ?? server.software)}{" "}
+                  {server.version}
+                  {joinProfile(server).needsMods && (
+                    <span className="tag mods">{t("text.mods_required")}</span>
+                  )}
                 </td>
                 <td className="inventory-allocation">
                   <span>
@@ -298,17 +311,48 @@ export function CreateServer({ data }: { data: Data }) {
                 }
                 onChange={(event) => setPreset(event.target.value)}
               >
-                {choices.map((choice) => (
-                  <option
-                    key={choice.software + "/" + choice.version}
-                    value={choice.software + "/" + choice.version}
-                  >
-                    {choice.software} {choice.version} · Java {choice.java}
-                  </option>
-                ))}
+                {(["plugins", "modded", "vanilla", "other"] as const).map(
+                  (kind) => {
+                    const group = choices.filter(
+                      (choice) => family(choice.software) === kind,
+                    );
+                    return group.length ? (
+                      <optgroup
+                        key={kind}
+                        label={familyLabel(kind) ?? t("text.server_software")}
+                      >
+                        {group.map((choice) => (
+                          <option
+                            key={choice.software + "/" + choice.version}
+                            value={choice.software + "/" + choice.version}
+                          >
+                            {loaderName(choice.software)} {choice.version} ·
+                            Java {choice.java}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  },
+                )}
                 <option value="custom">{t("text.custom_jar")}</option>
               </select>
             </label>
+            {!custom && family(selected.software) === "modded" && (
+              <p className="notice">
+                {t(
+                  "text.players_will_need_the_same_loader_and_mods_after_creati_6421c7d9f2",
+                )}
+              </p>
+            )}
+            {!choices.some(
+              (choice) => family(choice.software) === "modded",
+            ) && (
+              <small className="field-note">
+                {t(
+                  "text.modded_loaders_such_as_neoforge_forge_and_fabric_appear_6891a7a9bf",
+                )}
+              </small>
+            )}
             <p>
               {custom
                 ? t(
@@ -334,6 +378,30 @@ export function CreateServer({ data }: { data: Data }) {
           </section>
           <section className="hosting-form-section">
             <h2>{t("hosting.create_resources")}</h2>
+            <div
+              className="memory-profiles"
+              role="group"
+              aria-label={t("text.memory_profile")}
+            >
+              {(
+                [
+                  [2, t("text.small_group")],
+                  [4, t("text.most_modpacks")],
+                  [8, t("text.large_modpacks")],
+                ] as const
+              ).map(([gib, label]) => (
+                <button
+                  type="button"
+                  key={gib}
+                  className="small"
+                  aria-pressed={Number(draft.memory) === gib}
+                  disabled={Number(gib) > maximumMemory}
+                  onClick={() => update("memory", String(gib))}
+                >
+                  {gib} GiB · {label}
+                </button>
+              ))}
+            </div>
             <div className="hosting-resource-fields">
               <label className="field">
                 {t("hosting.memory_gib")}
@@ -396,6 +464,43 @@ export function CreateServer({ data }: { data: Data }) {
             </div>
           </section>
           <section className="hosting-form-section">
+            <h2>{t("text.world")}</h2>
+            <fieldset className="choice-list">
+              <legend className="sr-only">{t("text.world")}</legend>
+              <label className="check-field">
+                <input type="radio" name="world-source" defaultChecked />
+                <span>
+                  {t("text.start_with_a_new_world")}
+                  <small>
+                    {t("text.minecraft_generates_a_fresh_world_on_first_start")}
+                  </small>
+                </span>
+              </label>
+              <label
+                className="check-field"
+                aria-disabled={!worldImportAvailable}
+              >
+                <input
+                  type="radio"
+                  name="world-source"
+                  disabled={!worldImportAvailable}
+                />
+                <span>
+                  {t("text.import_an_existing_world")}
+                  <small>
+                    {worldImportAvailable
+                      ? t(
+                          "text.upload_a_world_archive_after_the_server_is_created",
+                        )
+                      : t(
+                          "text.not_available_yet_importing_worlds_from_other_servers_is_planned",
+                        )}
+                  </small>
+                </span>
+              </label>
+            </fieldset>
+          </section>
+          <section className="hosting-form-section">
             <h2>{t("hosting.create_access")}</h2>
             <label className="field">
               {t("text.visibility")}
@@ -427,7 +532,7 @@ export function CreateServer({ data }: { data: Data }) {
               <dd>
                 {custom
                   ? t("text.custom_jar")
-                  : `${selected.software} ${selected.version}`}
+                  : `${loaderName(selected.software)} ${selected.version}`}
               </dd>
             </div>
             <div>

@@ -7,7 +7,7 @@ LOCAL=ROOT/'.local'
 RIG=LOCAL/'game'
 JAVA=Path(os.environ.get('JAVA_HOME',LOCAL/'toolchains'/'jdk-25.0.4.1+1'))/'bin'/'java'
 def cli(*args):subprocess.run([sys.executable,str(ROOT/'scripts/dev.py'),*args],cwd=ROOT,check=True)
-def setup(network=False):
+def setup(network=False,ambassador=False):
  RIG.mkdir(parents=True,exist_ok=True,mode=0o700)
  state=RIG/'ids.json'
  if not state.exists():
@@ -40,6 +40,13 @@ def setup(network=False):
  if network:
   root=RIG/'proxy';plugins=root/'plugins';(plugins/'lkjmc').mkdir(parents=True,exist_ok=True)
   shutil.copy2(LOCAL/'artifacts/velocity.jar',root/'velocity.jar')
+  if ambassador:
+   pin=json.loads((ROOT/'ops/component-candidates.json').read_text())['ambassador']
+   import hashlib
+   artifact=LOCAL/'artifacts/ambassador.jar'
+   if hashlib.file_digest(artifact.open('rb'),'sha256').hexdigest()!=pin['sha256']:raise ValueError('Ambassador checksum mismatch')
+   shutil.copy2(artifact,plugins/'ambassador.jar')
+  else:(plugins/'ambassador.jar').unlink(missing_ok=True)
   shutil.copy2(ROOT/'plugins/proxy/build/libs/lkjmc-velocity.jar',plugins/'lkjmc-velocity.jar')
   for name in ['floodgate','geyser']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
   (plugins/'floodgate').mkdir(exist_ok=True)
@@ -72,6 +79,7 @@ config-version: 4
 bind = "127.0.0.1:25693"
 motd = "lkjmc private integration test"
 show-max-players = 40
+announce-forge = true
 online-mode = false
 force-key-authentication = false
 player-info-forwarding-mode = "MODERN"
@@ -86,8 +94,8 @@ bungee-plugin-message-channel = false
 ''')
  print('Loopback-only Paper rigs prepared. These are development worlds.')
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('action',choices=['setup','network-setup','official','lobby','proxy']);args=parser.parse_args()
- if args.action in ['setup','network-setup']:setup(args.action=='network-setup');return
+ parser=argparse.ArgumentParser();parser.add_argument('action',choices=['setup','network-setup','official','lobby','proxy']);parser.add_argument('--ambassador',action='store_true');args=parser.parse_args()
+ if args.action in ['setup','network-setup']:setup(args.action=='network-setup',args.ambassador);return
  root=RIG/args.action
  os.chdir(root)
  native=root/'native-tmp';native.mkdir(mode=0o700,exist_ok=True)
