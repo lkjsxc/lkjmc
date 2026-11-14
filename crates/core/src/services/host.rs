@@ -161,6 +161,16 @@ pub async fn context(
             ));
         }
     }
+    if let Some(owner) = data["owner"].as_str().and_then(|s| s.parse::<Uuid>().ok()) {
+        data["backup_limit_mib"] = json!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT backup_mib FROM effective_hosting_allowances WHERE account_id=$1"
+            )
+            .bind(owner)
+            .fetch_one(&mut *tx)
+            .await?
+        );
+    }
     let mut result = json!({"server":data,"job":job});
     if let Some(id) = job["payload"].get("artifact_id") {
         let artifact = Uuid::parse_str(id.as_str().unwrap_or(""))
@@ -211,6 +221,15 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
         "server.logs" | "server.stop" => {
             crate::hosting::server_permission(db, actor, id, false).await?
         }
+        "server.import" => {
+            let admin: bool = sqlx::query_scalar("SELECT administrator FROM accounts WHERE id=$1")
+                .bind(actor)
+                .fetch_one(&mut *db)
+                .await?;
+            if !admin {
+                return Err(Error::forbidden());
+            }
+        }
         "server.create"
         | "server.console"
         | "server.install"
@@ -230,7 +249,8 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
     if matches!(
         job["kind"].as_str(),
         Some(
-            "server.install"
+            "server.import"
+                | "server.install"
                 | "server.restore"
                 | "server.file.write"
                 | "server.file.delete"

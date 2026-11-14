@@ -312,7 +312,8 @@ impl Worker {
         // committed. A saved host receipt alone cannot prove the current effect.
         if !matches!(
             kind,
-            "server.install"
+            "server.import"
+                | "server.install"
                 | "server.file.write"
                 | "server.file.delete"
                 | "server.directory.create"
@@ -528,6 +529,7 @@ impl Worker {
                 );
                 result
             }
+            "server.import" => self.import_server(job, &binding, server).await?,
             "server.backup" => self.backup(job, &binding, server).await?,
             "server.restore" => {
                 self.restore(job, &binding, server, &context["backup"])
@@ -763,6 +765,14 @@ impl Worker {
                     observed = Some(instance.clone());
                 }
             }
+            capacity::tenant_vm_count(
+                instances,
+                &bindings.iter().map(|b| b.server_id).collect(),
+                server,
+                self.config
+                    .max_tenant_vms
+                    .unwrap_or(self.config.addresses.len()),
+            )?;
             let usage = capacity::tenant_usage(
                 servers,
                 instances,
@@ -810,7 +820,7 @@ impl Worker {
         capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
         Ok(())
     }
-    async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
+    pub(crate) async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
         if server["inspection"].is_null() {
             // A pre-upgrade guest could auto-start Minecraft on this temporary boot.
             let instance = self.incus.instance(b).await?;
@@ -852,6 +862,16 @@ impl Worker {
         if b.custom {
             self.upgrade_helper(b).await?;
         }
+        if server["import_state"] == "verified" {
+            self.incus
+                .helper(
+                    b,
+                    "import_release",
+                    json!({"job_id":server["import_job_id"]}),
+                )
+                .await?;
+        }
+
         ensure!(
             server["inspection"].is_null(),
             "Close file inspection before starting Minecraft"
@@ -983,7 +1003,9 @@ impl Worker {
             value
         };
         self.stop(b).await?;
-        let result = self.export(b, backup).await?;
+        let result = self
+            .export(b, backup, server["backup_limit_mib"].as_u64())
+            .await?;
         atomic(
             &checkpoint,
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,
@@ -1023,7 +1045,7 @@ impl Worker {
             .download(url, internal, expected, limit, path)
             .await
     }
-    async fn export(&self, b: &Binding, backup: Uuid) -> Result<Value> {
+    async fn export(&self, b: &Binding, backup: Uuid, allowance_mib: Option<u64>) -> Result<Value> {
         ensure!(
             self.incus.instance(b).await?["status"] == "Stopped",
             "VM must remain stopped throughout export"
@@ -1082,7 +1104,9 @@ impl Worker {
                 self.config.pool_free_reserve_mib,
                 2 * (disk + 1024 * u128::from(MIB)),
             )?;
-            let limit = capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let available =
+                capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let limit = capacity::backup_limit(allowance_mib, available)?;
             self.incus.export(b, &temporary, limit).await?;
             File::open(&temporary)?.sync_all()?;
             std::fs::rename(temporary, &archive)?;
@@ -1154,7 +1178,7 @@ impl Worker {
                     .join(format!("{backup}.dump")),
             )
             .await?;
-            let world = self.export(b, backup).await?;
+            let world = self.export(b, backup, None).await?;
             checkpoint["result"] = json!({"effect":"committed","verified":true,"backup_id":backup,"database":database,"world":world,"consistency":"stopped-world-and-frozen-official-state","restore_tested":false});
             // Both artifacts and this receipt are durable before Core can unfreeze.
             atomic(&path, &serde_json::to_vec(&checkpoint)?)?;
@@ -1258,6 +1282,10 @@ impl Worker {
             b.custom && server["desired"] == "stopped" && server["observed"] == "stopped",
             "停止済みの個人サーバーだけを復元できます。"
         );
+        ensure!(
+            server["import_state"].is_null() || server["import_state"] == "verified",
+            "An incomplete import must be reconciled before restoring a backup"
+        );
         let id = uid(&job["payload"], "backup_id")?;
         let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
         ensure!(
@@ -1278,7 +1306,32 @@ impl Worker {
                 None,
             )
             .await?;
-        self.incus.verify(b, &self.incus.instance(b).await?)?;
+        let restored = self.incus.instance(b).await?;
+        self.incus.verify(b, &restored)?;
+        // This root-managed marker is published only after the helper upgrade
+        // disables autostart. Historical hashes are valid for a restore boot;
+        // the helper bytes will be upgraded before any reconciliation call.
+        ensure!(
+            restored["expanded_config"]["user.lkjmc.inspection-helper"]
+                .as_str()
+                .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Restore reconciliation requires a disabled-autostart guest snapshot"
+        );
+        // A snapshot can contain an older verified import's start barrier while
+        // Core references a later import. Reconcile the snapshot's own receipt
+        // only here, under the authorized restore, never during ordinary start.
+        let reconciled = async {
+            self.ensure_guest(b, server).await?;
+            self.upgrade_helper(b).await?;
+            self.incus.helper(b, "inspection_ready", json!({})).await?;
+            self.incus
+                .helper(b, "import_restore_release", json!({}))
+                .await?;
+            Ok::<(), anyhow::Error>(())
+        }
+        .await;
+        self.incus.power(b, false).await?;
+        reconciled?;
         Ok(Self::status_result(b, "stopped", server))
     }
     pub async fn observe(&self) -> Result<()> {
@@ -1355,6 +1408,10 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .as_str()
         .with_context(|| format!("Missing {key}"))
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod regression_tests;
 
 #[cfg(test)]
 mod lease_tests {

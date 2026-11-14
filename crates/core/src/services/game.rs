@@ -115,6 +115,7 @@ pub async fn game_connect(
             "text.this_account_is_already_connected_to_the_game_wait_for_d39031ffb4",
         ));
     }
+    crate::imports::resolve(&mut tx, request.native_uuid).await?;
     let language: String = sqlx::query_scalar("SELECT language FROM accounts WHERE id=$1")
         .bind(account)
         .fetch_one(&mut *tx)

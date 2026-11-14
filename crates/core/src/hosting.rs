@@ -127,12 +127,10 @@ pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<
         .bind(format!("quota:{owner}"))
         .execute(&mut *db)
         .await?;
-    let rank = sqlx::query(
-        "SELECT r.* FROM trust_ranks r JOIN accounts a ON a.trust_rank=r.id WHERE a.id=$1",
-    )
-    .bind(owner)
-    .fetch_one(&mut *db)
-    .await?;
+    let rank = sqlx::query("SELECT * FROM effective_hosting_allowances WHERE account_id=$1")
+        .bind(owner)
+        .fetch_one(&mut *db)
+        .await?;
     let usage = sqlx::query("SELECT count(*) AS count,coalesce(sum(memory_mib),0)::bigint AS memory,coalesce(sum(cpu_millis),0)::bigint AS cpu FROM servers WHERE owner=$1 AND id<>$2 AND (desired='running' OR inspection IS NOT NULL)").bind(owner).bind(id).fetch_one(&mut *db).await?;
     if usage.get::<i64, _>("count") >= rank.get::<i32, _>("concurrent_servers") as i64
         || usage.get::<i64, _>("memory") + row.get::<i32, _>("memory_mib") as i64
@@ -215,12 +213,15 @@ pub async fn command(
                     return Err(Error::forbidden());
                 }
             }
-            let rank = sqlx::query(
-                "SELECT r.* FROM trust_ranks r JOIN accounts a ON a.trust_rank=r.id WHERE a.id=$1",
-            )
-            .bind(me)
-            .fetch_one(&mut *db)
-            .await?;
+            sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+                .bind(format!("quota:{me}"))
+                .execute(&mut *db)
+                .await?;
+            let rank =
+                sqlx::query("SELECT * FROM effective_hosting_allowances WHERE account_id=$1")
+                    .bind(me)
+                    .fetch_one(&mut *db)
+                    .await?;
             let usage=sqlx::query("SELECT count(*) AS count,coalesce(sum(storage_mib),0)::bigint AS storage FROM servers WHERE owner=$1").bind(me).fetch_one(&mut *db).await?;
             if usage.get::<i64, _>("count") >= rank.get::<i32, _>("server_count") as i64
                 || usage.get::<i64, _>("storage") + storage_mib > rank.get::<i64, _>("storage_mib")

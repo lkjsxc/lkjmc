@@ -121,24 +121,13 @@ impl Incus {
         }
         let stdout = child.stdout.take().unwrap();
         let stderr = child.stderr.take().unwrap();
-        let (stdout, stderr, status) = tokio::time::timeout(
-            Duration::from_secs(
-                if args.first().is_some_and(|s| s == "export")
-                    || args.iter().any(|s| s == "runtime_build")
-                {
-                    3600
-                } else {
-                    180
-                },
-            ),
-            async {
-                tokio::try_join!(
-                    bounded(stdout, 4 * 1024 * 1024),
-                    bounded(stderr, 128 * 1024),
-                    async { Ok::<_, anyhow::Error>(child.wait().await?) }
-                )
-            },
-        )
+        let (stdout, stderr, status) = tokio::time::timeout(operation_timeout(args), async {
+            tokio::try_join!(
+                bounded(stdout, 4 * 1024 * 1024),
+                bounded(stderr, 128 * 1024),
+                async { Ok::<_, anyhow::Error>(child.wait().await?) }
+            )
+        })
         .await
         .context("Incus operation timed out; reconcile before retry")??;
         ensure!(
@@ -255,6 +244,11 @@ impl Incus {
                 | "install"
                 | "runtime_build"
                 | "runtime_component"
+                | "import_begin"
+                | "import_chunk"
+                | "import_finish"
+                | "import_release"
+                | "import_restore_release"
                 | "inspection_ready"
                 | "inspection_open"
                 | "inspection_close"
@@ -382,6 +376,26 @@ impl Incus {
     }
 }
 
+fn operation_timeout(args: &[String]) -> Duration {
+    // Runtime installers and bulk import scans can take longer than ordinary
+    // helper calls. Resuming an import hashes all staged chunks, just as
+    // finishing verifies the whole tree.
+    Duration::from_secs(
+        if args.first().is_some_and(|s| s == "export")
+            || args.iter().any(|s| {
+                matches!(
+                    s.as_str(),
+                    "runtime_build" | "import_begin" | "import_finish"
+                )
+            })
+        {
+            3600
+        } else {
+            180
+        },
+    )
+}
+
 fn scoped_args(project: &str, args: &[String]) -> Result<Vec<String>> {
     crate::config::name(project)?;
     let mut result = vec!["--force-local".into()];
@@ -430,6 +444,20 @@ fn bound_file_size(command: &mut Command, limit: u64) {
 #[cfg(test)]
 mod export_limit_tests {
     use super::*;
+    #[tokio::test]
+    async fn streaming_export_can_cross_sixty_gib_under_an_explicit_allowance() {
+        let path =
+            std::env::temp_dir().join(format!("lkjmc-large-export-{}", uuid::Uuid::new_v4()));
+        let mut command = Command::new("python3");
+        command.args(["-c","import sys; f=open(sys.argv[1],'wb'); f.seek(65*1024**3); f.write(b'checked'); f.close()"]).arg(&path);
+        bound_file_size(&mut command, 128 * 1024_u64.pow(3));
+        assert!(command.status().await.unwrap().success());
+        assert_eq!(
+            std::fs::metadata(&path).unwrap().len(),
+            65 * 1024_u64.pow(3) + 7
+        );
+        std::fs::remove_file(&path).unwrap();
+    }
     #[tokio::test]
     async fn kernel_stops_an_export_writer_at_the_remaining_archive_budget() {
         let path = std::env::temp_dir().join(format!("lkjmc-file-limit-{}", uuid::Uuid::new_v4()));
@@ -619,6 +647,46 @@ fn verify_acl(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn runtime_builds_and_bulk_import_scans_receive_extended_timeouts() {
+        for action in [
+            "runtime_build",
+            "runtime_component",
+            "import_begin",
+            "import_finish",
+            "import_chunk",
+            "import_release",
+            "import_restore_release",
+            "status",
+        ] {
+            let args = [
+                "exec",
+                "tenant",
+                "--",
+                "/usr/local/lib/lkjmc/guest.py",
+                action,
+            ]
+            .map(String::from);
+            let seconds = if matches!(action, "runtime_build" | "import_begin" | "import_finish") {
+                3600
+            } else {
+                180
+            };
+            assert_eq!(
+                operation_timeout(&args),
+                Duration::from_secs(seconds),
+                "{action}"
+            );
+        }
+        assert_eq!(
+            operation_timeout(&["export".into(), "tenant".into()]),
+            Duration::from_secs(3600)
+        );
+        assert_eq!(
+            operation_timeout(&["list".into()]),
+            Duration::from_secs(180)
+        );
+    }
     #[test]
     fn raw_queries_use_the_url_project_and_regular_commands_use_the_project_flag() {
         let query = vec![

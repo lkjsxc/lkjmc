@@ -795,6 +795,8 @@ def game_status():
  return {'elapsed_seconds':elapsed,'ready':(FIFO.parent/'ready').is_file() if marker.is_file() else None,'active':values.get('ActiveState') in ('active','activating'),'failed':values.get('ActiveState')=='failed' or values.get('Result') not in (None,'success')}
 
 def run():
+ # Privileged dispatch('start') checks barriers in root-private CONTROL.
+ # This launcher runs as lkjmc-game and cannot traverse that directory.
  config=json.loads(CONFIG.read_text());command=launch_command(config)
  verify_runtime()
  ready=FIFO.parent/'ready';ready.unlink(missing_ok=True)
@@ -832,6 +834,327 @@ def guest_lock():
   yield
  finally:os.close(fd)
 
+# Administrator imports use bounded chunks, independent of the browser upload limit.
+IMPORT_CHUNK=8*1024*1024
+IMPORT_MANIFEST_MAX=32*1024*1024
+IMPORT_REPORT_MAX=1024*1024
+IMPORT_FILES_MAX=200000
+IMPORT_IDENTITY_FILES=('ops.json','whitelist.json','banned-players.json','banned-ips.json')
+IMPORT_PROPERTIES={
+ 'difficulty':('enum',('peaceful','easy','normal','hard')),
+ 'gamemode':('enum',('survival','creative','adventure','spectator')),
+ 'view-distance':('int',(2,32)), 'simulation-distance':('int',(2,32)),
+ 'max-players':('int',(1,1000)), 'spawn-protection':('int',(0,100000)),
+ 'max-world-size':('int',(1,29999984)),
+ 'pvp':('bool',()), 'allow-flight':('bool',()), 'allow-nether':('bool',()),
+ 'hardcore':('bool',()), 'force-gamemode':('bool',()),
+ 'generate-structures':('bool',()), 'spawn-monsters':('bool',()),
+ 'white-list':('bool',()), 'enforce-whitelist':('bool',()),
+ 'level-name':('path',()), 'level-seed':('text',()), 'level-type':('text',()),
+ 'motd':('text',())}
+
+def import_excluded(path):
+ # Authentication files are data for this administrator path, unlike owner uploads.
+ if path in IMPORT_IDENTITY_FILES or path=='server.properties':return False
+ return protected(path) or path.split('/')[0] in ('server.jar','libraries','versions','cache') or any(p.startswith('.') for p in path.split('/'))
+
+def import_hash(path):
+ with open(path,'rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+
+def import_manifest(value,storage_mib,runtime_ref):
+ if value.get('schema')!=1 or value.get('runtime_ref')!=runtime_ref or not isinstance(runtime_ref,str) or not runtime_ref or len(runtime_ref)>240:raise ValueError('Import runtime/manifest mismatch')
+ files=value.get('files');directories=value.get('directories');excluded=value.get('excluded')
+ if not isinstance(files,list) or not files or not isinstance(directories,list) or not isinstance(excluded,list) or len(files)+len(directories)+len(excluded)>IMPORT_FILES_MAX:raise ValueError('Invalid import inventory')
+ paths=set();total=0
+ def checksum(s):
+  if not isinstance(s,str) or len(s)!=64 or any(c not in '0123456789abcdef' for c in s):raise ValueError('Invalid import checksum')
+ for path in directories:
+  validate_path(path,internal=True)
+  if path in paths or import_excluded(path):raise ValueError('Duplicate or managed import path')
+  paths.add(path)
+ for file in files:
+  path=validate_path(file['path'],internal=True)
+  if path in paths or import_excluded(path):raise ValueError('Duplicate or managed import path')
+  paths.add(path);checksum(file['sha256'])
+  size=file['bytes'];chunks=file['chunks']
+  if type(size)!=int or size<0 or not isinstance(chunks,list):raise ValueError('Invalid import size')
+  for i,chunk in enumerate(chunks):
+   checksum(chunk['sha256'])
+   if type(chunk['bytes'])!=int or not 0<chunk['bytes']<=IMPORT_CHUNK or (i<len(chunks)-1 and chunk['bytes']!=IMPORT_CHUNK):raise ValueError('Invalid import chunk size')
+  if sum(c['bytes'] for c in chunks)!=size:raise ValueError('Import chunk manifest size mismatch')
+  total+=size
+ if total!=value.get('bytes') or total>int(storage_mib)*1024*1024:raise ValueError('Import exceeds storage allowance or manifest size mismatch')
+ file_paths={f['path'] for f in files}
+ for path in paths:
+  if any('/'.join(path.split('/')[:i]) in file_paths for i in range(1,len(path.split('/')))):raise ValueError('File/directory collision in import manifest')
+ if not any(p=='level.dat' or p.endswith('/level.dat') for p in file_paths):raise ValueError('No level.dat in server import')
+ return value
+
+def import_dataversion(path):
+ # Parse the full bounded NBT tree; reading a magic prefix alone is not verification.
+ import io
+ with gzip.open(path,'rb') as stream:data=stream.read(32*1024*1024+1)
+ if len(data)>32*1024*1024:raise ValueError('level.dat NBT exceeds verification bound')
+ stream=io.BytesIO(data);version=None;nodes=0
+ def read(n):
+  if n<0 or n>len(data):raise ValueError('Invalid NBT size')
+  b=stream.read(n)
+  if len(b)!=n:raise ValueError('Truncated level.dat NBT')
+  return b
+ def number(fmt):return struct.unpack(fmt,read(struct.calcsize(fmt)))[0]
+ def string():return read(number('>H')).replace(b'\xc0\x80',b'\x00').decode('utf-8',errors='surrogatepass')
+ def tag(kind,depth=0,name='',in_data=False):
+  nonlocal version,nodes
+  nodes+=1
+  if depth>64 or nodes>1000000:raise ValueError('level.dat NBT complexity exceeds bound')
+  if kind in (1,2,3,4,5,6):
+   value=number({1:'>b',2:'>h',3:'>i',4:'>q',5:'>f',6:'>d'}[kind])
+   if depth==2 and in_data and name=='DataVersion' and kind==3:
+    if version is not None:raise ValueError('Duplicate level.dat DataVersion')
+    version=value
+  elif kind in (7,11,12):
+   length=number('>i')
+   if length<0:raise ValueError('Invalid NBT array length')
+   read(length*{7:1,11:4,12:8}[kind])
+  elif kind==8:string()
+  elif kind==9:
+   child=number('>B');length=number('>i')
+   if length<0 or length>1000000:raise ValueError('Invalid NBT list length')
+   for _ in range(length):tag(child,depth+1)
+  elif kind==10:
+   while True:
+    child=number('>B')
+    if child==0:break
+    label=string();tag(child,depth+1,label,in_data or depth==0 and label=='Data' and child==10)
+  else:raise ValueError('Invalid NBT tag')
+ if number('>B')!=10:raise ValueError('level.dat root must be a compound')
+ string();tag(10)
+ if stream.read(1) or version is None or version<0:raise ValueError('Unreadable level.dat DataVersion')
+ return version
+
+def import_properties(data):
+ # java.util.Properties escaping/continuations, with duplicate keys rejected.
+ # Decode into typed values, then re-escape on output so a MOTD cannot add keys.
+ values={};ignored=[];logical=[];pending=''
+ for physical in data.decode('utf-8').splitlines():
+  line=pending+physical.lstrip(' \t\f')
+  trailing=len(line)-len(line.rstrip('\\'))
+  if trailing%2:pending=line[:-1];continue
+  logical.append(line);pending=''
+ if pending:raise ValueError('Truncated Java properties continuation')
+ def unescape(text):
+  result=[];i=0
+  while i<len(text):
+   c=text[i];i+=1
+   if c=='\\':
+    if i==len(text):raise ValueError('Truncated Java properties escape')
+    c=text[i];i+=1
+    if c=='u':
+     digits=text[i:i+4]
+     if len(digits)!=4 or not re.fullmatch('[0-9A-Fa-f]{4}',digits):raise ValueError('Invalid Java properties Unicode escape')
+     c=chr(int(digits,16));i+=4
+    else:c={'n':'\n','r':'\r','t':'\t','f':'\f'}.get(c,c)
+   result.append(c)
+  # Java stores supplementary characters as UTF-16 surrogate pairs.
+  return ''.join(result).encode('utf-16','surrogatepass').decode('utf-16')
+ for line in logical:
+  if not line or line.startswith(('#','!')):continue
+  escaped=False;end=len(line)
+  for i,c in enumerate(line):
+   if not escaped and c in '=:\t\f ':end=i;break
+   if c=='\\' and not escaped:escaped=True
+   else:escaped=False
+  key=unescape(line[:end]);value=line[end:].lstrip(' \t\f')
+  if value.startswith(('=',':')):value=value[1:].lstrip(' \t\f')
+  if key in values or key in ignored:raise ValueError('Duplicate imported property')
+  if key not in IMPORT_PROPERTIES:ignored.append(key);continue
+  value=unescape(value);kind,bounds=IMPORT_PROPERTIES[key]
+  if kind=='bool' and value not in ('true','false'):raise ValueError('Invalid boolean gameplay property')
+  if kind=='enum' and value not in bounds:raise ValueError('Invalid gameplay property choice')
+  if kind=='int' and (not value.isdecimal() or not bounds[0]<=int(value)<=bounds[1]):raise ValueError('Gameplay property outside allowed range')
+  if kind=='path':validate_path(value,internal=True)
+  if len(value)>1024 or any(ord(c)<32 and c not in '\n\r\t' for c in value):raise ValueError('Invalid gameplay property')
+  values[key]=value
+ return values,ignored
+
+def import_property_encode(value):
+ return ''.join({'\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t','=':'\\=',':':'\\:',' ':'\\ '}.get(c,c) for c in value)
+
+def mkdirs(root,path):
+ parent=''
+ for part in path.split('/') if path else []:
+  with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY) as fd:
+   try:
+    os.mkdir(part,0o755,dir_fd=fd)
+    account=pwd.getpwnam('lkjmc-game')
+    os.chown(part,account.pw_uid,account.pw_gid,dir_fd=fd,follow_symlinks=False)
+    os.fsync(fd)
+   except FileExistsError:pass
+  parent='/'.join(filter(None,(parent,part)))
+  with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY):pass
+
+def import_job(request):
+ job=str(uuid.UUID(request['job_id']));base=CONTROL/'imports'/job
+ base.mkdir(mode=0o700,parents=True,exist_ok=True)
+ return job,base
+
+def import_begin(request):
+ server_stopped();job,base=import_job(request)
+ source=CONTROL/'incoming'/f'{job}.manifest'
+ if source.stat().st_size>IMPORT_MANIFEST_MAX:raise ValueError('Import manifest exceeds metadata bound')
+ data=source.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=request['manifest_sha256']:raise ValueError('Import manifest checksum mismatch')
+ value=import_manifest(json.loads(data),request['storage_mib'],request['runtime_ref'])
+ receipt=base/'receipt.json'
+ if receipt.exists():
+  saved=json.loads(receipt.read_bytes())
+  if saved['manifest_sha256']!=request['manifest_sha256'] or saved['runtime_ref']!=request['runtime_ref']:raise ValueError('Cannot resume with a changed manifest')
+ else:
+  # Keep all staging and the old destination until verification succeeds.
+  if shutil.disk_usage(ROOT).free<value['bytes']+64*1024*1024:raise ValueError('Guest has insufficient space to stage the import')
+  atomic(base/'manifest.json',value)
+  atomic(receipt,{'phase':'receiving','manifest_sha256':request['manifest_sha256'],'runtime_ref':request['runtime_ref']})
+ (base/'tree').mkdir(mode=0o700,exist_ok=True)
+ atomic(CONTROL/'import-block.json',{'job_id':job})
+ phase=json.loads(receipt.read_bytes())['phase'];remaining=0
+ if phase=='receiving':
+  # Re-measure verified bytes instead of reserving the whole tree again on
+  # resume. File lengths alone cannot prove completion (sparse/corrupt chunks).
+  for file in value['files']:
+   target=base/'tree'/file['path']
+   if not target.exists():remaining+=file['bytes'];continue
+   with open(target,'rb') as stream:
+    for index,chunk in enumerate(file['chunks']):
+     stream.seek(index*IMPORT_CHUNK);data=stream.read(chunk['bytes'])
+     if len(data)!=chunk['bytes'] or hashlib.sha256(data).hexdigest()!=chunk['sha256']:remaining+=chunk['bytes']
+ return {'ready':True,'phase':phase,'remaining_bytes':remaining}
+
+def import_chunk(request):
+ server_stopped();job,base=import_job(request)
+ manifest=json.loads((base/'manifest.json').read_bytes());saved=json.loads((base/'receipt.json').read_bytes())
+ if saved['phase']!='receiving':return {'present':True}
+ file=manifest['files'][request['file']];index=request.get('chunk',0)
+ target=base/'tree'/file['path'];target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+ if not file['chunks']:
+  with open(target,'ab'):pass
+  return {'present':True}
+ chunk=file['chunks'][index];offset=index*IMPORT_CHUNK
+ if target.exists():
+  with open(target,'rb') as stream:stream.seek(offset);data=stream.read(chunk['bytes'])
+  if len(data)==chunk['bytes'] and hashlib.sha256(data).hexdigest()==chunk['sha256']:return {'present':True}
+ if request.get('probe'):return {'present':False}
+ incoming=CONTROL/'incoming'/f'{job}.chunk'
+ if incoming.stat().st_size!=chunk['bytes']:raise ValueError('Corrupted import chunk size')
+ data=incoming.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=chunk['sha256']:raise ValueError('Corrupted import chunk checksum')
+ fd=os.open(target,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+ try:
+  written=0
+  while written<len(data):written+=os.pwrite(fd,data[written:],offset+written)
+  os.fsync(fd)
+ finally:os.close(fd)
+ incoming.unlink();return {'present':True}
+
+def import_verify_tree(tree,manifest,properties=False):
+ worlds=[]
+ descriptor=os.open(tree,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ try:
+  for file in manifest['files']:
+   if properties and file['path']=='server.properties':continue
+   with opened(descriptor,file['path']) as fd:
+    info=regular(fd,2**63-1)
+    with os.fdopen(os.dup(fd),'rb') as stream:checksum=hashlib.file_digest(stream,'sha256').hexdigest()
+    if info.st_size!=file['bytes'] or checksum!=file['sha256']:raise ValueError('Import file hash/size mismatch')
+    if Path(file['path']).name=='level.dat':worlds.append({'path':file['path'],'data_version':import_dataversion('/proc/self/fd/'+str(fd)),'sha256':file['sha256']})
+ finally:os.close(descriptor)
+ return worlds
+
+def import_result(manifest,saved):
+ return {'effect':'committed','verified':True,'observed':'stopped','game_stopped':True,
+  'manifest_sha256':saved['manifest_sha256'],'runtime_ref':saved['runtime_ref'],
+  'file_count':len(manifest['files']),'bytes':manifest['bytes'],'worlds':saved['worlds'],
+  'identities':saved['identities'],'excluded':manifest['excluded'],
+  'ignored_properties':saved['ignored_properties'],'properties':saved['properties']}
+
+def import_finish(request):
+ server_stopped();job,base=import_job(request)
+ manifest=json.loads((base/'manifest.json').read_bytes());saved=json.loads((base/'receipt.json').read_bytes());tree=base/'tree'
+ receiving=saved['phase']=='receiving'
+ if receiving:
+  for path in manifest['directories']:(tree/path).mkdir(mode=0o700,parents=True,exist_ok=True)
+  worlds=import_verify_tree(tree,manifest)
+  identities=[]
+  for name in IMPORT_IDENTITY_FILES:
+   path=tree/name
+   if not path.exists():continue
+   if path.stat().st_size>2*1024*1024:raise ValueError('Import identity file exceeds metadata bound')
+   entries=json.loads(path.read_bytes())
+   if not isinstance(entries,list) or len(entries)>10000:raise ValueError('Invalid imported identity list')
+   for entry in entries:
+    if not isinstance(entry,dict):raise ValueError('Invalid imported identity entry')
+    if name=='banned-ips.json':
+     if not isinstance(entry.get('ip'),str):raise ValueError('Invalid IP ban entry')
+     continue
+    native=str(uuid.UUID(entry['uuid']));name_value=entry.get('name','')
+    if not isinstance(name_value,str) or len(name_value)>64:raise ValueError('Invalid imported identity name')
+    if name=='ops.json' and (type(entry.get('level'))!=int or not 1<=entry['level']<=4):raise ValueError('Invalid OP level')
+    identities.append({'source':name,'uuid':native,'name':name_value})
+    if len(identities)>3000:raise ValueError('Import identity report exceeds metadata bound')
+  properties={};ignored=[]
+  if (tree/'server.properties').exists():
+   if (tree/'server.properties').stat().st_size>MAX_TEXT:raise ValueError('Imported properties exceed metadata bound')
+   properties,ignored=import_properties((tree/'server.properties').read_bytes())
+  with root_fd() as root:current_properties=import_properties(read_bytes(root,'server.properties',MAX_TEXT))[0]
+  if properties.get('level-name',current_properties.get('level-name','world')) not in {str(Path(w['path']).parent) for w in worlds}:raise ValueError('Imported level-name has no verified level.dat')
+  property_request=None
+  if (tree/'server.properties').exists():
+   with root_fd() as root:
+    current=read_bytes(root,'server.properties',MAX_TEXT).decode()
+    filtered=[line for line in current.splitlines() if line.split('=',1)[0].strip() not in properties]
+    text='\n'.join(filtered+[f'{k}={import_property_encode(v)}' for k,v in sorted(properties.items())])+'\n'
+    property_request={'job_id':str(uuid.uuid5(uuid.UUID(job),'properties')),'path':'server.properties','text':text,'expected_sha256':snapshot(root,'server.properties')['sha256']}
+  saved.update(phase='committing',property_request=property_request,worlds=worlds,identities=identities,properties=properties,ignored_properties=ignored)
+ # Bound the exact public envelope (including exclusions and stdout's newline)
+ # before persisting commit intent or touching the destination, also on recovery.
+ result=import_result(manifest,saved)
+ if len((json.dumps(result,ensure_ascii=False)+'\n').encode())>IMPORT_REPORT_MAX:raise ValueError('Import verification report exceeds metadata bound')
+ if receiving:
+  os.sync() # Persist verified stage contents and directory entries before commit intent.
+  atomic(base/'receipt.json',saved)
+ # Each rename has a deterministic backup; after power loss the same job can
+ # distinguish a completed move from a missing stage. Never delete old data.
+ for path in manifest['directories']:
+  with root_fd() as root:
+   mkdirs(root,path)
+ for file in manifest['files']:
+  name=file['path']
+  if name=='server.properties':continue
+  stage=tree/name;old=base/'previous'/name
+  with root_fd() as root:
+   parent,_,leaf=name.rpartition('/');mkdirs(root,parent)
+   with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY) as directory:
+    if stage.exists():
+     try:
+      with opened(root,name) as fd:regular(fd,2**63-1)
+      if old.exists():raise ValueError('Import destination changed during commit')
+      old.parent.mkdir(parents=True,exist_ok=True);os.rename(leaf,old,src_dir_fd=directory)
+      previous_fd=os.open(old.parent,os.O_RDONLY|os.O_DIRECTORY)
+      try:os.fsync(previous_fd);os.fsync(directory)
+      finally:os.close(previous_fd)
+     except FileNotFoundError:pass
+     owner(stage);os.chmod(stage,0o600);os.rename(stage,leaf,dst_dir_fd=directory);os.fsync(directory)
+     stage_fd=os.open(stage.parent,os.O_RDONLY|os.O_DIRECTORY)
+     try:os.fsync(stage_fd)
+     finally:os.close(stage_fd)
+ if saved['property_request'] is not None:
+  mutation(saved['property_request'],'file_write',internal=True)
+  if (tree/'server.properties').exists():os.rename(tree/'server.properties',base/'source-server.properties')
+ import_verify_tree(ROOT,manifest,properties=True)
+ saved.update(phase='verified',result=result);atomic(base/'receipt.json',saved)
+ # Core still holds maintenance until it has settled identities. The agent never starts it.
+ return result
+
+
 def main():
  action=sys.argv[1]
  if action=='run':sys.exit(run())
@@ -850,11 +1173,30 @@ def dispatch(action,request):
  elif action=='file_read':result=file_read(request)
  elif action in ('file_write','file_delete','directory_create'):result=mutation(request,action)
  elif action=='operator':result=native_operator(request)
+ elif action=='import_begin':result=import_begin(request)
+ elif action=='import_chunk':result=import_chunk(request)
+ elif action=='import_finish':result=import_finish(request)
+ elif action in ('import_release','import_restore_release'):
+  marker=CONTROL/'import-block.json'
+  if marker.exists():
+   server_stopped()
+   # Only the authorized snapshot restore path may reconcile an older barrier.
+   # Ordinary starts must still name the import that owns the barrier.
+   restored=json.loads(marker.read_bytes())['job_id']
+   job,base=import_job({'job_id':restored} if action=='import_restore_release' else request)
+   if json.loads(marker.read_bytes())['job_id']!=job:raise ValueError('Another import owns the start barrier')
+   if json.loads((base/'receipt.json').read_bytes())['phase']!='verified':raise ValueError('Import verification is incomplete')
+   marker.unlink();os.sync()
+  result={'released':True}
  elif action=='start':
+  if (CONTROL/'import-block.json').exists():raise ValueError('Import verification must finish before starting Minecraft')
   if (CONTROL/'inspection.json').exists():raise ValueError('Close file inspection before starting Minecraft')
   systemctl('start','lkjmc-game');result={'starting':True}
  elif action=='inspection_release':
-  server_stopped();(CONTROL/'inspection.json').unlink(missing_ok=True);os.sync();result={'released':True}
+  marker=CONTROL/'inspection.json'
+  if marker.exists():
+   server_stopped();marker.unlink();os.sync()
+  result={'released':True}
  elif action in ('inspection_open','inspection_close'):
   result=inspection(request,action=='inspection_open')
  elif action=='stop':
