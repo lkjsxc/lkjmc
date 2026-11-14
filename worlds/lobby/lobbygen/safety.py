@@ -1,10 +1,10 @@
-"""Walkability proof: flood-fill every position a survival-physics player can reach.
+"""Approximate walkability: flood-fill positions a survival-physics player can reach.
 
 The model is conservative for safety: a player can step or jump up 1.25 blocks,
 needs 1.8 blocks of headroom, and walking off an edge drops to the highest
 collision surface below. Fences and walls are 1.5 tall. Reaching a column with
 nothing beneath it is a void exposure; positions that cannot walk back to
-spawn are traps. Water is treated as passable (swimming up is always possible
+spawn are traps. Exposures require an external rescue hook; traps fail the check. Water is treated as passable (swimming up is always possible
 in these shallow pools, which the model does not otherwise credit).
 """
 from collections import deque
@@ -68,7 +68,7 @@ def _surfaces(spans):
     return [hi for i, (lo, hi) in enumerate(spans) if i + 1 == len(spans) or spans[i + 1][0] - hi >= HEAD - 1e-9]
 
 
-def check(canvas, spawn, region):
+def check(canvas, spawn, region, fall_protection=None, directory_hooks=None):
     columns = _columns(canvas)
     sx, sz = int(spawn['x'] // 1), int(spawn['z'] // 1)
     start_spans = columns.get((sx, sz), [])
@@ -122,8 +122,18 @@ def check(canvas, spawn, region):
     (x0, y0, z0), (x1, y1, z1) = region['min'], region['max']
     outside = [n for n in seen if not (x0 <= n[0] <= x1 and z0 <= n[1] <= z1 and y0 <= n[2] <= y1)]
     traps = sorted(seen - back)
+    hook_errors = []
+    for name, hook in (directory_hooks or {}).items():
+        x, y, z = hook['block']
+        if (canvas.get(x, y, z) or '').split('[')[0] != 'lectern':
+            hook_errors.append(name + ': missing lectern')
+        x, y, z = hook['standing']
+        if (int(x // 1), int(z // 1), float(y)) not in seen:
+            hook_errors.append(name + ': approach is not reachable')
     report = {
-        'ok': not void and not leaps and not outside and not traps,
+        'ok': not outside and not traps and not hook_errors and (not void and not leaps or bool(fall_protection and fall_protection.get('required') and fall_protection.get('destination') == 'spawn' and fall_protection.get('rescue_below_y', 1000) < region['min'][1] + 10)),
+        'requires_fall_protection': bool(void or leaps),
+        'hook_errors': hook_errors,
         'reachable_positions': len(seen),
         'void_exposures': len(void),
         'leap_exposures': len(leaps),

@@ -1,8 +1,8 @@
 [
- {"name":"spawn", "x":0.5, "y":65, "z":0.5, "yaw":180, "pitch":0, "time":6000, "wait":35},
- {"name":"survival", "x":0.5, "y":65, "z":-16.5, "yaw":180, "pitch":-4, "time":6000, "wait":15},
- {"name":"modded", "x":16.5, "y":65, "z":0.5, "yaw":-90, "pitch":-4, "time":6000, "wait":15},
- {"name":"creative", "x":-16.5, "y":65, "z":0.5, "yaw":90, "pitch":-4, "time":6000, "wait":15},
- {"name":"overview", "x":49, "y":101, "z":52, "yaw":135, "pitch":30, "time":6000, "wait":25},
- {"name":"night", "x":0.5, "y":65, "z":5.5, "yaw":180, "pitch":-4, "time":18000, "wait":20}
+ {"name":"spawn", "x":0.5, "y":71, "z":0.5, "yaw":180, "pitch":0, "time":6000, "wait":15},
+ {"name":"survival", "x":0.5, "y":69, "z":-24.5, "yaw":180, "pitch":-4, "time":6000, "wait":10},
+ {"name":"modded", "x":24.5, "y":69, "z":0.5, "yaw":-90, "pitch":-4, "time":6000, "wait":10},
+ {"name":"creative", "x":-24.5, "y":69, "z":0.5, "yaw":90, "pitch":-4, "time":6000, "wait":10},
+ {"name":"overview", "x":76, "y":108, "z":78, "yaw":135, "pitch":27, "time":6000, "wait":15},
+ {"name":"night", "x":5.5, "y":71, "z":6.5, "yaw":180, "pitch":-4, "time":18000, "wait":10}
 ]

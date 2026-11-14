@@ -30,7 +30,7 @@ def build():
     hooks = design.build(canvas)
     canvas.resolve()
     data, origin, size, palette = canvas.to_structure(MINECRAFT['data_version'])
-    report = safety.check(canvas, hooks['spawn'], hooks['region'])
+    report = safety.check(canvas, hooks['spawn'], hooks['region'], hooks.get('fall_protection'), hooks.get('directory_hooks'))
     if not report.get('ok'):
         raise RuntimeError('lobby safety check failed: ' + json.dumps(report))
     counts = {}

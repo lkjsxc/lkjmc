@@ -11,25 +11,25 @@
   "file": "lobby.nbt",
   "format": "minecraft:structure_template (gzip NBT)",
   "id": "lkjmc:lobby",
-  "sha256": "da28f2c750bf1f37a23311e49c180239df6c761706f02badb90582b836a37aeb",
-  "bytes": 43087,
+  "sha256": "f24f6738ddae8cb557b72d1abbd098779666cb5f870a55711fed7571df1bff4d",
+  "bytes": 340307,
   "origin": [
-   -38,
-   63,
-   -38
+   -57,
+   46,
+   -61
   ],
   "size": [
-   77,
-   15,
-   77
+   118,
+   48,
+   123
   ],
-  "blocks": 15058,
-  "palette": 30,
-  "block_entities": 0
+  "blocks": 113259,
+  "palette": 85,
+  "block_entities": 3
  },
  "spawn": {
   "x": 0.5,
-  "y": 65.0,
+  "y": 71.0,
   "z": 0.5,
   "yaw": 180.0,
   "pitch": 0.0
@@ -38,39 +38,44 @@
   "survival": {
    "block": [
     -3,
-    66,
-    -24
+    70,
+    -29
    ],
    "standing": [
     -3.5,
-    65,
-    -22.5
+    69,
+    -26.5
    ]
   },
   "modded": {
    "block": [
-    24,
-    66,
+    29,
+    70,
     -3
    ],
    "standing": [
-    22.5,
-    65,
+    26.5,
+    69,
     -3.5
    ]
   },
   "creative": {
    "block": [
-    -24,
-    66,
+    -29,
+    70,
     3
    ],
    "standing": [
-    -22.5,
-    65,
+    -26.5,
+    69,
     3.5
    ]
   }
+ },
+ "fall_protection": {
+  "required": true,
+  "rescue_below_y": 45,
+  "destination": "spawn"
  },
  "world": {
   "name": "lobby",
@@ -81,26 +86,96 @@
  },
  "protected_region": {
   "min": [
-   -38,
-   63,
-   -38
+   -63,
+   40,
+   -63
   ],
   "max": [
-   38,
-   78,
-   38
+   63,
+   96,
+   63
   ]
  },
  "safety": {
   "ok": true,
-  "reachable_positions": 5517,
-  "void_exposures": 0,
-  "leap_exposures": 0,
+  "requires_fall_protection": true,
+  "hook_errors": [],
+  "reachable_positions": 10169,
+  "void_exposures": 330,
+  "leap_exposures": 1849,
   "traps": 0,
   "outside_region": 0,
   "reachable_y": [
-   65.0,
-   66.0
+   66.0,
+   71.0
+  ],
+  "void_examples": [
+   [
+    -57,
+    7
+   ],
+   [
+    -57,
+    8
+   ],
+   [
+    -57,
+    9
+   ],
+   [
+    -57,
+    10
+   ],
+   [
+    -57,
+    11
+   ],
+   [
+    -57,
+    12
+   ],
+   [
+    -57,
+    13
+   ],
+   [
+    -57,
+    14
+   ]
+  ],
+  "leap_examples": [
+   [
+    -57,
+    7
+   ],
+   [
+    -57,
+    8
+   ],
+   [
+    -57,
+    9
+   ],
+   [
+    -57,
+    10
+   ],
+   [
+    -57,
+    11
+   ],
+   [
+    -57,
+    12
+   ],
+   [
+    -57,
+    13
+   ],
+   [
+    -57,
+    14
+   ]
   ]
  }
 }

@@ -210,6 +210,7 @@ class Rig:
 
     def capture(self, out, width, quality):
         out.parent.mkdir(parents=True, exist_ok=True)
+        out.unlink(missing_ok=True)  # ImageIO does not truncate an existing JPEG.
         subprocess.run([str(JAVA), str(HERE / 'tools' / 'Frame.java'), str(self.framebuffer), str(out), str(width), str(quality)], check=True)
 
     def shoot(self, shots, out_dir, width, quality):

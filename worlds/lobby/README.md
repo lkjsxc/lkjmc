@@ -1,10 +1,14 @@
-# lkjmc lobby: Three Gardens
+# The Crossing
 
-The lobby is a sheltered commons, open to three distinct garden gates. A warm timber canopy marks arrival; paths radiate to a green survival grove, a copper-and-blue modded workshop, and a bright creative arcade. Each gate has a small directory pedestal facing the path: the gate identifies a category, while the directory can change as servers come and go. No gateway implies that modded players must disconnect. Low gardens and a continuous boundary ground the scene, while empty pockets beside the paths leave room for future destinations. Stone, spruce and pale walls provide a common architectural language; colored accents are reserved for wayfinding.
+The Crossing is an open floating-island lobby. A timber arrival hall crowns a three-level island; cobblestone leads north to the survival watchtower and field, copper and deepslate lead east to the workshop, and quartz and colour lead west to the creative pavilion. Each route has a canopied lectern directory. The south bridge stub and plot reserve space for a fourth district. This is a vanilla block-only structure with no entities or gameplay logic; it targets Paper/Java **26.2** (data version 4903), with Bedrock clients supported through the server's existing compatibility layer.
 
-## Build and verify
+## Current visual limitations
 
-The source targets the repository's Paper/Java **26.2** candidate (data version 4903). Run from the repository root with Python 3:
+This is a work in progress against the art direction. The outer gardens still read as broad, flat lawns; the water features are separate ponds and falls rather than a continuous spring-fed system; the level changes lack the intended wide stair and ramp compositions. The creative pavilion and workshop need more depth and detail, and the underside still reads as a thin rim in the overview. The rescue hook described below is an adapter contract, not implemented by this structure.
+
+## Generate and review
+
+From the repository root:
 
 ```sh
 python3 worlds/lobby/generate.py
@@ -12,28 +16,30 @@ python3 worlds/lobby/generate.py --check
 sha256sum .local/lobby/lobby.nbt
 ```
 
-Compare the hash with `structure.sha256` in [manifest.json](manifest.json). The generated binary stays under the git-ignored `.local/`; source and manifest are the reproducible deliverable. Generation aborts if its walkability check fails. To check the palette against a 26.2 vanilla data-generator report, add `--blocks-report path/to/reports/blocks.json` to either command. The safety model checks reachable walking and jump surfaces, return paths and exposed void; it is an approximation, not a physics proof or a substitute for server protection.
+The generated NBT lives under git-ignored `.local/`; its SHA-256, bounds, block count, hooks and safety report are in [manifest.json](manifest.json). The generator is deterministic. Optionally validate every block state against the 26.2 vanilla data report with `--blocks-report path/to/reports/blocks.json`.
 
-For the local visual rig, `python3 worlds/lobby/preview.py fetch` verifies downloads against Mojang metadata and the Paper candidate hash, then `python3 worlds/lobby/preview.py shoot --out worlds/lobby/renders` places the template on a throwaway loopback server and captures the listed views. It requires the pinned JDK, Xvfb and software OpenGL. The rig accepts the Minecraft EULA for that local server; review it before running. It destroys its own `.local/lobby-preview/server` and `client` directories. Do not point it at a real world.
+The local visual rig uses `python3 worlds/lobby/preview.py fetch` followed by `python3 worlds/lobby/preview.py shoot --out worlds/lobby/renders`. It downloads verified Minecraft/Paper inputs, accepts the Minecraft EULA for a throwaway loopback server, and requires the pinned JDK, Xvfb and software OpenGL. It destroys its own preview server and client directories; never point it at an existing world. Views are defined in [shots.json](shots.json).
 
-## Installation contract
+## Installation and safety contract
 
-Install into a **new, empty void lobby world**, not an existing world: the template contains only placed blocks and does not erase terrain or other blocks. Back up any world before changing it. Build the NBT and verify the hash above. In the lobby world's datapacks directory, create `lkjmc-lobby/pack.mcmeta` containing:
+Use a **new empty void world**. The template only places blocks and does not clear existing terrain. Back up the destination before changing it. Create `lkjmc-lobby/pack.mcmeta` in the world's datapacks directory:
 
 ```json
 {"pack":{"description":"lkjmc lobby","min_format":107,"max_format":107}}
 ```
 
-Copy `.local/lobby/lobby.nbt` to `lkjmc-lobby/data/lkjmc/structure/lobby.nbt`. Enable/reload the datapack and, with the destination chunks loaded, run `place template lkjmc:lobby -38 63 -38`. The template occupies x/z -38…38 and y 63…77; it is not centered automatically. Verify the result before admitting players. Set the world spawn with `setworldspawn 0 65 0 180 0`; the adapter must use the exact arrival position and orientation below. Set the biome to plains and keep weather clear as desired. Protect the entire region x/z -38…38, y 63…78 and configure the lobby world border or equivalent so players cannot escape; disable block changes, hostile spawns, damaging PvP, unsafe teleport items and flight for ordinary players. Disable fall damage in this lobby and provide rescue below the floor as defense in depth. Vanilla world spawn can choose a surface on the pavilion roof; enable the exact-position join/respawn hook before admitting players, rather than relying on `setworldspawn` alone. Keep plugins, transfers and existing production configuration outside this build's scope.
+Copy `.local/lobby/lobby.nbt` to `lkjmc-lobby/data/lkjmc/structure/lobby.nbt`, reload the datapack, load the destination chunks, and run `place template lkjmc:lobby -57 46 -61`. The structure occupies x -57…60, y 46…93, z -61…61. Protect at least x/z -63…63, y 40…96 against edits, PvP and hostile spawns, and disable unsafe teleport items and ordinary player flight. Set the biome to plains and configure weather as desired.
 
-## In-game adapter hooks
+**The island has exposed edges. An adapter must rescue any player below y=45 to the exact arrival position, disable fall damage, and handle players outside the protected region.** Enable and test this behavior before admitting players, including Bedrock clients. Vanilla world spawn can select a roof; use an exact-position join and respawn hook as well as `setworldspawn 0 71 0 180 0`. The flood-fill checks reachable surfaces, return paths and void exposures; edge exposures are explicitly counted and accepted only under the required rescue contract. It is an approximation, not a physics proof or an implementation of the adapter.
 
-Coordinates are absolute in the placement above. The adapter owns behavior, localization and player-visible labels; the NBT has no entities, signs, redstone or embedded server names. Preserve these marker blocks when updating the directory.
+## Adapter hooks
 
-- **Arrival:** spawn/return players at `(0.5, 65, 0.5)`, yaw `180`, pitch `0`, with safe lobby game rules. Send players here on initial entry and lobby return.
-- **Survival / plugin worlds:** interact with the moss block at `(-3, 66, -24)`; approach from approximately `(-3.5, 65, -22.5)`. Label it “Survival” and open the current directory for that category.
-- **Modded worlds:** interact with the oxidized copper block at `(24, 66, -3)`; approach from approximately `(22.5, 65, -3.5)`. Label it “Modded” and open the directory; eligible servers route through the proxy, with direct addresses offered where appropriate, not a forced disconnect.
-- **Creative / minigames:** interact with the yellow terracotta block at `(-24, 66, 3)`; approach from approximately `(-22.5, 65, 3.5)`. Label it “Creative & games” and open the directory.
-- Provide visible, localized labels at each plinth. Suggested wall-sign positions are `(-3, 66, -23)` facing south, `(23, 66, -3)` facing west, and `(-23, 66, 3)` facing east, attached to their respective marker blocks. Protect the signs and route interaction with either a sign or its marker to the same directory; support both Java and Bedrock clients. Keep labels readable from the approach and do not obstruct the walk-through. Handle unavailable or empty categories in the directory. The colored lintels and distinct roof crests are non-text wayfinding, not interaction targets.
+Coordinates assume the placement above. The adapter owns all behavior, localization and labels. The empty lecterns are interaction markers, not populated books; make the category visible in a Bedrock-compatible way and route interaction with each lectern to its directory. Handle empty or unavailable categories. Preserve markers on regeneration.
 
-The open south garden and the side pockets are reserved for growth. Add future routes without breaking the boundary or replacing these stable hooks; regenerate and rerun safety and visual checks after changes.
+- Arrival and return: `(0.5, 71, 0.5)`, yaw `180`, pitch `0`.
+- Survival / plugin worlds: lectern `(-3, 70, -29)`, approach `(-3.5, 69, -26.5)`.
+- Modded worlds: lectern `(29, 70, -3)`, approach `(26.5, 69, -3.5)`. Provide proxy routes and direct addresses as appropriate.
+- Creative / minigames: lectern `(-29, 70, 3)`, approach `(-26.5, 69, 3.5)`.
+- Fall protection: rescue below y=45 to arrival, plus an out-of-region rescue; disable fall damage.
+
+Regenerate and re-run safety and visual checks whenever the terrain or hooks change.
