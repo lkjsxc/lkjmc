@@ -6,6 +6,7 @@ use crate::{
 };
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
+use std::collections::BTreeSet;
 use uuid::Uuid;
 
 pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) -> Result<Value> {
@@ -198,6 +199,7 @@ pub async fn settle(
         .as_array()
         .filter(|v| v.len() <= 3000)
         .ok_or_else(invalid)?;
+    let mut identities = BTreeSet::new();
     for entry in entries {
         let native = entry["uuid"]
             .as_str()
@@ -211,6 +213,11 @@ pub async fn settle(
             .as_str()
             .filter(|s| s.len() <= 256)
             .ok_or_else(invalid)?;
+        // UUID parsing normalizes alternate spellings. Preserve one reservation
+        // per source/native UUID, including when the guest installed duplicates.
+        if !identities.insert((source, native)) {
+            continue;
+        }
         let (issuer, subject) = identity(native);
         sqlx::query("INSERT INTO server_import_identities(job_id,server_id,source,native_uuid,display_name,issuer,subject,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')").bind(job).bind(server).bind(source).bind(native).bind(name).bind(issuer).bind(subject).execute(&mut *db).await?;
         resolve(db, native).await?;

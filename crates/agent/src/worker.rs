@@ -698,7 +698,6 @@ impl Worker {
                 }
             }
             capacity::tenant_vm_count(
-                servers,
                 instances,
                 &bindings.iter().map(|b| b.server_id).collect(),
                 server,
@@ -790,8 +789,11 @@ impl Worker {
         }
     }
     async fn start(&self, b: &Binding, server: &Value) -> Result<()> {
+        self.ensure_guest(b, server).await?;
+        if b.custom {
+            self.upgrade_helper(b).await?;
+        }
         if server["import_state"] == "verified" {
-            self.ensure_guest(b, server).await?;
             self.incus
                 .helper(
                     b,
@@ -801,10 +803,6 @@ impl Worker {
                 .await?;
         }
 
-        self.ensure_guest(b, server).await?;
-        if b.custom {
-            self.upgrade_helper(b).await?;
-        }
         ensure!(
             server["inspection"].is_null(),
             "Close file inspection before starting Minecraft"
@@ -1270,6 +1268,10 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .as_str()
         .with_context(|| format!("Missing {key}"))
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod regression_tests;
 
 #[cfg(test)]
 mod lease_tests {

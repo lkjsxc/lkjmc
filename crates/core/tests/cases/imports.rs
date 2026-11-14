@@ -1,4 +1,105 @@
 #[sqlx::test(migrations = "../../migrations")]
+async fn duplicate_import_identities_settle_once_per_source_and_normalized_uuid(pool: PgPool) {
+    let app = app(pool);
+    let admin = account(&app, "Importer", true).await;
+    let known = account(&app, "Known", false).await;
+    let native = Uuid::new_v4();
+    let unknown = Uuid::new_v4();
+    sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1")
+        .bind(known.id)
+        .bind(native)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let server = custom_server(&app, admin.id).await;
+    sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1")
+        .bind(server)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let queued = run(
+        &app,
+        &admin,
+        Command::ServerImport {
+            id: server,
+            bundle: Uuid::new_v4(),
+            manifest_sha256: "a".repeat(64),
+            runtime_ref: "runtime:fixture".into(),
+        },
+    )
+    .await;
+    let token = host_token(&app).await;
+    let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    assert_eq!(job["id"], queued["job_id"]);
+    let mut entries = Vec::new();
+    // Same UUID in different sources is a separate reservation; alternate UUID
+    // spellings and different display names within one source are duplicates.
+    for source in ["whitelist.json", "ops.json", "banned-players.json"] {
+        for uuid in [native, unknown] {
+            entries.push(json!({"source":source,"uuid":uuid,"name":"First"}));
+            entries.push(json!({"source":source,"uuid":uuid.simple().to_string().to_uppercase(),"name":"Duplicate"}));
+        }
+    }
+    let result = json!({"effect":"committed","verified":true,"game_stopped":true,"observed":"stopped",
+        "manifest_sha256":"a".repeat(64),"runtime_ref":"runtime:fixture","file_count":4,"bytes":100,
+        "worlds":[{"path":"world/level.dat","data_version":4189,"sha256":"b".repeat(64)}],
+        "properties":{},"identities":entries});
+    let route = format!("/internal/v1/jobs/{}/ack", id(job, "id"));
+    let ack = json!({"lease_token":job["lease_token"],"state":"succeeded","result":result});
+    for _ in 0..2 {
+        let (status, body) = host_http(&app, &token, &route, ack.clone()).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let stored: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
+        .bind(server)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(stored["import_state"], "verified");
+    assert_eq!(stored["maintenance"], false);
+    let rows = sqlx::query(
+        "SELECT native_uuid,status,display_name FROM server_import_identities WHERE server_id=$1",
+    )
+    .bind(server)
+    .fetch_all(&app.db)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        assert_eq!(row.get::<String, _>("display_name"), "First");
+        assert_eq!(
+            row.get::<String, _>("status"),
+            if row.get::<Uuid, _>("native_uuid") == native {
+                "mapped"
+            } else {
+                "pending"
+            }
+        );
+    }
+    let role: String =
+        sqlx::query_scalar("SELECT role FROM server_members WHERE server_id=$1 AND account_id=$2")
+            .bind(server)
+            .bind(known.id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(role, "operator");
+    // First login resolves every source reservation once, with no PK conflict.
+    let (status, connected) = internal(&app,"proxy",None,"/internal/v1/game/connect",
+        json!({"issuer":"java","subject":unknown,"native_uuid":unknown,"session_id":Uuid::new_v4(),"display_name":"Later"})).await;
+    assert_eq!(status, StatusCode::OK);
+    let role: String =
+        sqlx::query_scalar("SELECT role FROM server_members WHERE server_id=$1 AND account_id=$2")
+            .bind(server)
+            .bind(id(&connected, "account_id"))
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(role, "operator");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn effect_free_import_failure_releases_only_its_pending_barrier(pool: PgPool) {
     let app = app(pool);
     let owner = account(&app, "Owner", false).await;
@@ -129,6 +230,10 @@ async fn authorized_import_keeps_its_barrier_and_can_recover_after_admin_revocat
     let (status, context) = host_http(&app, &token, &route, lease.clone()).await;
     assert_eq!(status, StatusCode::OK);
     assert!(context["rejected"].is_null());
+    // The observer sees a booted import VM as starting after an interruption.
+    // Durable authorization must still return the matching pending import.
+    sqlx::query("UPDATE servers SET observed='starting' WHERE id=$1")
+        .bind(server).execute(&app.db).await.unwrap();
     sqlx::query(
         "UPDATE accounts SET administrator=false,banned_until=now()+interval '1 day' WHERE id=$1",
     )

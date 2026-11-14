@@ -30,8 +30,9 @@ impl Worker {
         ensure!(
             b.custom
                 && server["desired"] == "stopped"
-                && server["observed"] == "stopped"
-                && server["import_state"] == "pending",
+                && server["import_state"] == "pending"
+                && server["maintenance"] == true
+                && server["inspection"].is_null(),
             "Import requires a stopped tenant under the Core import barrier"
         );
         let id: Uuid = job["id"].as_str().context("Missing job ID")?.parse()?;
@@ -41,6 +42,7 @@ impl Worker {
             .parse()?;
         ensure!(
             server["import_job_id"] == job["id"]
+                && server["maintenance_job_id"] == job["id"]
                 && server["import_runtime_ref"] == job["payload"]["runtime_ref"],
             "Import target changed"
         );
@@ -89,6 +91,10 @@ impl Worker {
         let result = async {
             self.file_guest(b, server).await?;
             self.incus.helper(b, "stop", json!({})).await?;
+            // A retry may find the VM still running after lease/process loss.
+            // Core's observation describes that VM, not the Minecraft service.
+            // Verify the stopped service directly before transferring any files.
+            self.incus.helper(b, "inspection_ready", json!({})).await?;
             self.incus
                 .push(
                     b,

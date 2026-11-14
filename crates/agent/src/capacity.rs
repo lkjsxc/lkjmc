@@ -1,4 +1,4 @@
-//! Count live VM reservations as well as queued desired state. Never infer
+//! Count admitted VM reservations as well as their queued desired state. Never infer
 //! available host resources from the application database alone.
 use anyhow::{Context, Result, ensure};
 use serde_json::Value;
@@ -89,7 +89,7 @@ fn size(value: &str) -> Result<u128> {
 }
 
 /// A live VM consumes its limits even when Core thinks it is stopped. Pending
-/// starts and incomplete creates also reserve resources, with one entry per ID.
+/// starts of admitted VMs and incomplete creates also reserve resources, once per ID.
 pub fn tenant_usage(
     servers: &[Value],
     instances: &[Value],
@@ -137,14 +137,17 @@ pub fn tenant_usage(
             .transpose()?
             .unwrap_or_default();
         let reservation = desired.maximum(observed);
-        if live.is_some() || bindings.contains(&key) || key == target_id {
+        let admitted = live.is_some() || bindings.contains(&key) || key == target_id;
+        if admitted {
             usage.storage = usage
                 .storage
                 .checked_add(reservation.storage)
                 .context("Storage reservation overflow")?;
         }
         if key == target_id
-            || recorded.is_some_and(|s| s["desired"] == "running" || !s["inspection"].is_null())
+            || (admitted
+                && recorded
+                    .is_some_and(|s| s["desired"] == "running" || !s["inspection"].is_null()))
             || live.is_some_and(|i| i["status"] != "Stopped")
         {
             usage.memory = usage
@@ -160,9 +163,10 @@ pub fn tenant_usage(
     Ok(usage)
 }
 
-/// Count stopped VMs, pending creates, and orphan reservations exactly once.
+/// A binding reserves admission before VM creation. Unbound Core requests are
+/// waiting for admission and cannot consume slots belonging to other tenants.
+/// Count the target, stopped/live VMs, and incomplete/orphan bindings once.
 pub fn tenant_vm_count(
-    servers: &[Value],
     instances: &[Value],
     bindings: &BTreeSet<Uuid>,
     target: &Value,
@@ -174,9 +178,6 @@ pub fn tenant_vm_count(
     ids.insert(parse(&target["id"])?);
     for instance in instances {
         ids.insert(parse(&instance["expanded_config"]["user.lkjmc.server-id"])?);
-    }
-    for server in servers.iter().filter(|s| s["kind"] == "custom") {
-        ids.insert(parse(&server["id"])?);
     }
     ensure!(ids.len() <= limit, "Tenant VM allowance is exhausted");
     Ok(())
@@ -301,7 +302,7 @@ mod tests {
         let usage = tenant_usage(
             &servers,
             &instances,
-            &BTreeSet::from([target, live]),
+            &BTreeSet::from([target, live, queued]),
             &servers[0],
         )
         .unwrap();
@@ -310,7 +311,7 @@ mod tests {
             Resources {
                 memory: 11 * 1024 * u128::from(MIB),
                 cpu: 11,
-                storage: 30 * 1024 * u128::from(MIB)
+                storage: 38 * 1024 * u128::from(MIB)
             }
         );
         assert!(
@@ -331,8 +332,29 @@ mod tests {
         let servers = vec![server(target, "stopped"), server(other, "stopped")];
         let instances = vec![instance(target, "Stopped"), instance(orphan, "Stopped")];
         let bindings = BTreeSet::from([target, other]);
-        assert!(tenant_vm_count(&servers, &instances, &bindings, &servers[0], 3).is_ok());
-        assert!(tenant_vm_count(&servers, &instances, &bindings, &servers[0], 2).is_err());
+        assert!(tenant_vm_count(&instances, &bindings, &servers[0], 3).is_ok());
+        assert!(tenant_vm_count(&instances, &bindings, &servers[0], 2).is_err());
+    }
+    #[test]
+    fn unadmitted_requests_do_not_reserve_host_resources() {
+        let target = server(Uuid::new_v4(), "stopped");
+        let mut servers = vec![target.clone()];
+        // Owners can collectively queue more creates than the host can admit.
+        servers.extend((0..20).map(|_| server(Uuid::new_v4(), "running")));
+        let usage = tenant_usage(&servers, &[], &BTreeSet::new(), &target).unwrap();
+        assert_eq!(usage, Resources::requested(&target).unwrap());
+
+        // Admission persists a binding before creating a VM. It consumes both
+        // a slot and the desired resources even before Incus has a live record.
+        let pending: Uuid = servers[1]["id"].as_str().unwrap().parse().unwrap();
+        let bindings = BTreeSet::from([pending]);
+        let usage = tenant_usage(&servers, &[], &bindings, &target).unwrap();
+        let requested = Resources::requested(&target).unwrap();
+        assert_eq!(usage.memory, 2 * requested.memory);
+        assert_eq!(usage.cpu, 2 * requested.cpu);
+        assert_eq!(usage.storage, 2 * requested.storage);
+        assert!(tenant_vm_count(&[], &bindings, &target, 2).is_ok());
+        assert!(tenant_vm_count(&[], &bindings, &target, 1).is_err());
     }
     #[test]
     fn storage_grant_cannot_override_real_pool_reserve() {
