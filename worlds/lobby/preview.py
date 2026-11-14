@@ -161,7 +161,7 @@ class Rig:
         fb = RIG / 'fb'
         if fb.exists(): shutil.rmtree(fb)
         fb.mkdir(parents=True)
-        proc = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', '960x540x24', '-fbdir', str(fb), '-nolisten', 'tcp', '-noreset'],
+        proc = subprocess.Popen(['Xvfb', DISPLAY, '-screen', '0', '1280x720x24', '-fbdir', str(fb), '-nolisten', 'tcp', '-noreset'],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
         self.procs.append(proc)
         time.sleep(2)
@@ -190,7 +190,7 @@ class Rig:
                 '-cp', ':'.join(classpath), meta['mainClass'], '--username', CAMERA, '--version', VERSION,
                 '--gameDir', str(game), '--assetsDir', str(TOOLS / 'assets'), '--assetIndex', meta['assetIndex']['id'],
                 '--uuid', offline.hex, '--accessToken', '0', '--clientId', '0', '--xuid', '0', '--versionType', 'release',
-                '--width', '960', '--height', '540', '--quickPlayMultiplayer', f'127.0.0.1:{PORT}']
+                '--width', '1280', '--height', '720', '--quickPlayMultiplayer', f'127.0.0.1:{PORT}']
         self.client_log = open(RIG / 'client.log', 'w')
         proc = subprocess.Popen(args, cwd=game, env=env, stdout=self.client_log, stderr=subprocess.STDOUT, start_new_session=True)
         self.procs.append(proc)
@@ -200,7 +200,7 @@ class Rig:
         x11.XOpenDisplay.restype = ctypes.c_void_p
         dpy = ctypes.c_void_p(x11.XOpenDisplay(DISPLAY.encode()))
         code = x11.XKeysymToKeycode(dpy, ctypes.c_ulong(keysym))
-        xtst.XTestFakeMotionEvent(dpy, -1, 480, 270, 0)
+        xtst.XTestFakeMotionEvent(dpy, -1, 640, 360, 0)
         xtst.XTestFakeKeyEvent(dpy, code, True, 0)
         x11.XFlush(dpy)
         time.sleep(0.15)
@@ -264,7 +264,7 @@ def main():
     shoot.add_argument('--shots', default=str(HERE / 'shots.json'))
     shoot.add_argument('--only', nargs='*', help='shot names to render')
     shoot.add_argument('--out', default=str(LOCAL / 'lobby' / 'renders'))
-    shoot.add_argument('--width', type=int, default=800)
+    shoot.add_argument('--width', type=int, default=1280)
     shoot.add_argument('--quality', type=float, default=0.82)
     shoot.add_argument('--fov', type=int, default=70)
     shoot.add_argument('--render-distance', type=int, default=10)

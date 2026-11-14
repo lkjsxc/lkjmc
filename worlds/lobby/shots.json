@@ -1,8 +1,112 @@
 [
- {"name":"spawn", "x":0.5, "y":71, "z":0.5, "yaw":180, "pitch":0, "time":6000, "wait":15},
- {"name":"survival", "x":0.5, "y":69, "z":-24.5, "yaw":180, "pitch":-4, "time":6000, "wait":10},
- {"name":"modded", "x":24.5, "y":69, "z":0.5, "yaw":-90, "pitch":-4, "time":6000, "wait":10},
- {"name":"creative", "x":-24.5, "y":69, "z":0.5, "yaw":90, "pitch":-4, "time":6000, "wait":10},
- {"name":"overview", "x":76, "y":108, "z":78, "yaw":135, "pitch":27, "time":6000, "wait":15},
- {"name":"night", "x":5.5, "y":71, "z":6.5, "yaw":180, "pitch":-4, "time":18000, "wait":10}
+ {
+  "name": "spawn",
+  "x": 0.5,
+  "y": 71,
+  "z": 0.5,
+  "yaw": 180,
+  "pitch": 0,
+  "time": 6000,
+  "wait": 15
+ },
+ {
+  "name": "survival",
+  "x": 0.5,
+  "y": 69,
+  "z": -21.5,
+  "yaw": 180,
+  "pitch": -21,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "modded",
+  "x": 22.5,
+  "y": 69,
+  "z": 12.5,
+  "yaw": -120,
+  "pitch": -20,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "creative",
+  "x": -22.5,
+  "y": 69,
+  "z": -8.5,
+  "yaw": 67,
+  "pitch": -20,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "survival-to-hall",
+  "x": 4.5,
+  "y": 69,
+  "z": -31.5,
+  "yaw": 8,
+  "pitch": -12,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "modded-to-hall",
+  "x": 31.5,
+  "y": 69,
+  "z": 4.5,
+  "yaw": 98,
+  "pitch": -12,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "creative-to-hall",
+  "x": -31.5,
+  "y": 69,
+  "z": -4.5,
+  "yaw": -82,
+  "pitch": -12,
+  "time": 6000,
+  "wait": 10
+ },
+ {
+  "name": "side",
+  "x": 72,
+  "y": 44,
+  "z": 77,
+  "yaw": 135,
+  "pitch": -9,
+  "time": 6000,
+  "wait": 12
+ },
+ {
+  "name": "overview",
+  "x": 66,
+  "y": 105,
+  "z": 68,
+  "yaw": 135,
+  "pitch": 30,
+  "time": 6000,
+  "wait": 12
+ },
+ {
+  "name": "plan",
+  "x": 0.5,
+  "y": 155,
+  "z": 0.5,
+  "yaw": 0,
+  "pitch": 90,
+  "time": 6000,
+  "wait": 12
+ },
+ {
+  "name": "night",
+  "x": 66,
+  "y": 105,
+  "z": 68,
+  "yaw": 135,
+  "pitch": 30,
+  "time": 18000,
+  "wait": 12
+ }
 ]

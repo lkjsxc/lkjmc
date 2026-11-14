@@ -64,6 +64,7 @@ def kind(state):
 class Canvas:
     def __init__(self):
         self.blocks = {}
+        self.entities = []
 
     def set(self, x, y, z, state):
         if state is None or state == 'air': self.blocks.pop((x, y, z), None)
@@ -197,7 +198,12 @@ class Canvas:
         root = nbt.Compound({
             'DataVersion': nbt.Int(data_version),
             'blocks': nbt.CompoundList(blocks),
-            'entities': nbt.Tag(nbt.LIST, [], nbt.COMPOUND),
+            'entities': nbt.CompoundList([
+                {'pos': nbt.DoubleList((x-x0, y-y0, z-z0)),
+                 'blockPos': nbt.IntList((int(x//1)-x0, int(y//1)-y0, int(z//1)-z0)),
+                 'nbt': nbt.Compound({'id': nbt.String(entity)})}
+                for x,y,z,entity in self.entities
+            ]),
             'palette': nbt.CompoundList(palette),
             'size': nbt.IntList([x1 - x0 + 1, y1 - y0 + 1, z1 - z0 + 1]),
         })

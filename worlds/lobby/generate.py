@@ -47,6 +47,7 @@ def build():
             'sha256': hashlib.sha256(data).hexdigest(), 'bytes': len(data),
             'origin': list(origin), 'size': list(size), 'blocks': len(canvas.blocks), 'palette': palette,
             'block_entities': sum(v for k, v in counts.items() if k.endswith(('_sign', '_banner', 'lectern'))),
+            'entities': len(canvas.entities),
         },
         **{k: v for k, v in hooks.items() if k not in ('region',)},
         'protected_region': hooks['region'],

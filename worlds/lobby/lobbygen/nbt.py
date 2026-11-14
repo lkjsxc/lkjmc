@@ -20,6 +20,8 @@ class Tag:
 
 
 def Int(v): return Tag(INT, int(v))
+def Double(v): return Tag(DOUBLE, float(v))
+def DoubleList(values): return Tag(LIST, [Double(v) for v in values], DOUBLE)
 def String(v): return Tag(STRING, str(v))
 def Compound(d): return Tag(COMPOUND, d)
 def IntList(values): return Tag(LIST, [Int(v) for v in values], INT)

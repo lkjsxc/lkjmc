@@ -131,7 +131,7 @@ def check(canvas, spawn, region, fall_protection=None, directory_hooks=None):
         if (int(x // 1), int(z // 1), float(y)) not in seen:
             hook_errors.append(name + ': approach is not reachable')
     report = {
-        'ok': not outside and not traps and not hook_errors and (not void and not leaps or bool(fall_protection and fall_protection.get('required') and fall_protection.get('destination') == 'spawn' and fall_protection.get('rescue_below_y', 1000) < region['min'][1] + 10)),
+        'ok': not outside and not traps and not hook_errors and (not void and not leaps or bool(fall_protection and fall_protection.get('required') and fall_protection.get('destination') == 'spawn' and region['min'][1] <= fall_protection.get('rescue_below_y', 1000) < spawn['y'])),
         'requires_fall_protection': bool(void or leaps),
         'hook_errors': hook_errors,
         'reachable_positions': len(seen),
