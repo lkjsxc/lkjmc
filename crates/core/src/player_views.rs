@@ -73,10 +73,10 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
           FROM jobs j WHERE j.server_id=s.id AND j.worker='host' AND j.state IN ('queued','leased','waiting')
             AND j.kind NOT IN ('server.logs','server.files','server.file.read') ORDER BY j.created_at,j.id LIMIT 1))
         || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection,'runtime_ref',CASE WHEN s.runtime IS NOT NULL THEN concat(s.runtime->>'software',':',s.runtime->>'version',':',s.runtime->>'loader_version') END,'import_state',s.import_state) ELSE '{}'::jsonb END
-      FROM servers s WHERE s.visibility='public' OR s.owner=$1
+      FROM servers s WHERE s.deleted_at IS NULL AND (s.visibility='public' OR s.owner=$1
         OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
         OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
-        OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1)
+        OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1))
       ORDER BY CASE s.kind WHEN 'official' THEN 0 WHEN 'custom' THEN 1 ELSE 2 END,s.name,s.id
     "#).bind(actor.id).bind(managed).fetch_all(&app.db).await?;
     if managed {

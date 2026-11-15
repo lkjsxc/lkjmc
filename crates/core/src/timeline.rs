@@ -134,15 +134,14 @@ pub async fn room_list(
     let mut data = rooms(&mut tx, actor.id, query.before).await?;
     if let Some(selected) = query.selected {
         let chosen = room_rows(&mut tx, actor.id, None, Some(selected)).await?;
-        if let Some(room) = chosen["rooms"].as_array().and_then(|r| r.first()) {
-            if !data["rooms"]
+        if let Some(room) = chosen["rooms"].as_array().and_then(|r| r.first())
+            && !data["rooms"]
                 .as_array()
                 .unwrap()
                 .iter()
                 .any(|r| r["id"] == room["id"])
-            {
-                data["rooms"].as_array_mut().unwrap().push(room.clone());
-            }
+        {
+            data["rooms"].as_array_mut().unwrap().push(room.clone());
         }
     }
     let visible: Vec<Uuid> = sqlx::query_scalar(&format!(

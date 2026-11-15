@@ -45,7 +45,7 @@ pub async fn ready(
     // Once profiles move, admission and command paths deny new sessions and writes.
     // The proxy logs both connections out; Paper separately verifies its native players left.
     let ready:bool=sqlx::query_scalar("SELECT (SELECT count(*) FROM profiles WHERE account_id=ANY($1) AND status='moving')=2 AND NOT EXISTS(SELECT 1 FROM game_sessions WHERE account_id=ANY($1) AND lease_until>now()) AND NOT EXISTS(SELECT 1 FROM accounts WHERE id=ANY($1) AND combat_until>now())")
-        .bind(&accounts).fetch_one(&mut *tx).await?;
+        .bind(accounts).fetch_one(&mut *tx).await?;
     tx.commit().await?;
     Ok(Json(json!({"ready":ready})))
 }

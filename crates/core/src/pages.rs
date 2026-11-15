@@ -237,7 +237,7 @@ pub async fn server(
             .await
             .map_err(|_| Error::missing())?;
     }
-    let mut s:Value=sqlx::query_scalar(if managed {"SELECT to_jsonb(s) FROM servers s WHERE id=$1"} else {"SELECT jsonb_build_object('id',id,'name',name,'kind',kind,'visibility',visibility,'software',software,'version',version,'observed',observed,'desired',desired,'players',players,'capabilities',capabilities,'maintenance',maintenance,'last_observed_at',last_observed_at,'machine_observed',machine_observed,'machine_observed_at',machine_observed_at) FROM servers WHERE id=$1"}).bind(id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
+    let mut s:Value=sqlx::query_scalar(if managed {"SELECT to_jsonb(s)-'settings' FROM servers s WHERE id=$1"} else {"SELECT jsonb_build_object('id',id,'name',name,'kind',kind,'visibility',visibility,'software',software,'version',version,'observed',observed,'desired',desired,'players',players,'capabilities',capabilities,'maintenance',maintenance,'last_observed_at',last_observed_at,'machine_observed',machine_observed,'machine_observed_at',machine_observed_at) FROM servers WHERE id=$1"}).bind(id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
     let administer = crate::hosting::server_permission(&mut db, actor.id, id, true)
         .await
         .is_ok();

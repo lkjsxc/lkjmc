@@ -15,18 +15,36 @@ instance = json.loads(path.read_text())
 hashes = json.loads((root / 'hashes.json').read_text())
 
 if args[0] == 'list':
-    print(json.dumps([instance]))
+    print(json.dumps([] if (root/'deleted').exists() else [instance]))
 elif args[0] in ('start', 'stop'):
     if args[0] == 'stop' and (root / 'fail-poweroff').exists():
         sys.exit('fixture interrupted before power-off')
     instance['status'] = 'Running' if args[0] == 'start' else 'Stopped'
     path.write_text(json.dumps(instance))
+elif args[0] == 'delete':
+    assert instance['status']=='Stopped'
+    (root/'deleted').touch()
+    if (root/'fail-after-delete').exists():sys.exit('fixture lost delete reply')
+elif args[:2] == ['snapshot','list']:
+    print('[]')
+elif args[:2] == ['snapshot','create']:
+    assert instance['status']=='Stopped'
 elif args[0] == 'config':
     key, value = args[-1].split('=', 1)
     instance['expanded_config'][key] = value
     path.write_text(json.dumps(instance))
-elif args[:2] == ['snapshot', 'restore']:
-    assert instance['status'] == 'Stopped'
+elif args[0] == 'import':
+    assert (root/'deleted').exists(), 'restore may only import a new guest'
+    assert Path(args[1]).is_file()
+    instance['name']=args[2]
+    for index,arg in enumerate(args):
+        if arg=='--config':
+            key,value=args[index+1].split('=',1)
+            instance['expanded_config'][key]=value
+        if arg=='--device':
+            device,setting=args[index+1].split(',',1)
+            key,value=setting.split('=',1)
+            instance['expanded_devices'][device][key]=value
     shutil.rmtree(root / 'control', ignore_errors=True)
     shutil.copytree(root / 'snapshot-control', root / 'control')
     if (root / 'snapshot-stale-helper').exists():
@@ -34,7 +52,10 @@ elif args[:2] == ['snapshot', 'restore']:
         instance['expanded_config']['user.lkjmc.inspection-helper'] = 'a' * 64
     if (root / 'snapshot-no-helper').exists():
         instance['expanded_config'].pop('user.lkjmc.inspection-helper', None)
+    instance['status']='Stopped'
     path.write_text(json.dumps(instance))
+    (root/'deleted').unlink()
+    if (root/'fail-after-import').exists():sys.exit('fixture lost import reply')
 elif args[:2] == ['file', 'push']:
     assert instance['status'] == 'Running'
     (root / 'manifest.json').write_bytes(Path(args[-2]).read_bytes())

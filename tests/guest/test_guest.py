@@ -11,6 +11,15 @@ import unittest
 from unittest.mock import patch
 import uuid
 import zipfile
+import sys
+
+# The accepted offline runner predates python3-yaml. Use the pinned upstream
+# pure-Python parser for these filesystem tests; production still requires PyYAML 6.
+_yaml_root = Path(__file__).resolve().parents[1] / "vendor/pyyaml"
+_yaml_pin = json.loads((_yaml_root / "provenance.json").read_text())
+for _item in _yaml_pin["files"]:
+    assert hashlib.sha256((_yaml_root / _item["path"]).read_bytes()).hexdigest() == _item["sha256"]
+sys.path.insert(0, str(_yaml_root))
 
 spec = importlib.util.spec_from_file_location(
     "guest", Path(__file__).resolve().parents[2] / "ops/guest/guest.py"

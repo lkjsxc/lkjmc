@@ -177,12 +177,12 @@ async fn connection(mut stream: TcpStream, gate: Arc<Gate>) -> Result<()> {
         send_json(&mut stream,0,&json!({"version":{"name":route["state"],"protocol":protocol},"players":{"online":0,"max":0},"description":{"text":wake_message(&route)}})).await?;
         if let Ok(Ok((_, ping))) =
             tokio::time::timeout(Duration::from_secs(5), packet(&mut stream)).await
+            && ping.len() == 9
+            && ping[0] == 1
         {
-            if ping.len() == 9 && ping[0] == 1 {
-                let mut response = vec![9];
-                response.extend(ping);
-                stream.write_all(&response).await?;
-            }
+            let mut response = vec![9];
+            response.extend(ping);
+            stream.write_all(&response).await?;
         }
     } else {
         // Login disconnect is a JSON text component before encryption for these

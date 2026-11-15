@@ -64,14 +64,13 @@ async fn control_transaction(
     }
     let owner =
         owner.ok_or_else(|| Error::invalid("text.a_deployment_plan_owner_id_is_required"))?;
-    if let Some(current) = &current {
-        if current["closed"].as_bool().is_none()
-            || (current["closed"] == true && current["owner"] != json!(owner))
-        {
-            return Err(Error::conflict(
-                "text.another_deployment_plan_owns_the_maintenance_gate",
-            ));
-        }
+    if let Some(current) = &current
+        && (current["closed"].as_bool().is_none()
+            || (current["closed"] == true && current["owner"] != json!(owner)))
+    {
+        return Err(Error::conflict(
+            "text.another_deployment_plan_owns_the_maintenance_gate",
+        ));
     }
     let closing = matches!(action, Action::Close);
     if closing
@@ -88,12 +87,13 @@ async fn control_transaction(
             "text.the_deployment_plan_does_not_match_the_request_to_reopen_access",
         ));
     }
-    if let Some(current) = &current {
-        if current["closed"] == closing && current["owner"] == json!(owner) {
-            return Ok(
-                json!({"status":if closing {"closed"} else {"open"},"gate":current,"activity":activity}),
-            );
-        }
+    if let Some(current) = &current
+        && current["closed"] == closing
+        && current["owner"] == json!(owner)
+    {
+        return Ok(
+            json!({"status":if closing {"closed"} else {"open"},"gate":current,"activity":activity}),
+        );
     }
     let gate = json!({"closed":closing,"owner":owner,"changed_at":chrono::Utc::now()});
     sqlx::query("INSERT INTO settings(key,value) VALUES('deployment_gate',$1) ON CONFLICT(key) DO UPDATE SET value=EXCLUDED.value")
