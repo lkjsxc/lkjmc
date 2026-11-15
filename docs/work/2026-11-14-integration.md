@@ -110,3 +110,30 @@ Logs are local ignored artifacts: `.local/web-build.log`, `web-state.log`, `web-
   The guard was left intact. No production helper behavior was weakened to accommodate it.
 * The original branch ref/index could not be updated due to the read-only metadata mount;
   the completed merge history is provided through `.local/git` and the bundle.
+
+## PR 21 offline Velocity API alignment (2026-11-15)
+
+PaperMC publishes `velocity-api:4.3.1`. Its downloaded JAR, the published
+`4.2.1-20261018.134934-11` snapshot JAR, and the accepted CI image's cached
+`4.2.1-SNAPSHOT` JAR are byte-for-byte identical: SHA-256
+`c0c662e9a563a4530894a81c7c2cf0b8f149d24ad6263725bb6c92c20d8e8dd3`.
+The matching hash is legitimate; the offline cache lacks the 4.3.1 coordinate.
+
+Publisher evidence: [4.3.1 artifact metadata](https://repo.papermc.io/artifactory/api/storage/universe/com/velocitypowered/velocity-api/4.3.1/velocity-api-4.3.1.jar)
+and [snapshot artifact metadata](https://repo.papermc.io/artifactory/api/storage/universe/com/velocitypowered/velocity-api/4.2.1-SNAPSHOT/velocity-api-4.2.1-20261018.134934-11.jar).
+Both published JARs were downloaded through PaperMC's UI download API and hashed
+locally; `cmp` confirmed equality. The accepted base image
+`sha256:5d025ce695c8f2db057f30f949f24351fa0f05890eb925f59dd3e33f9e5da0c0`
+contains the same snapshot hash. No proxy source needs a newer API: the API bytes
+are identical, and compilation plus initial-connection, join-policy and ping
+checks pass against the cached snapshot.
+
+The build now requests `4.2.1-SNAPSHOT`, matching that cache and the production
+Velocity version in `ops/component-candidates.json`. Regenerated proxy dependency
+locks and JAR checksums with the accepted image, network disabled, using
+`gradle --no-daemon --max-workers=2 -p plugins :proxy:dependencies
+:proxy:verifyDependencyBytes :proxy:check --write-locks
+-PupdateDependencyHashes=true --offline`. Snapshot dependency metadata selects
+Caffeine 3.2.4, Guava 33.7.1-jre, Checker Qual 4.2.3 and SLF4J 2.0.19.
+The checksum manifest pins the actual cached bytes, including the moving
+snapshot. No toolchain image or production change is needed.
