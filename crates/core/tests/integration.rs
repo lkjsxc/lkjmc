@@ -17,6 +17,7 @@ use uuid::Uuid;
 
 include!("cases/backup_policy.rs");
 include!("cases/imports.rs");
+include!("cases/default_settings.rs");
 include!("cases/identity_social.rs");
 include!("cases/deployment.rs");
 include!("cases/pages.rs");
