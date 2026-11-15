@@ -69,11 +69,7 @@ pub fn router(app: App) -> axum::Router {
         http::{HeaderValue, header},
         routing::{get, post},
     };
-    use tower_http::{
-        services::{ServeDir, ServeFile},
-        set_header::SetResponseHeaderLayer,
-        trace::TraceLayer,
-    };
+    use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
     Router::new()
         .route("/internal/v1/direct/{id}", post(services::direct_route))
         .route(
@@ -178,8 +174,7 @@ pub fn router(app: App) -> axum::Router {
             get(|| async { error::Error::missing() }).post(|| async { error::Error::missing() }),
         )
         .fallback_service(
-            ServeDir::new(&app.config.web)
-                .not_found_service(ServeFile::new(app.config.web.join("index.html"))),
+            ServeDir::new(&app.config.web).fallback(get(web_entry).with_state(app.clone())),
         )
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -200,4 +195,52 @@ pub fn router(app: App) -> axum::Router {
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(app)
+}
+
+// Client-side screen routes serve the app with a successful response. Missing
+// API/internal endpoints and asset URLs must never be mistaken for screens.
+async fn web_entry(
+    axum::extract::State(app): axum::extract::State<App>,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    use tower::ServiceExt;
+    let path = request.uri().path();
+    let namespace = path.trim_start_matches('/').split('/').next();
+    let extension = std::path::Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let asset = matches!(
+        extension.as_str(),
+        "js" | "mjs"
+            | "css"
+            | "map"
+            | "json"
+            | "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "avif"
+            | "ico"
+            | "woff"
+            | "woff2"
+            | "ttf"
+            | "wasm"
+            | "txt"
+            | "xml"
+    );
+    if matches!(namespace, Some("api" | "internal" | "assets")) || asset {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tower_http::services::ServeFile::new(app.config.web.join("index.html"))
+        .oneshot(request)
+        .await
+    {
+        Ok(response) => response.into_response(),
+        Err(never) => match never {},
+    }
 }

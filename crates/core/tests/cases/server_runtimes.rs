@@ -26,7 +26,9 @@ async fn runtime_creation_freezes_exact_build_and_rejects_ambiguous_or_small_pac
     let forge=run(&app,&owner,request("forge","1.20.1",Some("47.4.10"),12288)).await;
     let idle:i32=sqlx::query_scalar("SELECT idle_seconds FROM servers WHERE id=$1").bind(id(&forge,"server_id")).fetch_one(&app.db).await.unwrap();
     assert_eq!(idle,1800);
-    let (_,catalog)=http(&app,&owner,"GET","/api/v1/server-presets",json!({}),false).await;
+    let (status,catalog)=http(&app,&owner,"GET","/api/v1/server-presets",json!({}),false).await;
+    assert_eq!(status,StatusCode::OK);
+    assert!(catalog["presets"].as_array().unwrap().iter().any(|p|p["runtime_ref"]=="paper:1.21.11:116"));
     assert!(!catalog.to_string().contains("installer.jar"));
     for preset in catalog["presets"].as_array().unwrap() {
         assert_eq!(preset["capabilities"]["bedrock"], false);
