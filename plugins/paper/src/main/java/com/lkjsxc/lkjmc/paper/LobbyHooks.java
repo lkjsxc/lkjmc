@@ -42,7 +42,10 @@ final class LobbyHooks implements Listener {
     return new Location(world, manifest.spawn.x(), manifest.spawn.y(), manifest.spawn.z(), manifest.yaw, manifest.pitch);
   }
   private boolean here(Location location) { return location != null && location.getWorld().equals(world); }
-  private void clearFall(Player player) { player.setFallDistance(0); player.setFireTicks(0); }
+  private void clearFall(Player player) {
+    player.setFallDistance(0); player.setFireTicks(0);
+    player.setFoodLevel(20); player.setSaturation(20);
+  }
   /** Which lectern each player stands at, and when its prompt was last shown. */
   private final java.util.Map<java.util.UUID, String> near = new java.util.HashMap<>();
   private final java.util.Map<java.util.UUID, Long> prompted = new java.util.HashMap<>();

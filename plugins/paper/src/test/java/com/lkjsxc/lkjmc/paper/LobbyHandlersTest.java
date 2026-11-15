@@ -27,6 +27,7 @@ public final class LobbyHandlersTest {
   static Location position;
   static float fall;
   static boolean flight;
+  static int food;
   static World world;
   static Block block(int x,int y,int z) {
     return stub(Block.class,(m,a)->switch(m) {
@@ -46,6 +47,7 @@ public final class LobbyHandlersTest {
     Player player=stub(Player.class,(m,a)->switch(m) {
       case "getUniqueId" -> id; case "getWorld" -> position.getWorld(); case "getLocation" -> position;
       case "teleport" -> { position=((Location)a[0]).clone(); yield true; }
+      case "setFoodLevel" -> { food=(Integer)a[0]; yield null; }
       case "setFallDistance" -> { fall=(Float)a[0]; yield null; }
       case "setAllowFlight", "setFlying" -> { flight=(Boolean)a[0]; yield null; }
       default -> null;
@@ -54,7 +56,7 @@ public final class LobbyHandlersTest {
     try(var reader=Files.newBufferedReader(Path.of("worlds/lobby/manifest.json"))) { manifest=LobbyManifest.read(reader); }
     List<String> opened=new ArrayList<>();
     LobbyHooks hooks=new LobbyHooks(null,(p,d)->opened.add(d),manifest,world);
-    fall=30;flight=true; hooks.arrive(new PlayerJoinEvent(player,(String)null));arrival(position);check(fall==0&&!flight);
+    fall=30;flight=true; hooks.arrive(new PlayerJoinEvent(player,(String)null));arrival(position);check(fall==0&&!flight&&food==20);
     var respawn=new PlayerRespawnEvent(player,new Location(world,1,90,1),false);
     hooks.respawn(respawn);arrival(respawn.getRespawnLocation());
     for(Location to:List.of(new Location(world,0,44.99,0),new Location(world,72.01,71,0),new Location(world,0,71,-72.01))) {
