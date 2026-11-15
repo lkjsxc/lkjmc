@@ -1,11 +1,12 @@
 """The Crossing: a deterministic floating island with three distinct routes."""
 import math
+from . import finish
 
 
 def build(c):
     def radius(x, z):
         a = math.atan2(z, x)
-        return 57 + 3 * math.sin(3*a + .7) + 2 * math.sin(7*a)
+        return 55 + 5 * math.sin(3*a + .7) + 3 * math.sin(7*a) + 1.5 * math.sin(11*a + 1)
     def height(x, z):
         r = math.hypot(x, z)
         base = 70 if r <= 14 else 69 if r <= 17 else 68 if r <= 34 else 67 if r <= 37 else 66
@@ -13,16 +14,19 @@ def build(c):
         garden = r > 19 and abs(x)>9 and abs(z)>9 and not (r>34 and (abs(x)<22 and z<0 or abs(z)<17))
         return base + (max(0, round(1.3*math.sin(x*.16)*math.cos(z*.13)+.5*math.sin((x+z)*.23))) if garden else 0)
     # Terrain pass: layered surface and tapering, irregular stone underside.
-    for x in range(-62, 63):
-        for z in range(-62, 63):
+    for x in range(-65, 66):
+        for z in range(-65, 66):
             r = math.hypot(x, z)
             if r > radius(x,z): continue
             h = height(x,z)
-            depth = max(3, int(39 * max(0, 1-r/radius(x,z))**.78 + 2*math.sin(x*.24)*math.cos(z*.19)))
+            depth = max(6, int(11 + 5*math.sin(math.atan2(z,x)*5+.4) + 29 * max(0, 1-r/radius(x,z))**1.15))
             for y in range(h-depth, h+1):
                 noise = (x*19+y*31+z*43)%101
-                layer = ('stone','andesite','tuff','deepslate','cobbled_deepslate')[min(4,max(0,(h-y)//8))]
-                material = (('grass_block','moss_block','coarse_dirt','podzol','rooted_dirt')[noise%5] if (math.sin(x*.23)+math.cos(z*.19)+math.sin((x+z)*.12)>1.5 and noise%5<2) else 'grass_block') if y == h else 'dirt' if y >= h-2 else ('coal_ore' if noise == 0 and y > 43 else 'iron_ore' if noise == 1 and y > 43 else layer)
+                # Alternating horizontal shelves cut back into the rim.
+                inset = (0, 2, 1, 3)[((h-y)//3)%4] if h-y > 2 else 0
+                if r > radius(x,z)-inset: continue
+                layer = ('stone','andesite','tuff','stone','deepslate')[((h-y)//3)%5] if noise%11 else ('mossy_cobblestone' if y>h-12 else 'cobbled_deepslate')
+                material = (('grass_block','moss_block','coarse_dirt','podzol','rooted_dirt')[noise%5] if (math.sin(x*.23)+math.cos(z*.19)+math.sin((x+z)*.12)>1.5 and noise%5<2) else 'grass_block') if y == h else ('dirt' if (x*7+z*11)%5<3 else 'rooted_dirt') if y >= h-1 else ('coal_ore' if noise == 0 and y > 43 else 'iron_ore' if noise == 1 and y > 43 else layer)
                 c.set(x,y,z,material)
     # Broken stone teeth and exposed roots interrupt the underside rim.
     for x, z, depth in ((-45,-24,10),(-51,15,12),(-30,42,9),(-7,53,13),
@@ -41,7 +45,7 @@ def build(c):
             for dz in range(-rad,rad+1):
                 d=math.hypot(dx,dz)
                 if d>rad: continue
-                deep=max(1,int((rad-d)*1.4)+1)
+                deep=max(4,int((rad-d)*1.6)+4)
                 for y in range(top-deep,top+1):
                     c.set(x+dx,y,z+dz, 'grass_block' if y==top else 'tuff' if (dx+dz+y)%4==0 else 'stone')
         c.fill(x,top+1,z,x,top+4,z,'spruce_log')
@@ -52,7 +56,7 @@ def build(c):
         for z in range(-44,45,5):
             r=math.hypot(x,z)
             if r>46 or (x*17+z*13)%7>2: continue
-            bottom=height(x,z)-max(3,int(39*max(0,1-r/radius(x,z))**.78+2*math.sin(x*.24)*math.cos(z*.19)))
+            bottom=height(x,z)-max(11,int(11+29*max(0,1-r/radius(x,z))**1.15+1.5*math.sin(x*.24)*math.cos(z*.19)))
             length=2+abs((x*7+z*11)%8)
             for j in range(length):
                 c.set(x,bottom-j-1,z,'cobbled_deepslate' if j<length-2 else 'pointed_dripstone[vertical_direction=down,thickness=tip]')
@@ -385,13 +389,27 @@ def build(c):
     for x,z in ((42,23),(45,26)): c.set(x,height(x,z)-1,z,'sea_pickle[pickles=3,waterlogged=true]')
     # Two broad falls retain an irregular rock lip and are fed at the pond outlet.
     for z in (23,24,25):
-        for y in range(42,66): c.set(52,y,z,'water[level=0]')
-        for x in range(47,53): c.set(x,65,z,'water[level=0]')
+        for y in range(42,66): c.set(52,y,z,'light_blue_stained_glass' if (y+z)%4 else 'white_stained_glass')
+        for x in range(47,52): c.set(x,65,z,'water[level=0]')
+        c.set(52,65,z,'light_blue_stained_glass')
     for z in range(26,38):
         for x in range(42,45):
             h=height(x,z); c.set(x,h-2,z,'stone_bricks'); c.set(x,h-1,z,'water[level=0]'); c.set(x,h,z,None)
     for z in (35,36,37):
-        for y in range(42,66): c.set(44,y,z,'water[level=0]')
+        for y in range(42,66): c.set(44,y,z,'light_blue_stained_glass' if (y+z)%4 else 'white_stained_glass')
+    # Close the water channel at its brink; glass suggests a bounded cascade
+    # without source blocks flowing indefinitely into the void.
+    for x0,x1,z0,z1 in ((48,54,21,27),(40,46,33,39)):
+        for x in range(x0,x1+1):
+            for z in range(z0,z1+1):
+                for y in range(62,68):
+                    if c.get(x,y,z) == 'water[level=0]': c.set(x,y,z,'light_blue_stained_glass')
+    for fx,fz in ((52,24),(44,36)):
+        for dz in range(-2,3):
+            c.set(fx,66,fz+dz,'mossy_cobblestone' if abs(dz)==2 else 'light_blue_stained_glass')
+        for y in range(42,66):
+            for dz in (-1,0,1): c.set(fx,y,fz+dz,'light_blue_stained_glass' if (y+dz)%4 else 'white_stained_glass')
+        for dz in (-1,0,1): c.set(fx,41,fz+dz,'white_stained_glass')
     # Arched footbridge over the first reach.
     for x in range(5,12):
         y=height(8,19)+1+(1 if 7<=x<=9 else 0)
@@ -472,6 +490,175 @@ def build(c):
         for z in range(51,62): c.set(x,66,z,'spruce_planks')
     for z in range(52,62):
         for x in (-3,3): c.set(x,67,z,'spruce_fence')
+    # Deep masonry and carved timber give the arrival hall a grounded frame.
+    for x in (-10,10):
+        for z in (-10,10):
+            for dx in (0,1 if x<0 else -1):
+                for dz in (0,1 if z<0 else -1):
+                    c.fill(x+dx,71,z+dz,x+dx,72,z+dz,'stone_bricks')
+                    c.fill(x+dx,73,z+dz,x+dx,80,z+dz,'stripped_spruce_log')
+                    c.set(x+dx,81,z+dz,'chiseled_stone_bricks')
+    for i in range(-9,10):
+        if abs(i)<4: continue
+        for v in (-10,10):
+            c.set(i,71,v,'spruce_fence'); c.set(v,71,i,'spruce_fence')
+    # Filled tier drums, fascia and curved raised corners.
+    for hi,base in ((9,89),(5,96)):
+        for x in range(-hi+2,hi-1):
+            for z in range(-hi+2,hi-1):
+                for y in range(base-3,base):
+                    if max(abs(x),abs(z)) in (hi-2,hi-3):
+                        c.set(x,y,z,'stripped_spruce_log' if (x+z)%5==0 else 'spruce_planks')
+        for signx in (-1,1):
+            for signz in (-1,1):
+                c.set(signx*(hi+1),base+1,signz*(hi+1),'spruce_stairs[facing=north]')
+                c.set(signx*hi,base+1,signz*hi,'dark_oak_planks')
+    for x in range(-9,10):
+        for z in range(-9,10):
+            if x%4==0 or z%4==0: c.set(x,81,z,'spruce_log[axis=x]' if z%4==0 else 'spruce_log[axis=z]')
+            elif (x%4==2 and z%4==2): c.set(x,81,z,'smooth_sandstone')
+    for x in range(-9,10):
+        for z in range(-9,10):
+            d=math.hypot(x,z)
+            c.set(x,70,z, 'chiseled_stone_bricks' if 3.5<d<4.5 else 'polished_andesite' if d<4 else 'stone_bricks' if (x//3+z//3)%7==0 else 'andesite')
+    for i in range(5,10):
+        for x,z in ((0,-i),(i,0),(-i,0),(0,i)): c.set(x,70,z,'polished_andesite')
+    # Watchtower: masonry foot and enclosed timber ground floor, with openings.
+    for x in range(8,17):
+        for z in range(-45,-36):
+            if x in (8,16) or z in (-45,-37):
+                for y in range(67,77):
+                    b='cobblestone' if y<70 else 'spruce_planks'
+                    if (x in (8,16) and z in (-43,-40) or z in (-45,-37) and x in (10,14)) and 72<=y<=74: b='glass_pane'
+                    if z==-37 and x in (11,12) and 70<=y<=72: b=None
+                    c.set(x,y,z,b)
+    for x,z,b in ((10,-43,'bookshelf'),(14,-43,'barrel'),(10,-40,'crafting_table'),(14,-40,'lantern')): c.set(x,71,z,b)
+    # Foundry side walls and high, recessed arched glazing.
+    for x in (36,48):
+        for z in range(-13,4):
+            for y in range(68,79):
+                window = z in (-11,-10,-6,-5,-1,0) and 70<=y<=75 or z in (-10,-5,0) and y==76
+                c.set(x,y,z,'tinted_glass' if window else 'deepslate_bricks')
+    for x in range(37,48):
+        for z in (-14,4):
+            for y in range(69,77):
+                window=(x in (38,39,41,42,44,45) and 70<=y<=75) or (x in (39,42,45) and y==76)
+                c.set(x,y,z,'tinted_glass' if window else 'deepslate_bricks')
+    for z in (-11,-6,-1):
+        for y in range(70,76): c.set(37,y,z,'orange_stained_glass' if y%2 else 'magma_block')
+    for x in range(37,48):
+        if x%3==0: c.set(x,78,5,'deepslate_brick_stairs[facing=south]')
+    for z in range(5,16): c.set(39,74,z,'exposed_cut_copper')
+    # Windmill stone base, recessed windows and framing, with a furnished interior.
+    for x in range(-5,6):
+        for z in range(-51,-40):
+            if x in (-5,5) or z in (-51,-41):
+                for y in range(67,71): c.set(x,y,z,'cobblestone' if (x+y+z)%4 else 'mossy_cobblestone')
+    for x in (-1,0,1):
+        for y in range(67,71): c.set(x,y,-41,None)
+    for x,z,b in ((-3,-48,'barrel'),(3,-48,'bookshelf'),(-3,-44,'crafting_table'),(3,-44,'lantern')): c.set(x,67,z,b)
+    for d in range(4,12):
+        for w in range(1,5):
+            if d%3==0 or w==4:
+                for x,y in ((d,82+w),(-d,82-w),(-w,82+d),(w,82-d)): c.set(x,y,-39,'spruce_fence')
+    # The gallery has a masonry plinth, thicker arches and furnished display bays.
+    for x in range(-49,-33):
+        for z in range(-11,12):
+            if x in (-49,-34) or z in (-11,11): c.set(x,66,z,'polished_andesite')
+    for z in range(-9,10):
+        y=69+int(22*math.sqrt(max(0,1-(z/10)**2)))
+        for dx in (-1,0,1):
+            for dy in range(3): c.set(-41+dx,y+dy,z,'white_concrete')
+    for x,z,b in ((-47,-8,'bookshelf'),(-35,-8,'bookshelf'),(-47,8,'barrel'),(-35,8,'crafting_table')): c.set(x,67,z,b)
+    for x in range(-51,-46):
+        for z in (14,22):
+            for y in range(67,74): c.set(x,y,z,'white_stained_glass' if x in (-50,-48) and 69<=y<=72 else 'smooth_quartz')
+    for x in (-52,-46):
+        for z in range(15,22):
+            for y in range(67,74): c.set(x,y,z,'white_stained_glass' if z in (16,18,20) and 69<=y<=72 else 'smooth_quartz')
+    for y in range(67,70): c.set(-46,y,18,None)
+    c.set(-50,67,16,'bookshelf'); c.set(-49,67,20,'lantern')
+    # Irregular cliff ribs, embedded mineral seams, and lit underside contours.
+    for angle in range(0,360,13):
+        a=math.radians(angle); rr=radius(math.cos(a)*55,math.sin(a)*55)-1
+        x,z=round(rr*math.cos(a)),round(rr*math.sin(a))
+        for dy in range(3,11):
+            y=height(x,z)-dy
+            for dx,dz in ((0,0),(1,0),(-1,0),(0,1),(0,-1)):
+                if c.get(x+dx,y,z+dz) in ('stone','andesite','tuff','mossy_cobblestone'):
+                    c.set(x+dx,y,z+dz,('tuff','andesite','mossy_cobblestone')[(angle//13+dy//3)%3])
+        # Roots hang under the rim rather than over the walking surface.
+        bottom=height(x,z)-max(11,int(11+29*max(0,1-math.hypot(x,z)/radius(x,z))**1.15+1.5*math.sin(x*.24)*math.cos(z*.19)))
+        if angle%2==0:
+            c.set(x,bottom-1,z,'hanging_roots')
+    for x in range(-48,49,8):
+        for z in range(-48,49,8):
+            r=math.hypot(x,z)
+            if r>52: continue
+            bottom=height(x,z)-max(11,int(11+29*max(0,1-r/radius(x,z))**1.15+1.5*math.sin(x*.24)*math.cos(z*.19)))
+            if c.get(x,bottom,z):
+                c.set(x,bottom,z,'shroomlight')
+                c.set(x,bottom-1,z,'lantern[hanging=true]')
+    # Lanterns in tree crowns and at outer viewpoints illuminate the garden.
+    for x,z in ((-25,-24),(25,-24),(-25,22),(25,24),(-45,21),(40,25),(3,45),(-31,-25),(31,-23),(-31,25),(30,25),(-42,32),(32,38),(-20,45)):
+        h=height(x,z)
+        c.set(x+2,h+4,z,'lantern[hanging=true]')
+    for x,z in ((-53,-36),(55,-32),(-59,31),(57,37),(18,62)):
+        for y in range(55,67):
+            if c.get(x,y,z) and c.get(x,y+1,z) is None:
+                c.set(x,y+1,z,'lantern'); break
+    # A few timber shutters, flower boxes and cornice details relieve the tower.
+    for x in (10,14):
+        for z in (-46,-36):
+            c.set(x,71,z,'spruce_trapdoor[facing=north,half=top,open=true]')
+            c.set(x,72,z,'flower_pot')
+    for z in (-43,-40):
+        for x in (7,17): c.set(x,72,z,'spruce_trapdoor[facing=east,half=top,open=true]')
+    for x in range(-5,6):
+        for z in (-51,-41):
+            if x not in (-5,5) and x%3==0:
+                for y in (75,76,80,81): c.set(x,y,z,'glass_pane')
+    # Subtle apron bands and planted islands break the broad paving.
+    for x in range(-13,14):
+        for z in range(-13,14):
+            if max(abs(x),abs(z))>9 and c.get(x,70,z) in ('polished_andesite','chiseled_stone_bricks'):
+                c.set(x,70,z,'stone_bricks' if max(abs(x),abs(z))%5==0 else 'andesite' if (x*7+z*3)%9==0 else 'polished_andesite')
+    # Wider stone shoulders at the fall mouths, with a recessed catch shelf.
+    for fx,fz in ((52,24),(44,36)):
+        for dz in (-2,2):
+            c.set(fx-1,65,fz+dz,'mossy_cobblestone')
+            c.set(fx,64,fz+dz,'andesite')
+        # Shelves are set into the cliff face; the front remains a free fall.
+        for dz in (-2,-1,0,1,2):
+            if c.get(fx-2,53,fz+dz): c.set(fx-2,53,fz+dz,'mossy_cobblestone')
+        for y in range(43,65):
+            for dz in (-1,0,1): c.set(fx,y,fz+dz,'light_blue_stained_glass')
+        for dz in (-1,1): c.set(fx,42,fz+dz,'white_stained_glass')
+        # A notched stone catch within the cascade interrupts the long drop.
+        for dz in (-1,0,1): c.set(fx,53,fz+dz,'mossy_cobblestone' if dz else 'tuff')
+    # A stepped upper mill body gives the silhouette a gentle taper.
+    for y in range(77,87):
+        for x in range(-5,6):
+            for z in range(-51,-40):
+                if x in (-5,5) or z in (-51,-41): c.set(x,y,z,None)
+        half=4 if y<83 else 3
+        for x in range(-half,half+1):
+            for z in range(-46-half,-45+half):
+                if abs(x)==half or z in (-46-half,-46+half):
+                    b='spruce_log' if abs(x)==half and z in (-46-half,-46+half) or y in (77,82) else 'stripped_birch_log'
+                    if (x==0 or z==-46) and y in (79,80,84,85): b='glass_pane'
+                    c.set(x,y,z,b)
+    # Perimeter lanterns follow the irregular shore, leaving the path edges free.
+    for angle in range(8,360,18):
+        a=math.radians(angle); rr=radius(math.cos(a)*55,math.sin(a)*55)-4
+        x,z=round(rr*math.cos(a)),round(rr*math.sin(a)); h=height(x,z)
+        if c.get(x,h+1,z) is None and c.get(x,h,z) in ('grass_block','moss_block','podzol','coarse_dirt','rooted_dirt'):
+            c.set(x,h+1,z,'cobblestone_wall'); c.set(x,h+2,z,'lantern')
+    finish.terrain(c, radius, height)
+    finish.architecture(c, height)
+    finish.falls(c)
+    finish.terraces(c, radius, height)
+    finish.caves(c, radius, height)
     return {
         'spawn': {'x':0.5,'y':71.0,'z':0.5,'yaw':180.0,'pitch':0.0},
         'directory_hooks': {
@@ -480,6 +667,6 @@ def build(c):
             'creative': {'block':[-29,70,3], 'standing':[-26.5,69,3.5]},
         },
         'fall_protection': {'required':True,'rescue_below_y':45,'destination':'spawn'},
-        'region': {'min':[-72,20,-72],'max':[72,110,72]},
+        'region': {'min':[-72,10,-72],'max':[72,110,72]},
         'world': {'name':'lobby','biome':'minecraft:plains','gamerules':{'minecraft:advance_weather':'false'}},
     }

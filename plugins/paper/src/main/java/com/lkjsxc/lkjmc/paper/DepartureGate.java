@@ -20,11 +20,15 @@ public final class DepartureGate implements Listener, PluginMessageListener {
   private final Map<UUID, Long> seen = new HashMap<>();
 
   public DepartureGate(PaperContext ctx, Path key) throws Exception {
-    this.ctx = ctx;
-    bridge = new SignedBridge(key);
+    this(ctx, new SignedBridge(key));
     var messenger = ctx.plugin().getServer().getMessenger();
     messenger.registerIncomingPluginChannel(ctx.plugin(), SignedBridge.CHANNEL, this);
     messenger.registerOutgoingPluginChannel(ctx.plugin(), SignedBridge.CHANNEL);
+  }
+
+  DepartureGate(PaperContext ctx, SignedBridge bridge) {
+    this.ctx = ctx;
+    this.bridge = bridge;
   }
 
   public boolean leaving(UUID player) {
@@ -87,6 +91,16 @@ public final class DepartureGate implements Listener, PluginMessageListener {
         JsonObject old = leaving.get(player.getUniqueId());
         if (old != null && CoreClient.uuid(old, "nonce").equals(nonce))
           leaving.remove(player.getUniqueId());
+        return;
+      }
+      if (request.get("op").getAsString().equals("lobby-arrival")) {
+        seen.values().removeIf(expiry -> expiry < System.currentTimeMillis());
+        if (seen.putIfAbsent(nonce, request.get("expires_at").getAsLong()) == null && !ctx.official()) {
+          // The proxy sends this only after Core committed cancellation. Release the old
+          // departure freeze before teleporting, otherwise it would cancel the arrival.
+          leaving.remove(player.getUniqueId());
+          ctx.returnToLobby(player);
+        }
         return;
       }
       if (!request.get("op").getAsString().equals("prepare")) return;

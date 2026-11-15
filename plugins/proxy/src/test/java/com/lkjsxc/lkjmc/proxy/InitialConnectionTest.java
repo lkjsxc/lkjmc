@@ -186,8 +186,14 @@ public final class InitialConnectionTest {
   private static void checkHub(CoreClient core, String language, boolean pending) throws Exception {
     UUID playerId = UUID.randomUUID(), lobby = UUID.randomUUID();
     var received = new java.util.concurrent.CompletableFuture<Component>();
+    var arrival = new java.util.concurrent.CompletableFuture<byte[]>();
+    var backend = stub(com.velocitypowered.api.proxy.ServerConnection.class, (object, method, args) -> {
+      if (method.getName().equals("sendPluginMessage")) { arrival.complete((byte[])args[1]); return true; }
+      throw new AssertionError("Unexpected lobby backend call: " + method.getName());
+    });
     Player player = stub(Player.class, (object, method, args) -> switch (method.getName()) {
       case "getUniqueId" -> playerId;
+      case "getCurrentServer" -> Optional.of(backend);
       case "sendMessage" -> { received.complete((Component) args[0]); yield null; }
       default -> throw new AssertionError("Unexpected Player call: " + method.getName());
     });
@@ -197,6 +203,11 @@ public final class InitialConnectionTest {
     try {
       field(LkjmcProxy.class, "core").set(plugin, core);
       field(LkjmcProxy.class, "lobby").set(plugin, lobby);
+      Path key=Files.createTempFile("hub-test-bridge", ".key");
+      byte[] keyBytes=new byte[32];new java.security.SecureRandom().nextBytes(keyBytes);
+      Files.writeString(key,HexFormat.of().formatHex(keyBytes));
+      var bridge=new com.lkjsxc.lkjmc.common.SignedBridge(key);Files.delete(key);
+      field(LkjmcProxy.class,"bridge").set(plugin,bridge);
       map(plugin, "languages").put(playerId, language);
       Class<?> type = Class.forName(LkjmcProxy.class.getName() + "$Session");
       var constructor = type.getDeclaredConstructor(Player.class, JsonObject.class);
@@ -212,6 +223,10 @@ public final class InitialConnectionTest {
       Component expected = Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, Messages.text(language,
           pending ? "text.travel_cancelled_choose_a_server_when_you_are_ready" : "game.hub.already"));
       if (!expected.equals(result)) throw new AssertionError("Hub ignored an unpainted move");
+      var decoded=((com.lkjsxc.lkjmc.common.SignedBridge)field(LkjmcProxy.class,"bridge").get(plugin)).decode(arrival.get(5,java.util.concurrent.TimeUnit.SECONDS));
+      if (!decoded.get("op").getAsString().equals("lobby-arrival")
+          || !decoded.get("native_uuid").getAsString().equals(playerId.toString()))
+        throw new AssertionError("Local hub did not request an authenticated exact arrival");
     } finally {
       ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "io").get(plugin)).close();
       ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "timers").get(plugin)).close();

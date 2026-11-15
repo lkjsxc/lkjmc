@@ -95,7 +95,7 @@ def build(output, ambassador=False):
     env['JAVA_HOME'] = str(java)
     run(str(cargo), 'build', '--release', '--locked', '--offline', '--workspace', cwd=ROOT)
     run(str(gradle), '--no-daemon', '--max-workers=2', '-p', 'plugins',
-        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:checkLobby', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
+        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:checkLobby', ':paper:checkLobbyHandlers', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
     run('npm', 'ci', '--offline', cwd=ROOT / 'web')
     run('npm', 'run', 'build', cwd=ROOT / 'web')
     run('python3', 'scripts/game_artifacts.py', '--offline', *(['--ambassador'] if ambassador else []), cwd=ROOT)
@@ -127,6 +127,17 @@ def build(output, ambassador=False):
         add('migrations/' + source.name, source)
     for name, (source, mode) in import_inputs().items():
         add(name, source, mode)
+    # Use the same deterministic template as the protocol fixture, never a hand-built world.
+    import importlib.util
+    spec = importlib.util.spec_from_file_location('release_lobby', ROOT / 'worlds/lobby/generate.py')
+    generator = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(generator)
+    template, generated, _ = generator.build()
+    if json.loads(json.dumps(generated)) != json.loads((ROOT / 'worlds/lobby/manifest.json').read_text()):
+        raise ValueError('Lobby manifest is stale')
+    lobby = ROOT / '.local/lobby'; lobby.mkdir(parents=True, exist_ok=True)
+    (lobby / 'lobby.nbt').write_bytes(template)
+    add('lobby/lobby.nbt', lobby / 'lobby.nbt')
     add('lobby/manifest.json', ROOT / 'worlds/lobby/manifest.json')
     add('guest/upgrade.py', ROOT / 'ops/guest/upgrade.py')
     add('verify-release.py', Path(__file__), 0o755)

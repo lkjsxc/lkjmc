@@ -76,6 +76,8 @@ public interface PaperContext {
     }
   }
 
+  default void returnToLobby(org.bukkit.entity.Player player) {}
+
   default boolean mustIsolate(UUID nativeId) {
     return false;
   }

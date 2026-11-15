@@ -1083,6 +1083,14 @@ public final class LkjmcProxy {
             body.addProperty("join_phase", "cancel");
             JsonObject result = core.post("/internal/v1/game/route", body);
             s.bar = null;
+            if (alreadyInLobby && session(player) == s && lobby.equals(s.serverId)) {
+              var current = player.getCurrentServer().orElseThrow();
+              current.sendPluginMessage(channel, bridge.encode(CoreClient.object(
+                  "op", "lobby-arrival", "nonce", UUID.randomUUID(),
+                  "native_uuid", player.getUniqueId(),
+                  "session_id", s.data.get("session_id").getAsString(),
+                  "expires_at", System.currentTimeMillis() + 15_000)));
+            }
             if (session(player) == s)
               tellId(
                   player,

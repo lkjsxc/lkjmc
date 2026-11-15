@@ -45,7 +45,7 @@ def setup(network=False,ambassador=False):
    cli('register-server',ids[role],role+' development','--kind',role,'--version','26.2','--address',f'127.0.0.1:{port}')
    cli('credential',role+' development',role,'--server',ids[role],str(credential))
   shutil.copy2(ROOT/'plugins/paper/build/libs/lkjmc-paper.jar',plugins/'lkjmc-paper.jar')
-  if role=='official':shutil.copy2(ROOT/'plugins/test-fixture/build/libs/lkjmc-test-fixture.jar',plugins/'lkjmc-test-fixture.jar')
+  shutil.copy2(ROOT/'plugins/test-fixture/build/libs/lkjmc-test-fixture.jar',plugins/'lkjmc-test-fixture.jar')
   for name in ['worldedit','worldguard','viaversion','viabackwards']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
   shutil.copy2(LOCAL/'artifacts'/'paper.jar',root/'paper.jar')
   primary='holding' if role=='official' else 'lobby'
