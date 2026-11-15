@@ -14,7 +14,7 @@ import minecraftProtocol from "minecraft-protocol";
 import { Vec3 } from "vec3";
 import { protocolDatabase, protocolSql } from "./scope.mjs";
 import { msg } from "./messages.mjs";
-import { playerMenuChecks, smpMenuChecks, launcherChecks, sleepingJoinChecks, failedJoinChecks, timeoutJoinChecks, sameWorldPlayerChecks } from "./menu-join.mjs";
+import { playerMenuChecks, smpMenuChecks, launcherChecks, sleepingJoinChecks, failedJoinChecks, timeoutJoinChecks, sameWorldPlayerChecks, observeMenuContents } from "./menu-join.mjs";
 import { teamMenuChecks } from "./teams.mjs";
 import { teleportChecks } from "./teleports.mjs";
 const root = fileURLToPath(new URL("../../", import.meta.url)),
@@ -243,6 +243,7 @@ try {
   );
   await until(() => a.bot.inventory.slots[36]?.name === "nether_star", "lobby launcher ready");
   a.bot.setQuickBarSlot(0);
+  const lecternContents = observeMenuContents(a.bot);
   for (const [district, standing, marker] of [
     ["survival",[-3.5,69,-26.5],[-3,70,-29]],
     ["modded",[26.5,69,-3.5],[29,70,-3]],
@@ -252,11 +253,14 @@ try {
     await until(() => a.bot.entity.position.distanceTo(new Vec3(...standing)) < 1, "lectern approach " + district);
     const markerBlock = await until(() => a.bot.blockAt(new Vec3(...marker)), "lectern chunk " + district);
     assert.equal(markerBlock.name,"lectern");
-    const opened = new Promise(resolve => a.bot.once("windowOpen",resolve));
     a.bot.activateBlock(markerBlock);
-    const window = await Promise.race([opened,sleep(15000).then(()=>{throw new Error("lectern did not open " + district);})]);
-    assert(JSON.stringify(window.title).includes(msg("game.dir.category." + district)), "lectern category title " + district);
-    a.bot.closeWindow(window);
+    await until(() => {
+      const window = lecternContents();
+      return window && JSON.stringify(window.title).includes(msg("game.dir.category." + district));
+    }, "loaded lectern category " + district);
+    await sleep(400);
+    assert(JSON.stringify(a.bot.currentWindow?.title).includes(msg("game.dir.category." + district)), "launcher must not replace lectern category " + district);
+    a.bot.closeWindow(a.bot.currentWindow);
     await until(()=>!a.bot.currentWindow,"lectern closed");
   }
   a.bot.chat("/hub");
