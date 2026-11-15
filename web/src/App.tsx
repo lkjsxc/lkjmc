@@ -39,7 +39,7 @@ import {
   type Me,
   type Data,
 } from "./api";
-import { Icon, Modal, ActionForm, Status, type Field } from "./ui";
+import { CopyAddress, Icon, Modal, ActionForm, Status, type Field } from "./ui";
 import { Timeline } from "./timeline";
 import {
   PlayHub,
@@ -903,9 +903,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                     </span>
                     <span>{joinProfile(data.server).editions}</span>
                   </div>
-                  <div className="hosting-identity-status">
-                    <HostingRuntimeBadge server={data.server} />
-                  </div>
+                  {route.section !== "manage-overview" && (
+                    <div className="hosting-identity-status">
+                      <HostingRuntimeBadge server={data.server} />
+                    </div>
+                  )}
                 </div>
               )}
             <h1 className="sr-only" tabIndex={-1} id="page-title">
@@ -1179,7 +1181,7 @@ function Landing({ error }: { error: string }) {
             {address && (
               <div className="landing-address">
                 <small>{t("text.minecraft_address")}</small>
-                <code>{address}</code>
+                <CopyAddress value={address} size="large" />
                 <small>
                   {t(
                     "text.in_minecraft_add_a_server_with_this_address_and_join_it",

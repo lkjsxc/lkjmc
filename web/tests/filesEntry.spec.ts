@@ -173,8 +173,8 @@ for (const width of [390, 1440]) {
     const serverRow = page
       .locator(".server-row")
       .filter({ hasText: "Workshop" });
-    const target = serverRow.locator(".inventory-allocation");
-    const box = (await target.boundingBox())!;
+    // The whole card is one link: its empty corner opens the server too.
+    const box = (await serverRow.boundingBox())!;
     await page.mouse.click(box.x + box.width - 4, box.y + box.height - 4);
     await expect(page).toHaveURL(url(`/hosting/servers/${sid}`));
     await page.goto(url(files));

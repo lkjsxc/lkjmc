@@ -7,6 +7,7 @@ import { NotificationItem } from "./jobs";
 import { Achievements } from "./achievements";
 import { AdminOperations } from "./adminOperations";
 import {
+  CopyAddress,
   ActionForm,
   Card,
   Empty,
@@ -1287,7 +1288,7 @@ export function Settings({ data }: { data: Data }) {
     <>
       <div className="grid two">
         <PageBlock id="profile">
-          <Card title={t("text.profile")}>
+          <Card quiet title={t("text.profile")}>
             <LanguagePicker
               save={(language) => send("language", { language })}
             />
@@ -1295,10 +1296,6 @@ export function Settings({ data }: { data: Data }) {
               {t("text.your_language_is_shared_with_linked_game_accounts")}
             </p>
             <ThemePicker />
-            <label className="field">
-              {t("text.account_id")}
-              <input readOnly value={me.account.id} />
-            </label>
             <ActionForm
               fields={[
                 {
@@ -1316,10 +1313,14 @@ export function Settings({ data }: { data: Data }) {
                 })
               }
             />
+            <div className="account-reference">
+              <small>{t("text.account_id")}</small>
+              <CopyAddress value={me.account.id} />
+            </div>
           </Card>
         </PageBlock>
         <PageBlock id="privacy">
-          <Card title={t("text.privacy")}>
+          <Card quiet title={t("text.privacy")}>
             <ActionForm
               fields={[
                 {

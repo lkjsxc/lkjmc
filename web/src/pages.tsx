@@ -1,11 +1,23 @@
 import { useState, type FormEvent } from "react";
 import { useApp } from "./App";
 import { jobTitle, api, date, money, type Data } from "./api";
-import { t, messageError, renderSystemMessage, translateError } from "./i18n";
-import { Card, Empty, Status } from "./ui";
+import {
+  t,
+  message,
+  messageError,
+  renderSystemMessage,
+  translateError,
+} from "./i18n";
+import { CopyAddress, Empty, ModsTag, Status } from "./ui";
 import { jobTarget } from "./jobs";
 import { HostingRuntimeBadge, hostingStatus } from "./hostingStatus";
-import { family, familyLabel, joinProfile, loaderName } from "./serverProfile";
+import {
+  family,
+  joinProfile,
+  runtimeLabel,
+  softwareHelp,
+  softwareName,
+} from "./serverProfile";
 
 export function PageNavigation({ data }: { data: Data }) {
   const { route } = useApp();
@@ -57,97 +69,87 @@ export function PageNavigation({ data }: { data: Data }) {
   );
 }
 export function ManagedList({ data }: { data: Data }) {
+  const { me, showToast } = useApp();
   const hosting = data.hosting;
   const servers: Data[] = data.servers ?? [];
   const canCreate = hosting?.can_create === true;
+  const create = canCreate ? (
+    <a className="button primary" href="#/hosting/servers/new">
+      {t("text.create_a_server")}
+    </a>
+  ) : (
+    <button disabled aria-describedby="hosting-creation-reason">
+      {t("text.create_a_server")}
+    </button>
+  );
   return (
     <section className="hosting-collection">
-      <div className="hosting-collection-toolbar">
-        <HostingCapacity hosting={hosting} />
-        {canCreate ? (
-          <a className="button primary" href="#/hosting/servers/new">
-            {t("text.create_a_server")}
-          </a>
-        ) : (
-          <button disabled aria-describedby="hosting-creation-reason">
-            {t("text.create_a_server")}
-          </button>
-        )}
-      </div>
+      {servers.length > 0 && (
+        <div className="hosting-collection-toolbar">
+          <p>
+            {hosting
+              ? t("hosting.list_count", {
+                  count: money(hosting.owned?.server_count),
+                  limit: money(hosting.limits?.server_count),
+                })
+              : ""}
+          </p>
+          {create}
+        </div>
+      )}
       {!canCreate && (
         <p className="hosting-eligibility" id="hosting-creation-reason">
           {creationReason(hosting)}
         </p>
       )}
       {servers.length ? (
-        <table className="hosting-inventory">
-          <thead>
-            <tr>
-              <th scope="col">{t("hosting.inventory_name")}</th>
-              <th scope="col">{t("hosting.inventory_runtime")}</th>
-              <th scope="col">{t("text.players_online_ae9bb529")}</th>
-              <th scope="col">{t("hosting.inventory_software")}</th>
-              <th scope="col">{t("hosting.inventory_allocation")}</th>
-              <th scope="col">{t("hosting.inventory_observed")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {servers.map((server) => (
-              <tr className="server-row linked-row" key={server.id}>
-                <th scope="row">
-                  <a
-                    className="row-link"
-                    href={"#/hosting/servers/" + server.id}
-                  >
-                    {server.name}
-                  </a>
-                </th>
-                <td className="inventory-runtime">
+        <ul className="server-cards">
+          {servers.map((server) => {
+            const status = hostingStatus(server);
+            const profile = joinProfile(server, me.game_address);
+            const playing =
+              status.game_state === "running" &&
+              Number.isFinite(server.players);
+            return (
+              <li className="server-row linked-row" key={server.id}>
+                <div className="card-head">
+                  <h2>
+                    <a
+                      className="row-link"
+                      href={"#/hosting/servers/" + server.id}
+                    >
+                      {server.name}
+                    </a>
+                  </h2>
                   <HostingRuntimeBadge server={server} />
-                </td>
-                <td className="inventory-players">
-                  {hostingStatus(server).game_state === "running" &&
-                  Number.isFinite(server.players)
-                    ? money(server.players)
-                    : "—"}
-                </td>
-                <td className="inventory-software">
-                  {joinProfile(server).loader ?? loaderName(server.software)}{" "}
-                  {server.version}
-                  {joinProfile(server).loaderVersion
-                    ? ` · ${joinProfile(server).loaderVersion}`
-                    : ""}
-                  {joinProfile(server).needsMods && (
-                    <span className="tag mods">{t("text.mods_required")}</span>
-                  )}
-                </td>
-                <td className="inventory-allocation">
-                  <span>
-                    <small>{t("text.memory")}</small>
-                    {allocated(server.memory_mib, 1024, "GiB")}
-                  </span>
-                  <span>
-                    <small>{t("text.cpu")}</small>
-                    {allocated(server.cpu_millis, 1000, "vCPU")}
-                  </span>
-                  <span>
-                    <small>{t("text.storage")}</small>
-                    {allocated(server.storage_mib, 1024, "GiB")}
-                  </span>
-                </td>
-                <td className="inventory-observed">
-                  {server.last_observed_at ? (
-                    <time dateTime={server.last_observed_at}>
-                      {date(server.last_observed_at)}
-                    </time>
-                  ) : (
-                    t("text.not_observed_yet")
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+                <p className="inventory-software">
+                  {softwareName(server)}
+                  {profile.needsMods && <ModsTag />}
+                </p>
+                {playing && (
+                  <p className="inventory-players">
+                    {server.players > 0
+                      ? t("hosting.players_now", {
+                          count: money(server.players),
+                        })
+                      : t("hosting.nobody_playing")}
+                  </p>
+                )}
+                {/* Lobby-routed servers share the community address in the
+                    top bar; only a server's own address belongs on its card. */}
+                {profile.address && profile.address !== me.game_address && (
+                  <CopyAddress
+                    value={profile.address}
+                    onCopied={() =>
+                      showToast(message("text.server_address_copied"))
+                    }
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <div className="hosting-empty">
           <h2>{t("hosting.inventory_empty_title")}</h2>
@@ -156,8 +158,10 @@ export function ManagedList({ data }: { data: Data }) {
               ? t("hosting.inventory_empty_detail")
               : t("hosting.inventory_access_detail")}
           </p>
+          {create}
         </div>
       )}
+      <HostingAllowance hosting={hosting} />
     </section>
   );
 }
@@ -170,6 +174,17 @@ function creationReason(hosting?: Data) {
   return hosting?.creation_blocked_reason
     ? renderSystemMessage(hosting.creation_blocked_reason)
     : t("hosting.creation_not_allowed");
+}
+/** Limits matter when something is refused, not on every visit. */
+function HostingAllowance({ hosting }: { hosting?: Data }) {
+  if (!hosting) return null;
+  return (
+    <details className="hosting-allowance">
+      <summary>{t("hosting.allowance_title")}</summary>
+      <HostingCapacity hosting={hosting} />
+      <p className="hosting-capacity-note">{t("hosting.capacity_note")}</p>
+    </details>
+  );
 }
 function HostingCapacity({ hosting }: { hosting?: Data }) {
   if (!hosting) return null;
@@ -214,11 +229,21 @@ function HostingCapacity({ hosting }: { hosting?: Data }) {
     </dl>
   );
 }
+/** Say what each group means for the people who will join. */
+function groupLabel(kind: "plugins" | "modded" | "vanilla" | "other") {
+  return kind === "plugins"
+    ? t("hosting.group_plugins")
+    : kind === "modded"
+      ? t("hosting.group_modded")
+      : kind === "vanilla"
+        ? t("text.vanilla")
+        : t("text.server_software");
+}
 function presetKey(preset: Data) {
   return `${preset.software}/${preset.version}/${preset.loader_version ?? ""}`;
 }
 function presetLabel(preset: Data) {
-  return `${loaderName(preset.software)} ${preset.version}${preset.loader_version ? ` · ${preset.loader_version}` : ""}`;
+  return runtimeLabel(preset.software, preset.version, preset.loader_version);
 }
 export function CreateServer({ data }: { data: Data }) {
   const { send, go } = useApp();
@@ -309,8 +334,6 @@ export function CreateServer({ data }: { data: Data }) {
   }
   return (
     <div className="hosting-create">
-      <HostingCapacity hosting={hosting} />
-      <p className="hosting-capacity-note">{t("hosting.capacity_note")}</p>
       {!canCreate && (
         <p className="hosting-eligibility" role="status">
           {creationReason(hosting)}
@@ -322,7 +345,6 @@ export function CreateServer({ data }: { data: Data }) {
       >
         <fieldset disabled={busy || !canCreate}>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_identity")}</h2>
             <label className="field">
               {t("text.name")}
               <input
@@ -335,7 +357,6 @@ export function CreateServer({ data }: { data: Data }) {
             </label>
           </section>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_software")}</h2>
             <label className="field">
               {t("text.server_software")}
               <select
@@ -348,16 +369,13 @@ export function CreateServer({ data }: { data: Data }) {
                       (choice) => family(choice.software) === kind,
                     );
                     return group.length ? (
-                      <optgroup
-                        key={kind}
-                        label={familyLabel(kind) ?? t("text.server_software")}
-                      >
+                      <optgroup key={kind} label={groupLabel(kind)}>
                         {group.map((choice) => (
                           <option
                             key={presetKey(choice)}
                             value={presetKey(choice)}
                           >
-                            {presetLabel(choice)} · Java {choice.java}
+                            {presetLabel(choice)}
                           </option>
                         ))}
                       </optgroup>
@@ -367,32 +385,27 @@ export function CreateServer({ data }: { data: Data }) {
                 <option value="custom">{t("text.custom_jar")}</option>
               </select>
             </label>
-            {!custom && selected.listing?.requires_client_mods === true && (
-              <p className="notice">{t("hosting.import_pack")}</p>
-            )}
-            {!custom &&
-              selected.software === "fabric" &&
-              !selected.listing?.requires_client_mods && (
-                <p className="notice">{t("hosting.import_server_side")}</p>
-              )}
-            {!choices.some(
-              (choice) => family(choice.software) === "modded",
-            ) && (
-              <small className="field-note">
+            {/* One sentence about what the choice means for friends. */}
+            {custom ? (
+              <p className="field-help">
                 {t(
-                  "text.modded_loaders_such_as_neoforge_forge_and_fabric_appear_6891a7a9bf",
+                  "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
                 )}
-              </small>
+              </p>
+            ) : (
+              <p className="field-help">
+                {[
+                  softwareHelp(selected.software),
+                  ["fabric", "quilt"].includes(selected.software)
+                    ? selected.listing?.requires_client_mods === true
+                      ? t("hosting.import_pack")
+                      : t("hosting.import_server_side")
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
             )}
-            <p>
-              {custom
-                ? t(
-                    "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
-                  )
-                : t(
-                    "text.the_selected_software_and_java_runtime_are_installed_au_d141a95789",
-                  )}
-            </p>
             {custom && (
               <label className="field">
                 {t("hosting.custom_version")}
@@ -535,9 +548,13 @@ export function CreateServer({ data }: { data: Data }) {
                 </span>
               </label>
             </fieldset>
+            {importExisting && (
+              <p className="notice import-storage-hint" role="status">
+                {t("hosting.import_storage_hint")}
+              </p>
+            )}
           </section>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_access")}</h2>
             <label className="field">
               {t("text.visibility")}
               <select
@@ -578,7 +595,7 @@ export function CreateServer({ data }: { data: Data }) {
               <dd>{draft.cpu ? `${money(Number(draft.cpu))} vCPU` : "—"}</dd>
             </div>
             <div>
-              <dt>{t("text.storage")}</dt>
+              <dt>{t("hosting.storage")}</dt>
               <dd>
                 {draft.storage ? `${money(Number(draft.storage))} GiB` : "—"}
               </dd>
@@ -602,6 +619,7 @@ export function CreateServer({ data }: { data: Data }) {
               {messageError(error)}
             </p>
           )}
+          <HostingAllowance hosting={hosting} />
         </aside>
       </form>
     </div>

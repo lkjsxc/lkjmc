@@ -19,6 +19,7 @@ export default defineConfig({
         "partyUi.spec.ts",
         "teleportUi.spec.ts",
         "redesign.spec.ts",
+        "polish.spec.ts",
       ],
       use: { baseURL: "https://ux.fixture" },
     },
