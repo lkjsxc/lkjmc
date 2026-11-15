@@ -928,7 +928,7 @@ public final class GameMenus implements Listener {
                 entry(
                     Material.GRAY_DYE,
                     tr(p, "game.dir.empty"),
-                    tr(p, district == null ? "game.worlds.empty" : "game.dir.empty_hint"),
+                    tr(p, district == null ? "game.dir.failed_hint" : "game.dir.empty_hint"),
                     null));
           menu(p, DirectoryForm.title(effectiveLanguage(p), district), list, 0);
         });
