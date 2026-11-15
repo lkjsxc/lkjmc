@@ -1060,7 +1060,7 @@ impl Worker {
         let mut result = self
             .export(b, backup, server["backup_limit_mib"].as_u64())
             .await?;
-        result["configuration"] = json!({"name":server["name"],"software":server["software"],"version":server["version"],"runtime":server["runtime"],"memory_mib":server["memory_mib"],"cpu_millis":server["cpu_millis"],"storage_mib":server["storage_mib"],"settings":server.get("settings").cloned().unwrap_or(json!({})),"settings_revision":server["settings_revision"].as_i64().unwrap_or(0),"settings_applied_revision":server["settings_applied_revision"].as_i64().unwrap_or(0)});
+        result["configuration"] = json!({"name":server["name"],"software":server["software"],"version":server["version"],"runtime":server["runtime"],"capabilities":crate::server_runtime::legacy_ingress_capabilities(&server["capabilities"]),"memory_mib":server["memory_mib"],"cpu_millis":server["cpu_millis"],"storage_mib":server["storage_mib"],"settings":server.get("settings").cloned().unwrap_or(json!({})),"settings_revision":server["settings_revision"].as_i64().unwrap_or(0),"settings_applied_revision":server["settings_applied_revision"].as_i64().unwrap_or(0)});
         atomic(
             &checkpoint,
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,

@@ -121,8 +121,15 @@ pub async fn restore(
             .take(48)
             .collect::<String>()
     );
-    sqlx::query("INSERT INTO servers(id,owner,name,kind,visibility,software,version,memory_mib,cpu_millis,storage_mib,runtime,settings,settings_revision,settings_applied_revision,restored_from_backup,maintenance) VALUES($1,$2,$3,'custom','private',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true)")
-        .bind(target).bind(owner).bind(name).bind(c["software"].as_str()).bind(c["version"].as_str()).bind(c["memory_mib"].as_i64().and_then(|n|i32::try_from(n).ok())).bind(c["cpu_millis"].as_i64().and_then(|n|i32::try_from(n).ok())).bind(c["storage_mib"].as_i64()).bind(c.get("runtime").filter(|v|!v.is_null())).bind(&c["settings"]).bind(c["settings_revision"].as_i64()).bind(c["settings_applied_revision"].as_i64()).bind(backup).execute(&mut *db).await?;
+    // Legacy guests cannot reconstruct these grants from a runtime descriptor.
+    // Historical archives without grants stay unverified; never infer them from software.
+    let capabilities = if c["runtime"].is_null() {
+        crate::server_runtime::legacy_ingress_capabilities(&c["capabilities"])
+    } else {
+        json!({})
+    };
+    sqlx::query("INSERT INTO servers(id,owner,name,kind,visibility,software,version,memory_mib,cpu_millis,storage_mib,runtime,settings,settings_revision,settings_applied_revision,restored_from_backup,maintenance,capabilities) VALUES($1,$2,$3,'custom','private',$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,true,$14)")
+        .bind(target).bind(owner).bind(name).bind(c["software"].as_str()).bind(c["version"].as_str()).bind(c["memory_mib"].as_i64().and_then(|n|i32::try_from(n).ok())).bind(c["cpu_millis"].as_i64().and_then(|n|i32::try_from(n).ok())).bind(c["storage_mib"].as_i64()).bind(c.get("runtime").filter(|v|!v.is_null())).bind(&c["settings"]).bind(c["settings_revision"].as_i64()).bind(c["settings_applied_revision"].as_i64()).bind(backup).bind(capabilities).execute(&mut *db).await?;
     let payload = json!({"backup_id":backup,"source_server_id":source});
     let queued = job(
         db,

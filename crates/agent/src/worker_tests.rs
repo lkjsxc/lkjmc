@@ -611,6 +611,7 @@ async fn deletion_takes_final_backup_and_recovers_lost_delete_reply_without_a_gu
         let backup = Uuid::new_v4();
         f.server["delete_job_id"] = json!(job_id);
         f.server["backup_limit_mib"] = json!(1024);
+        f.server["capabilities"] = json!({"proxy_join":true,"vanilla_client":true,"bedrock":false,"direct_address":"old.example:25565"});
         let job = json!({"id":job_id,"payload":{"skip_backup":skip,"backup_id":if skip {Value::Null} else {json!(backup)}}});
         std::fs::write(
             f.worker
@@ -635,6 +636,12 @@ async fn deletion_takes_final_backup_and_recovers_lost_delete_reply_without_a_gu
             .unwrap()
             .unwrap();
         assert_eq!(intent["backup"].is_null(), skip);
+        if !skip {
+            assert_eq!(
+                intent["backup"]["configuration"]["capabilities"],
+                json!({"proxy_join":true,"vanilla_client":true,"bedrock":false})
+            );
+        }
         assert!(f.root.join("deleted").exists());
         let result = f
             .worker

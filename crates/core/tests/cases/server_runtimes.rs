@@ -158,3 +158,49 @@ async fn runtime_metadata_publishes_exact_pack_version_in_the_common_listing(poo
     let idle:i32=sqlx::query_scalar("SELECT idle_seconds FROM servers WHERE id=$1").bind(server).fetch_one(&app.db).await.unwrap();
     assert_eq!(idle,1800);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn committed_deletion_releases_direct_endpoint_and_rejects_old_credential(pool: PgPool) {
+    let app = app(pool);
+    let owner = runtime_owner(&app).await;
+    let runtime = runtime_catalog().into_iter().find(|r| r.software == "forge").unwrap();
+    let mut servers = Vec::new();
+    for name in ["old-direct", "replacement-direct"] {
+        let server = custom_server(&app, owner.id).await;
+        sqlx::query("UPDATE servers SET runtime=$2,capabilities=$3,observed='stopped',desired='stopped' WHERE id=$1")
+            .bind(server).bind(json!(runtime)).bind(runtime.capabilities()).execute(&app.db).await.unwrap();
+        let token = auth::random_token();
+        sqlx::query("INSERT INTO service_credentials(id,name,token_hash,role,server_id) VALUES($1,$2,$3,'direct',$4)")
+            .bind(Uuid::new_v4()).bind(name).bind(auth::hash(&token)).bind(server).execute(&app.db).await.unwrap();
+        servers.push((server, token));
+    }
+    let (old, old_token) = &servers[0];
+    let (replacement, replacement_token) = &servers[1];
+    let registration = json!({"public_address":"reusable.example:25593","wake":false});
+    let old_path = format!("/internal/v1/direct/{old}");
+    assert_eq!(host_http(&app, old_token, &old_path, registration.clone()).await.0, StatusCode::OK);
+    let queued = run(&app, &owner, Command::ServerDelete {id:*old,skip_backup:true}).await;
+    let reserved: Value = sqlx::query_scalar("SELECT capabilities FROM servers WHERE id=$1")
+        .bind(old).fetch_one(&app.db).await.unwrap();
+    assert_eq!(reserved["direct_address"], registration["public_address"]);
+    let host = host_token(&app).await;
+    let (_, leased) = host_http(&app, &host, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    assert_eq!(job["id"], queued["job_id"]);
+    let (code, body) = host_http(&app, &host, &format!("/internal/v1/jobs/{}/ack",id(job,"id")),
+        json!({"lease_token":job["lease_token"],"state":"succeeded","result":{"effect":"committed","server_id":old,"deleted":true,"observed":"stopped"}})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let capabilities: Value = sqlx::query_scalar("SELECT capabilities FROM servers WHERE id=$1")
+        .bind(old).fetch_one(&app.db).await.unwrap();
+    assert!(capabilities.get("direct_address").is_none());
+    // The retained credential cannot reacquire either the old endpoint or a new one.
+    for wake in [false, true] {
+        let (code, body) = host_http(&app, old_token, &old_path,
+            json!({"public_address":"reusable.example:25593","wake":wake})).await;
+        assert_eq!(code, StatusCode::FORBIDDEN, "{body}");
+    }
+    assert_eq!(host_http(&app, old_token, &old_path,
+        json!({"public_address":"another.example:25593","wake":false})).await.0, StatusCode::FORBIDDEN);
+    let (code, body) = host_http(&app, replacement_token, &format!("/internal/v1/direct/{replacement}"), registration).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+}

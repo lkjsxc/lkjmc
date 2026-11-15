@@ -1,6 +1,6 @@
 FROM postgres@sha256:5a5a84b19854a9ffaa54082c166ff4ec27473a361e496e5ea167f298f2da9722 AS tools
 USER root
-RUN apt-get update && apt-get install --no-install-recommends -y build-essential pkg-config libssl-dev git python3 ca-certificates xz-utils unzip libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 fonts-noto-cjk \
+RUN apt-get update && apt-get install --no-install-recommends -y build-essential pkg-config libssl-dev git python3 python3-yaml ca-certificates xz-utils unzip libnss3 libnspr4 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libxkbcommon0 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 libgbm1 libasound2t64 libpango-1.0-0 libcairo2 fonts-noto-cjk \
     && dpkg-query -W -f='${binary:Package}\t${Version}\n' > /opt/ci-packages.tsv \
     && rm -rf /var/lib/apt/lists/*
 COPY toolchains /inputs/toolchains

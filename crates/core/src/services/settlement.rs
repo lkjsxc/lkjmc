@@ -43,7 +43,7 @@ pub(super) async fn success(
                 .execute(&mut *db)
                 .await?;
             }
-            sqlx::query("UPDATE servers SET deleted_at=now(),name='deleted-'||id::text,desired='stopped',observed='stopped',address=NULL,players=0,visibility='private' WHERE id=$1 AND delete_job_id=$2")
+            sqlx::query("UPDATE servers SET deleted_at=now(),name='deleted-'||id::text,desired='stopped',observed='stopped',address=NULL,capabilities=capabilities-'direct_address',players=0,visibility='private' WHERE id=$1 AND delete_job_id=$2")
                 .bind(server).bind(id).execute(&mut *db).await?;
         }
         "server.import" => crate::imports::settle(db, id, server, payload, result).await?,

@@ -10,6 +10,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 class CiPolicy(unittest.TestCase):
+    def test_ci_image_provides_guest_yaml_parser(self):
+        dockerfile = (ROOT / 'ops/ci/Dockerfile').read_text()
+        self.assertIn('python3-yaml', dockerfile.split('&& dpkg-query', 1)[0])
+
+
     def test_baked_classifier_uses_exact_checked_out_revision_policy(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

@@ -877,6 +877,10 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
         .await
         .unwrap();
     let source = custom_server(&app, owner.id).await;
+    sqlx::query("UPDATE servers SET capabilities=$2 WHERE id=$1")
+        .bind(source)
+        .bind(json!({"proxy_join":true,"vanilla_client":true,"bedrock":true,"direct_address":"legacy.example:25565"}))
+        .execute(&app.db).await.unwrap();
     let backup = Uuid::new_v4();
     let config: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
         .bind(source)
@@ -905,6 +909,9 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
         .await
         .is_err()
     );
+    // The source can change after the snapshot; restore must use snapshot evidence.
+    sqlx::query("UPDATE servers SET capabilities='{}' WHERE id=$1")
+        .bind(source).execute(&app.db).await.unwrap();
     let token = host_token(&app).await;
     for deleted in [false, true] {
         if deleted {
@@ -934,6 +941,8 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
             .await
             .unwrap();
         assert_eq!(target_row["visibility"], "private");
+        assert_eq!(target_row["capabilities"], json!({"proxy_join":true,"vanilla_client":true,"bedrock":true}));
+        assert!(target_row["address"].is_null());
         assert_eq!(target_row["desired"], "stopped");
         assert_eq!(target_row["restored_from_backup"], json!(backup));
         let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
@@ -958,6 +967,11 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
         )
         .await;
         assert_eq!(status, StatusCode::OK, "{body}");
+        let capabilities: Value = sqlx::query_scalar("SELECT capabilities FROM servers WHERE id=$1")
+            .bind(target).fetch_one(&app.db).await.unwrap();
+        assert!(lkjmc_core::server_listing::supports_proxy(&capabilities));
+        assert!(lkjmc_core::server_listing::supports_bedrock(&json!({"software":"paper","capabilities":capabilities})));
+        assert!(capabilities["direct_address"].is_null());
         let after: Value = sqlx::query_scalar("SELECT to_jsonb(s) FROM servers s WHERE id=$1")
             .bind(source)
             .fetch_one(&app.db)
