@@ -94,6 +94,11 @@ public final class GameMenus implements Listener {
     return new Entry(icon, title, description, action);
   }
 
+  /** An empty list says what is missing and how to get the first item. */
+  private Entry nothing(Player p, String titleId, String hintId) {
+    return entry(Material.GRAY_DYE, tr(p, titleId), tr(p, hintId), null);
+  }
+
   private JsonObject command(String kind, Object... fields) {
     JsonObject c = CoreClient.object(fields);
     c.addProperty("type", kind);
@@ -971,12 +976,7 @@ public final class GameMenus implements Listener {
                   entry(
                       Material.GOLD_INGOT,
                       owner.get("name").getAsString(),
-                      tr(p, "text.balance")
-                          + owner.getAsJsonObject("wallet").get("balance").getAsLong()
-                          + tr(p, "text.coins_land")
-                          + owner.get("used_chunks")
-                          + " / "
-                          + owner.getAsJsonObject("land").get("chunks"),
+                      ownerSummary(p, owner),
                       null));
             }
           if (section.equals("homes"))
@@ -1052,7 +1052,7 @@ public final class GameMenus implements Listener {
               JsonObject c = value.getAsJsonObject();
               JsonObject owner = owner(data, c.get("owner").getAsString());
               list.add(
-                  entry(
+                  new Entry(
                       Material.MAP,
                       c.get("name").getAsString(),
                       tr(
@@ -1074,7 +1074,8 @@ public final class GameMenus implements Listener {
                                           p,
                                           command(
                                               "claim_release", "id", c.get("id").getAsString())))
-                          : null));
+                          : null,
+                      tr(p, "game.land.release_hint")));
             }
           menu(
               p,
@@ -1096,12 +1097,12 @@ public final class GameMenus implements Listener {
   }
 
   private String ownerSummary(Player p, JsonObject owner) {
-    return tr(p, "text.balance")
-        + owner.getAsJsonObject("wallet").get("balance").getAsLong()
-        + tr(p, "text.coins_land")
-        + owner.get("used_chunks")
-        + " / "
-        + owner.getAsJsonObject("land").get("chunks");
+    return tr(
+        p,
+        "game.land.summary",
+        owner.getAsJsonObject("wallet").get("balance").getAsLong(),
+        owner.get("used_chunks").getAsLong(),
+        owner.getAsJsonObject("land").get("chunks").getAsLong());
   }
 
   private String claimState(Player p, JsonObject claim) {
@@ -1130,7 +1131,9 @@ public final class GameMenus implements Listener {
                         ? Material.WHITE_BANNER
                         : Material.PLAYER_HEAD,
                     owner.get("name").getAsString(),
-                    ownerSummary(p, owner) + "\n" + tr(p, "game.land.owner_hint"),
+                    ownerSummary(p, owner)
+                        + "\n"
+                        + tr(p, capacity ? "game.land.owner_hint" : "game.land.owner_full"),
                     capacity
                         ? () ->
                             input(
@@ -1435,6 +1438,8 @@ public final class GameMenus implements Listener {
                     ownerSummary(p, owner) + "\n" + tr(p, hint),
                     () -> chosen.accept(owner)));
           }
+          if (choices.isEmpty() && listing != null)
+            choices.add(nothing(p, "game.market.no_buyer", "game.market.no_buyer_hint"));
           menu(p, tr(p, title), choices, 0);
         });
   }
@@ -2105,18 +2110,17 @@ public final class GameMenus implements Listener {
       boolean editable =
           !permission.field().equals("can_administer") || TeamMenuPolicy.leader(team, accountId(p));
       permissions.add(
-          entry(
+          new Entry(
               allowed ? Material.LIME_DYE : Material.GRAY_DYE,
               tr(p, permission.titleId()),
-              tr(p, allowed ? "game.teams.permission_allowed" : "game.teams.permission_denied")
-                  + "\n"
-                  + tr(p, "game.teams.permissions_scope"),
+              tr(p, allowed ? "game.teams.permission_allowed" : "game.teams.permission_denied"),
               editable
                   ? () -> {
                     draft.addProperty(permission.field(), !allowed);
                     teamPermissions(p, team, member, draft, false);
                   }
-                  : null));
+                  : null,
+              tr(p, "game.teams.permission_toggle")));
     }
     permissions.add(
         entry(
@@ -2185,6 +2189,8 @@ public final class GameMenus implements Listener {
                       "team",
                       CoreClient.object("id", team.get("id"), "after", next),
                       data -> transferTeamLeader(p, data.getAsJsonObject("team")))));
+    if (members.isEmpty())
+      members.add(nothing(p, "game.teams.no_other_members", "game.teams.no_other_members_hint"));
     menu(p, tr(p, "text.transfer_leadership") + " · " + team.get("name").getAsString(), members, 0);
   }
 
@@ -2359,6 +2365,7 @@ public final class GameMenus implements Listener {
                       tr(p, "text.unread_f551d88e") + room.get("unread"),
                       () -> chat(p, room)));
             }
+            if (list.isEmpty()) list.add(nothing(p, "game.chat.empty", "game.chat.empty_hint"));
           }
           menu(
               p,
@@ -3093,10 +3100,11 @@ public final class GameMenus implements Listener {
                     operationTitle(p, CoreClient.string(job, "kind", "")),
                     operationState(p, CoreClient.string(job, "state", ""))
                         + (job.has("error") && !job.get("error").isJsonNull()
-                            ? "\n" + tr(p, "text.check_notifications_for_details")
+                            ? "\n" + Messages.render(effectiveLanguage(p), job.get("error"))
                             : ""),
                     null));
           }
+          if (list.isEmpty()) list.add(nothing(p, "game.notices.empty", "game.notices.empty_hint"));
           menu(p, tr(p, "text.invitations_activity"), list, 0);
         });
   }
@@ -3459,6 +3467,8 @@ public final class GameMenus implements Listener {
               }
               try {
                 input.action.accept(text);
+              } catch (NumberFormatException error) {
+                warn(e.getPlayer(), tr(e.getPlayer(), "game.input.number"));
               } catch (Exception error) {
                 inform(
                     e.getPlayer(),
