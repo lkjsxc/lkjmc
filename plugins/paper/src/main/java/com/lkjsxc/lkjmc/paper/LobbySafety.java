@@ -84,5 +84,11 @@ final class LobbySafety implements Listener {
         || e.getCause() == PlayerTeleportEvent.TeleportCause.CHORUS_FRUIT)) e.setCancelled(true);
   }
   @EventHandler(priority = EventPriority.HIGHEST)
+  public void drop(PlayerDropItemEvent e) { if (here(e.getPlayer().getWorld())) e.setCancelled(true); }
+  @EventHandler(priority = EventPriority.HIGHEST)
+  public void pickup(EntityPickupItemEvent e) {
+    if (e.getEntity() instanceof Player && here(e.getEntity().getWorld())) e.setCancelled(true);
+  }
+  @EventHandler(priority = EventPriority.HIGHEST)
   public void flight(PlayerToggleFlightEvent e) { if (here(e.getPlayer().getWorld()) && e.isFlying()) e.setCancelled(true); }
 }

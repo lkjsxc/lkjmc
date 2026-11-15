@@ -103,6 +103,9 @@ public final class LobbyHandlersTest {
     var fire=new BlockIgniteEvent(block(0,70,0),BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL,player);safety.fire(fire);check(fire.isCancelled());
     var spread=new BlockSpreadEvent(block(0,70,0),block(1,70,0),null);safety.spread(spread);check(spread.isCancelled());
     var explosion=new EntityExplodeEvent(cow,position,new ArrayList<>(),1,ExplosionResult.DESTROY);safety.explosion(explosion);check(explosion.isCancelled());
+    Item item=stub(Item.class,(m,a)->m.equals("getWorld")?world:null);
+    var drop=new PlayerDropItemEvent(player,item);safety.drop(drop);check(drop.isCancelled());
+    var pickup=new EntityPickupItemEvent(player,item,0);safety.pickup(pickup);check(pickup.isCancelled());
     var food=new FoodLevelChangeEvent(player,5);safety.hunger(food);check(food.isCancelled());
     var edit=new BlockBreakEvent(block(0,70,0),player);safety.breakBlock(edit);check(edit.isCancelled());
     var rain=new WeatherChangeEvent(world,true);safety.weather(rain);check(rain.isCancelled());
