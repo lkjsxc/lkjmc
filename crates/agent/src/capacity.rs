@@ -329,7 +329,7 @@ mod tests {
         let target = Uuid::new_v4();
         let other = Uuid::new_v4();
         let orphan = Uuid::new_v4();
-        let servers = vec![server(target, "stopped"), server(other, "stopped")];
+        let servers = [server(target, "stopped"), server(other, "stopped")];
         let instances = vec![instance(target, "Stopped"), instance(orphan, "Stopped")];
         let bindings = BTreeSet::from([target, other]);
         assert!(tenant_vm_count(&instances, &bindings, &servers[0], 3).is_ok());

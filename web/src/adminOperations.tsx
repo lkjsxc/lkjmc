@@ -20,7 +20,7 @@ export function AdminOperations({ data }: { data: Data }) {
   const base = "#/admin/operations?filter=" + current[0];
   const operations: Data[] = data.operations ?? [];
   return (
-    <Card title={t("text.operations")}>
+    <Card quiet title={t("text.operations")}>
       <div className="section-toolbar">
         <nav className="pagination" aria-label={t("text.operations")}>
           {filters.map(([value, title]) => (
@@ -29,7 +29,7 @@ export function AdminOperations({ data }: { data: Data }) {
               href={"#/admin/operations?filter=" + value}
               aria-current={value === current[0] ? "page" : undefined}
             >
-              {t(title)} · {money(data.counts?.[value] ?? 0)}
+              {t(title)} · {money(data.counts?.[value])}
             </a>
           ))}
         </nav>

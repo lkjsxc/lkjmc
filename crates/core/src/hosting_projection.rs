@@ -10,11 +10,11 @@ pub async fn for_account(app: &App, account: Uuid) -> Result<Value> {
     let row = sqlx::query(
         "SELECT r.server_count::bigint AS server_limit,r.concurrent_servers::bigint AS concurrent_limit,
                 r.memory_mib::bigint AS memory_limit,r.cpu_millis::bigint AS cpu_limit,r.storage_mib AS storage_limit,r.backup_mib,
-                (SELECT count(*) FROM servers WHERE owner=$1) AS owned_count,
-                (SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE owner=$1) AS owned_storage,
-                (SELECT count(*) FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_count,
-                (SELECT coalesce(sum(memory_mib),0)::bigint FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_memory,
-                (SELECT coalesce(sum(cpu_millis),0)::bigint FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_cpu
+                (SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1) AS owned_count,
+                (SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1) AS owned_storage,
+                (SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_count,
+                (SELECT coalesce(sum(memory_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_memory,
+                (SELECT coalesce(sum(cpu_millis),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_cpu
          FROM effective_hosting_allowances r WHERE r.account_id=$1",
     ).bind(account).fetch_one(&app.db).await?;
     let server_limit: i64 = row.get("server_limit");

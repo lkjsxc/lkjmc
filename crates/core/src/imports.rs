@@ -40,7 +40,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                 .execute(&mut *db)
                 .await?;
             // Do not revoke already allocated disks or live reservations implicitly.
-            let usage = sqlx::query("SELECT count(*) AS count,coalesce(sum(storage_mib),0)::bigint AS storage,(count(*) FILTER(WHERE desired='running' OR inspection IS NOT NULL)) AS running,coalesce(sum(memory_mib) FILTER(WHERE desired='running' OR inspection IS NOT NULL),0)::bigint AS memory,coalesce(sum(cpu_millis) FILTER(WHERE desired='running' OR inspection IS NOT NULL),0)::bigint AS cpu FROM servers WHERE owner=$1").bind(target).fetch_one(&mut *db).await?;
+            let usage = sqlx::query("SELECT count(*) AS count,coalesce(sum(storage_mib),0)::bigint AS storage,(count(*) FILTER(WHERE desired='running' OR inspection IS NOT NULL)) AS running,coalesce(sum(memory_mib) FILTER(WHERE desired='running' OR inspection IS NOT NULL),0)::bigint AS memory,coalesce(sum(cpu_millis) FILTER(WHERE desired='running' OR inspection IS NOT NULL),0)::bigint AS cpu FROM servers WHERE deleted_at IS NULL AND owner=$1").bind(target).fetch_one(&mut *db).await?;
             if usage.get::<i64, _>("count") > i64::from(*server_count)
                 || usage.get::<i64, _>("storage") > *storage_mib
                 || usage.get::<i64, _>("running") > i64::from(*concurrent_servers)
@@ -76,7 +76,11 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                 .bind(id)
                 .fetch_one(&mut *db)
                 .await?;
-            if server.get::<String, _>("kind") != "custom"
+            if server
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("deleted_at")
+                .is_some()
+                || server.get::<Option<Uuid>, _>("delete_job_id").is_some()
+                || server.get::<String, _>("kind") != "custom"
                 || server.get::<String, _>("desired") != "stopped"
                 || server.get::<String, _>("observed") != "stopped"
                 || server.get::<bool, _>("maintenance")
@@ -186,6 +190,10 @@ pub async fn settle(
             .filter(|n| *n > 0 && *n <= 200000)
             .is_none()
         || result["bytes"].as_u64().is_none()
+        || !result["settings"]["properties"].is_object()
+        || !result["settings"]["configs"].is_object()
+        || !result["settings"]["jvm_args"].is_array()
+        || !result["overrides"].is_array()
     {
         return Err(invalid());
     }
@@ -229,12 +237,30 @@ pub async fn settle(
         sqlx::query("INSERT INTO server_import_identities(job_id,server_id,source,native_uuid,display_name,issuer,subject,status) VALUES($1,$2,$3,$4,$5,$6,$7,'pending')").bind(job).bind(server).bind(source).bind(native).bind(name).bind(issuer).bind(subject).execute(&mut *db).await?;
         resolve(db, native).await?;
     }
+    // Import has already installed these settings. Advance the generation so a
+    // re-import cannot collide with an earlier guest settings-apply receipt.
+    sqlx::query("UPDATE servers SET settings=$2,settings_revision=settings_revision+1,settings_applied_revision=settings_revision+1 WHERE id=$1")
+        .bind(server).bind(&result["settings"]).execute(&mut *db).await?;
     let changed=sqlx::query("UPDATE servers SET import_state='verified',desired='stopped',observed='stopped',visibility=CASE WHEN $3 AND coalesce(runtime->>'required_client_mods','false')<>'true' AND coalesce(capabilities->>'connection_mode','proxy')<>'direct' THEN 'invite' ELSE visibility END,last_observed_at=now() WHERE id=$1 AND import_job_id=$2 AND import_state='pending'")
         .bind(server).bind(job).bind(result["properties"]["white-list"]=="true").execute(&mut *db).await?.rows_affected();
     if changed != 1 {
         return Err(invalid());
     }
     Ok(())
+}
+
+/// Current mapping status is read from reservations so first-login resolution is visible.
+pub async fn report(
+    axum::extract::State(app): axum::extract::State<crate::App>,
+    actor: Actor,
+    axum::extract::Path(server): axum::extract::Path<Uuid>,
+) -> Result<axum::Json<Value>> {
+    let mut tx = app.db.begin().await?;
+    crate::hosting::server_permission(&mut tx, actor.id, server, true).await?;
+    let report:Value=sqlx::query_scalar("SELECT jsonb_build_object('state',s.import_state,'runtime_ref',s.import_runtime_ref,'job_id',s.import_job_id,'job_state',j.state,'job',CASE WHEN j.id IS NOT NULL THEN jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase','bytes_done',j.progress->'bytes_done','bytes_total',j.progress->'bytes_total','percent',j.progress->'percent'),'can_inspect',(j.actor=$2 OR $3)) END,'verification',j.result,'identities',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.source,i.native_uuid) FROM server_import_identities i WHERE i.job_id=s.import_job_id),'[]'::jsonb)) FROM servers s LEFT JOIN jobs j ON j.id=s.import_job_id WHERE s.id=$1")
+        .bind(server).bind(actor.id).bind(actor.admin).fetch_one(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(axum::Json(report))
 }
 
 #[cfg(test)]
@@ -250,18 +276,4 @@ mod tests {
         assert_eq!(identity(java), ("java", java.to_string()));
         assert_eq!(identity(Uuid::nil()).0, "java");
     }
-}
-
-/// Current mapping status is read from reservations so first-login resolution is visible.
-pub async fn report(
-    axum::extract::State(app): axum::extract::State<crate::App>,
-    actor: Actor,
-    axum::extract::Path(server): axum::extract::Path<Uuid>,
-) -> Result<axum::Json<Value>> {
-    let mut tx = app.db.begin().await?;
-    crate::hosting::server_permission(&mut tx, actor.id, server, true).await?;
-    let report:Value=sqlx::query_scalar("SELECT jsonb_build_object('state',s.import_state,'runtime_ref',s.import_runtime_ref,'job_id',s.import_job_id,'job_state',j.state,'job',CASE WHEN j.id IS NOT NULL THEN jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase','bytes_done',j.progress->'bytes_done','bytes_total',j.progress->'bytes_total','percent',j.progress->'percent'),'can_inspect',(j.actor=$2 OR $3)) END,'verification',j.result,'identities',coalesce((SELECT jsonb_agg(to_jsonb(i) ORDER BY i.source,i.native_uuid) FROM server_import_identities i WHERE i.job_id=s.import_job_id),'[]'::jsonb)) FROM servers s LEFT JOIN jobs j ON j.id=s.import_job_id WHERE s.id=$1")
-        .bind(server).bind(actor.id).bind(actor.admin).fetch_one(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(axum::Json(report))
 }

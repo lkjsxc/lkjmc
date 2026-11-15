@@ -93,11 +93,11 @@ async fn stale_party_actions_cannot_target_a_new_membership(pool: PgPool) {
     assert_eq!(sqlx::query_scalar::<_,Uuid>("SELECT party_id FROM party_members WHERE account_id=$1").bind(leader.id).fetch_one(&app.db).await.unwrap(), current_id);
     assert!(!sqlx::query_scalar::<_,bool>("SELECT ready FROM party_members WHERE account_id=$1").bind(leader.id).fetch_one(&app.db).await.unwrap());
     assert_eq!(sqlx::query_scalar::<_,Uuid>("SELECT leader FROM parties WHERE id=$1").bind(current_id).fetch_one(&app.db).await.unwrap(),leader.id);
-    let view = lkjmc_core::expeditions::view(&mut *app.db.acquire().await.unwrap(),leader.id).await.unwrap();
+    let view = lkjmc_core::expeditions::view(&mut app.db.acquire().await.unwrap(),leader.id).await.unwrap();
     assert_eq!(view["preparation"]["party_id"], json!(current_id));
     run(&app,&leader,Command::PartyReady {party:Some(current_id),ready:true}).await;
     run(&app,&leader,Command::PartyTransfer {party:Some(current_id),target:member.id}).await;
     run(&app,&leader,Command::PartyLeave {party:Some(current_id)}).await;
-    let view = lkjmc_core::expeditions::view(&mut *app.db.acquire().await.unwrap(),leader.id).await.unwrap();
+    let view = lkjmc_core::expeditions::view(&mut app.db.acquire().await.unwrap(),leader.id).await.unwrap();
     assert!(view["preparation"]["party_id"].is_null());
 }

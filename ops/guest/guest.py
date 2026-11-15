@@ -462,41 +462,12 @@ def incoming(source):
 def install(request):return mutation(request,'install')
 
 def verify_managed_auth(properties,paper):
- # Interpret only a deliberately small, unambiguous subset of Java properties
- # and YAML mappings. Complex/aliased auth configuration requires reconciliation.
- props={}
- for line in properties.splitlines():
-  line=line.strip()
-  if not line or line.startswith(('#','!')):continue
-  if line.endswith('\\'):raise ValueError('Continued authentication properties are not supported for OP verification')
-  pair=re.split(r'\s*[:=]\s*|\s+',line,maxsplit=1);key=pair[0];value=pair[1] if len(pair)>1 else ''
-  if '\\' in key:raise ValueError('Escaped authentication property keys are not supported')
-  if key in ('online-mode','enable-rcon'):
-   if key in props:raise ValueError('Duplicate authentication properties require reconciliation')
-   props[key]=value
- if props!={'online-mode':'false','enable-rcon':'false'}:raise ValueError('Managed authentication properties changed; reconcile them before OP')
- stack=[];seen=set();values={}
- for line in paper.splitlines():
-  if not line.strip() or line.lstrip().startswith('#'):continue
-  if '\t' in line:raise ValueError('Ambiguous proxy YAML indentation')
-  match=re.fullmatch(r'( *)([A-Za-z0-9_-]+):(?: +(.*))?',line)
-  if not match:
-   if line.lstrip().startswith('<<:'):raise ValueError('Inherited proxy YAML is not supported')
-   if not line.startswith(' ') or (stack and stack[0][1]=='proxies'):raise ValueError('Complex proxy YAML requires reconciliation')
-   continue
-  indent=len(match[1]);key=match[2];value=(match[3] or '').strip()
-  while stack and stack[-1][0]>=indent:stack.pop()
-  path=tuple(v[1] for v in stack)+(key,)
-  if path[0]=='proxies':
-   if path in seen:raise ValueError('Duplicate proxy YAML keys require reconciliation')
-   seen.add(path)
-   if path in (('proxies',),('proxies','velocity')) and value and not value.startswith('#'):raise ValueError('Proxy YAML must use explicit mappings')
-   if len(path)==3 and path[:2]==('proxies','velocity'):
-    scalar=value.split(' #',1)[0].strip()
-    if key=='secret' and len(scalar)>=2 and scalar[0]==scalar[-1] and scalar[0] in ('"',"'"):scalar=scalar[1:-1]
-    values[key]=scalar
-  stack.append((indent,key))
- if values.get('enabled')!='true' or values.get('online-mode')!='true' or not re.fullmatch('[0-9a-f]{32,}',values.get('secret','')):raise ValueError('Proxy UUID ownership is not proven by the managed configuration')
+ # Use the same unambiguous parsers as import/settings; canonical JSON is YAML.
+ props,unused=import_properties(properties.encode())
+ if props.get('online-mode')!='false' or props.get('enable-rcon')!='false':raise ValueError('Managed authentication properties changed; reconcile them before OP')
+ value=import_yaml(paper.encode())
+ present,velocity=import_nested_get(value,'proxies.velocity')
+ if not present or not isinstance(velocity,dict) or velocity.get('enabled') is not True or velocity.get('online-mode') is not True or not isinstance(velocity.get('secret'),str) or not re.fullmatch('[0-9a-f]{32,}',velocity['secret']):raise ValueError('Proxy UUID ownership is not proven by the managed configuration')
 
 def native_operator(request):
  server_stopped()
@@ -626,7 +597,9 @@ def launch_command(config):
  if java not in (8,17,21,25) or heap<256:raise ValueError('Invalid launch resource settings')
  runtime=config.get('runtime')
  launch=runtime['launch'] if runtime else {'kind':'jar'}
- command=[f'/opt/lkjmc/java/{java}/bin/java','-Duser.timezone=UTC','-Xms'+('1024M' if heap>=1024 else '256M'),f'-Xmx{heap}M']
+ args=config.get('jvm_args')
+ if args is not None:validate_jvm_args(args,heap)
+ command=[f'/opt/lkjmc/java/{java}/bin/java','-Duser.timezone=UTC']+(args if args is not None else ['-Xms'+('1024M' if heap>=1024 else '256M'),f'-Xmx{heap}M'])
  if launch['kind']=='argfile':
   kind=runtime['software'];loader=runtime['loader_version'];mc=runtime['version']
   if not all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9._+-]{1,64}',v) for v in (loader,mc)):raise ValueError('Invalid pinned loader version')
@@ -859,16 +832,23 @@ IMPORT_PROPERTIES={
  'level-name':('path',()), 'level-seed':('text',()), 'level-type':('text',()),
  'motd':('text',())}
 
+IMPORT_CONFIG_FILES=('commands.yml','help.yml','permissions.yml','purpur.yml','config/paper-global.yml','config/paper-world-defaults.yml','paper.yml','bukkit.yml','spigot.yml')
+IMPORT_MANAGED_PROPERTIES={'server-ip':'','server-port':'25565','query.port':'25565','enable-query':'false','enable-rcon':'false','rcon.port':'25575','rcon.password':'','management-server-enabled':'false','management-server-secret':'','management-server-port':'0','management-server-host':'localhost','management-server-tls-enabled':'true','online-mode':'true','prevent-proxy-connections':'false','enforce-secure-profile':'false','accepts-transfers':'true'}
+
+def import_config_file(path):
+ return path in IMPORT_CONFIG_FILES or (path.endswith('/paper-world.yml') and not protected(path))
+
 def import_excluded(path):
  # Authentication files are data for this administrator path, unlike owner uploads.
- if path in IMPORT_IDENTITY_FILES or path=='server.properties':return False
+ if path in IMPORT_IDENTITY_FILES or path in IMPORT_CONFIG_FILES or path in ('server.properties','user_jvm_args.txt'):return False
  return protected(path) or path.split('/')[0] in ('server.jar','libraries','versions','cache') or any(p.startswith('.') for p in path.split('/'))
 
 def import_hash(path):
  with open(path,'rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
 
 def import_manifest(value,storage_mib,runtime_ref):
- if value.get('schema')!=1 or value.get('runtime_ref')!=runtime_ref or not isinstance(runtime_ref,str) or not runtime_ref or len(runtime_ref)>240:raise ValueError('Import runtime/manifest mismatch')
+ if value.get('schema')!=2 or value.get('runtime_ref')!=runtime_ref or not isinstance(runtime_ref,str) or not runtime_ref or len(runtime_ref)>240:raise ValueError('Import runtime/manifest mismatch')
+ validate_jvm_args(value.get('jvm_args'),2**31-1)
  files=value.get('files');directories=value.get('directories');excluded=value.get('excluded')
  if not isinstance(files,list) or not files or not isinstance(directories,list) or not isinstance(excluded,list) or len(files)+len(directories)+len(excluded)>IMPORT_FILES_MAX:raise ValueError('Invalid import inventory')
  paths=set();total=0
@@ -938,11 +918,141 @@ def import_dataversion(path):
  if stream.read(1) or version is None or version<0:raise ValueError('Unreadable level.dat DataVersion')
  return version
 
+def validate_jvm_args(args,heap):
+ if not isinstance(args,list) or len(args)>256 or sum(len(a) for a in args if isinstance(a,str))>16384:raise ValueError('Invalid JVM arguments')
+ for arg in args:
+  if not isinstance(arg,str) or not arg.startswith('-') or arg in ('-jar','-cp','-classpath','--class-path','--module-path','-p','-m','--module') or arg.startswith(('--module=','--class-path=','--module-path=')) or any(ord(c)<32 for c in arg):raise ValueError('JVM arguments must be individual flags; launch templates are managed')
+ # Require explicit heap bounds. Never silently resize a source server.
+ sizes={}
+ for arg in args:
+  match=re.fullmatch(r'-Xm([sx])(\d+)([kKmMgG]?)',arg)
+  if match:
+   key,n,unit=match.groups()
+   if key in sizes:raise ValueError('Duplicate JVM memory setting')
+   sizes[key]=int(n)*{'':1,'k':1024,'m':1024**2,'g':1024**3}[unit.lower()]
+  elif arg.startswith(('-Xms','-Xmx','-XX:MaxRAM','-XX:InitialRAM','-XX:MinRAM','-XX:MaxHeapSize','-XX:InitialHeapSize','-XX:Flags=','-XX:VMOptionsFile=')):raise ValueError('Use explicit -Xms and -Xmx memory settings')
+ if set(sizes)!={'s','x'} or not 0<sizes['s']<=sizes['x']<=heap*1024**2:raise ValueError('Imported heap exceeds target allowance; allocate a larger target')
+
+def import_yaml(raw):
+ import yaml
+ class UniqueLoader(yaml.SafeLoader):
+  def compose_node(self,parent,index):
+   if self.check_event(yaml.AliasEvent):raise ValueError('YAML aliases are unsupported')
+   return super().compose_node(parent,index)
+  def construct_mapping(self,node,deep=False):
+   pairs=self.construct_pairs(node,deep)
+   result={}
+   for key,value in pairs:
+    if not isinstance(key,str) or key in result:raise ValueError('YAML configuration keys must be unique strings')
+    result[key]=value
+   return result
+ try:value=yaml.load(raw,Loader=UniqueLoader)
+ except (yaml.YAMLError,RecursionError):raise ValueError('Invalid YAML configuration') from None
+ if value is None:value={}
+ if not isinstance(value,dict):raise ValueError('Configuration must be a YAML mapping')
+ # Restrict to JSON data; reject dates, binary, non-finite numbers and deep trees.
+ def check(value,depth=0):
+  if depth>32:raise ValueError('Configuration nesting exceeds limit')
+  if isinstance(value,dict):
+   for key,item in value.items():
+    if not isinstance(key,str):raise ValueError('Invalid configuration key')
+    check(item,depth+1)
+  elif isinstance(value,list):
+   for item in value:check(item,depth+1)
+  elif type(value)==int and not -(2**63)<=value<2**64:raise ValueError('Configuration integer exceeds JSON range')
+  elif value is not None and type(value) not in (str,int,float,bool):raise ValueError('Unsupported configuration value')
+ check(value);json.dumps(value,allow_nan=False)
+ return value
+
+def import_nested_get(value,key):
+ for part in key.split('.'):
+  if not isinstance(value,dict) or part not in value:return False,None
+  value=value[part]
+ return True,value
+
+def import_nested_set(value,key,new):
+ parts=key.split('.')
+ for part in parts[:-1]:
+  if part not in value:value[part]={}
+  if not isinstance(value[part],dict):raise ValueError('Managed configuration parent must be a mapping')
+  value=value[part]
+ value[parts[-1]]=new
+
+def import_settings_request(root,job,name,text):
+ try:
+  existing=snapshot(root,name);expected=existing['sha256'] if existing else None
+ except FileNotFoundError:expected=None
+ return {'job_id':str(uuid.uuid5(uuid.UUID(job),name)),'path':name,'text':text,'expected_sha256':expected}
+
+def settings_apply(request):
+ settings=request['settings'];revision=request['revision']
+ if type(revision)!=int or revision<1:raise ValueError('Invalid settings revision')
+ marker=CONTROL/'settings-applied.json'
+ digest=hashlib.sha256(json.dumps(settings,sort_keys=True).encode()).hexdigest()
+ if marker.exists():
+  previous=json.loads(marker.read_text())
+  if previous['revision']>revision:raise ValueError('Stale settings revision')
+  if previous['revision']==revision:
+   if previous['sha256']!=digest:raise ValueError('Settings revision changed')
+   return {'applied_revision':revision}
+ server_stopped()
+ intent=CONTROL/'settings'/f'{revision}.json'
+ if intent.exists():
+  prepared=json.loads(intent.read_text())
+  if prepared['sha256']!=digest:raise ValueError('Settings revision changed')
+  return settings_commit(prepared,marker)
+ config=json.loads(CONFIG.read_text())
+ args=settings.get('jvm_args')
+ if args is not None:config['jvm_args']=args;launch_command(config)
+ changes=[]
+ with root_fd() as root:
+  properties,unused=import_properties(read_bytes(root,'server.properties',MAX_TEXT))
+  editable=settings.get('properties',{})
+  if any(k in IMPORT_MANAGED_PROPERTIES for k in editable):raise ValueError('Managed property cannot be edited')
+  validated,unused=import_properties(('\n'.join(import_property_encode(k)+'='+import_property_encode(v) for k,v in editable.items())+'\n').encode())
+  # Full replacement of editable properties; preserve the managed destination values.
+  properties={**{k:v for k,v in properties.items() if k in IMPORT_MANAGED_PROPERTIES},**validated}
+  text='\n'.join(import_property_encode(k)+'='+import_property_encode(v) for k,v in sorted(properties.items()))+'\n'
+  changes.append(('server.properties',text))
+  for name,value in settings.get('configs',{}).items():
+   if not import_config_file(name):raise ValueError('Unsupported configuration path')
+   value=import_yaml(json.dumps(value).encode())
+   locked=managed_yaml_keys(name)
+   try:current=import_yaml(read_bytes(root,name,MAX_TEXT))
+   except FileNotFoundError:current={}
+   for key in locked:
+    if import_nested_get(value,key)[0]:raise ValueError('Managed forwarding setting cannot be edited')
+    present,old=import_nested_get(current,key)
+    if present:import_nested_set(value,key,old)
+   changes.append((name,json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n'))
+  if any(len(text.encode())>MAX_TEXT for name,text in changes):raise ValueError('Settings file exceeds limit')
+  requests=[]
+  for name,text in changes:
+   mkdirs(root,name.rpartition('/')[0])
+   job=str(uuid.uuid5(uuid.NAMESPACE_URL,'lkjmc-settings:'+str(revision)+':'+digest+':'+name))
+   requests.append(import_settings_request(root,job,name,text))
+ prepared={'revision':revision,'sha256':digest,'config':config,'requests':requests}
+ atomic(intent,prepared)
+ return settings_commit(prepared,marker)
+
+def settings_commit(prepared,marker):
+ for request in prepared['requests']:mutation(request,'file_write',internal=True)
+ atomic(CONFIG,prepared['config']);os.chmod(CONFIG,0o644)
+ atomic(marker,{'revision':prepared['revision'],'sha256':prepared['sha256']})
+ return {'applied_revision':prepared['revision']}
+
+def managed_yaml_keys(name):
+ return {
+  'config/paper-global.yml':('proxies.velocity.enabled','proxies.velocity.online-mode','proxies.velocity.secret','proxies.bungee-cord.online-mode','proxies.proxy-protocol'),
+  'paper.yml':('settings.velocity-support.enabled','settings.velocity-support.online-mode','settings.velocity-support.secret'),
+  'spigot.yml':('settings.bungeecord',),'bukkit.yml':('settings.query-plugins',)
+ }.get(name,())
+
 def import_properties(data):
  # java.util.Properties escaping/continuations, with duplicate keys rejected.
  # Decode into typed values, then re-escape on output so a MOTD cannot add keys.
  values={};ignored=[];logical=[];pending=''
- for physical in data.decode('utf-8').splitlines():
+ for physical in re.split(r'\r\n|\r|\n',data.decode('utf-8')):
   line=pending+physical.lstrip(' \t\f')
   trailing=len(line)-len(line.rstrip('\\'))
   if trailing%2:pending=line[:-1];continue
@@ -973,8 +1083,8 @@ def import_properties(data):
   key=unescape(line[:end]);value=line[end:].lstrip(' \t\f')
   if value.startswith(('=',':')):value=value[1:].lstrip(' \t\f')
   if key in values or key in ignored:raise ValueError('Duplicate imported property')
-  if key not in IMPORT_PROPERTIES:ignored.append(key);continue
-  value=unescape(value);kind,bounds=IMPORT_PROPERTIES[key]
+  value=unescape(value);kind,bounds=IMPORT_PROPERTIES.get(key,('text',()))
+  if not key or len(key)>1024 or any(ord(c)<32 for c in key):raise ValueError('Invalid property key')
   if kind=='bool' and value not in ('true','false'):raise ValueError('Invalid boolean gameplay property')
   if kind=='enum' and value not in bounds:raise ValueError('Invalid gameplay property choice')
   if kind=='int' and (not value.isdecimal() or not bounds[0]<=int(value)<=bounds[1]):raise ValueError('Gameplay property outside allowed range')
@@ -984,7 +1094,7 @@ def import_properties(data):
  return values,ignored
 
 def import_property_encode(value):
- return ''.join({'\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t','=':'\\=',':':'\\:',' ':'\\ '}.get(c,c) for c in value)
+ return ''.join({'\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t','=':'\\=',':':'\\:',' ':'\\ ','#':'\\#','!':'\\!'}.get(c,c) for c in value)
 
 def mkdirs(root,path):
  parent=''
@@ -1066,7 +1176,7 @@ def import_verify_tree(tree,manifest,properties=False):
  descriptor=os.open(tree,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
  try:
   for file in manifest['files']:
-   if properties and file['path']=='server.properties':continue
+   if properties and (file['path']=='server.properties' or import_config_file(file['path'])):continue
    with opened(descriptor,file['path']) as fd:
     info=regular(fd,2**63-1)
     with os.fdopen(os.dup(fd),'rb') as stream:checksum=hashlib.file_digest(stream,'sha256').hexdigest()
@@ -1080,7 +1190,8 @@ def import_result(manifest,saved):
   'manifest_sha256':saved['manifest_sha256'],'runtime_ref':saved['runtime_ref'],
   'file_count':len(manifest['files']),'bytes':manifest['bytes'],'worlds':saved['worlds'],
   'identities':saved['identities'],'excluded':manifest['excluded'],
-  'ignored_properties':saved['ignored_properties'],'properties':saved['properties']}
+  'overrides':saved['overrides'],'settings':saved['settings'],
+  'ignored_properties':[],'properties':{k:v for k,v in saved['properties'].items() if k in IMPORT_PROPERTIES}}
 
 def import_finish(request):
  server_stopped();job,base=import_job(request)
@@ -1112,14 +1223,60 @@ def import_finish(request):
    properties,ignored=import_properties((tree/'server.properties').read_bytes())
   with root_fd() as root:current_properties=import_properties(read_bytes(root,'server.properties',MAX_TEXT))[0]
   if properties.get('level-name',current_properties.get('level-name','world')) not in {str(Path(w['path']).parent) for w in worlds}:raise ValueError('Imported level-name has no verified level.dat')
-  property_request=None
-  if (tree/'server.properties').exists():
-   with root_fd() as root:
-    current=read_bytes(root,'server.properties',MAX_TEXT).decode()
-    filtered=[line for line in current.splitlines() if line.split('=',1)[0].strip() not in properties]
-    text='\n'.join(filtered+[f'{k}={import_property_encode(v)}' for k,v in sorted(properties.items())])+'\n'
-    property_request={'job_id':str(uuid.uuid5(uuid.UUID(job),'properties')),'path':'server.properties','text':text,'expected_sha256':snapshot(root,'server.properties')['sha256']}
-  saved.update(phase='committing',property_request=property_request,worlds=worlds,identities=identities,properties=properties,ignored_properties=ignored)
+  overrides=[];effective=dict(properties)
+  controlled=dict(IMPORT_MANAGED_PROPERTIES)
+  controlled['online-mode']=current_properties.get('online-mode','true')
+  controlled['accepts-transfers']=current_properties.get('accepts-transfers','false')
+  for key,value in controlled.items():
+   if key in properties and properties[key]!=value:
+    secret=any(word in key for word in ('password','secret'))
+    overrides.append({'path':'server.properties','key':key,'old':'<redacted>' if secret else properties[key],'new':'<redacted>' if secret else value})
+   effective[key]=value
+  # Existing destination gameplay defaults survive when absent in the source.
+  effective={**current_properties,**effective}
+  requests=[]
+  with root_fd() as root:
+   if (tree/'server.properties').exists():
+    text='\n'.join(f'{import_property_encode(k)}={import_property_encode(v)}' for k,v in sorted(effective.items()))+'\n'
+    requests.append(import_settings_request(root,job,'server.properties',text))
+   configs={}
+   for name in [file['path'] for file in manifest['files'] if import_config_file(file['path'])]:
+    if not (tree/name).exists():continue
+    raw=(tree/name).read_bytes()
+    if len(raw)>MAX_TEXT:raise ValueError('Imported configuration exceeds metadata bound')
+    value=import_yaml(raw)
+    # Forwarding and authentication always come from the managed destination.
+    managed={}
+    if name=='config/paper-global.yml':
+     managed={'proxies.velocity.enabled':False,'proxies.velocity.online-mode':True,'proxies.velocity.secret':'','proxies.bungee-cord.online-mode':True,'proxies.proxy-protocol':False}
+     try:destination=import_yaml(read_bytes(root,name,MAX_TEXT))
+     except FileNotFoundError:destination={}
+     for key in ('proxies.velocity.enabled','proxies.velocity.online-mode','proxies.velocity.secret'):
+      present,old=import_nested_get(destination,key)
+      if present:managed[key]=old
+    elif name=='spigot.yml':managed={'settings.bungeecord':False}
+    elif name=='paper.yml':managed={'settings.velocity-support.enabled':False,'settings.velocity-support.online-mode':True,'settings.velocity-support.secret':''}
+    elif name=='bukkit.yml':managed={'settings.query-plugins':False}
+    for key,new in managed.items():
+     present,old=import_nested_get(value,key)
+     if present and old!=new:
+      secret=key.endswith('secret')
+      overrides.append({'path':name,'key':key,'old':'<redacted>' if secret else old,'new':'<redacted>' if secret else new})
+     import_nested_set(value,key,new)
+    # Forwarding secret stays in the guest, never in Core/job receipts.
+    public=json.loads(json.dumps(value))
+    for key in managed:
+     parent=public
+     parts=key.split('.')
+     for part in parts[:-1]:parent=parent.get(part,{})
+     parent.pop(parts[-1],None)
+    configs[name]=public
+    requests.append(import_settings_request(root,job,name,json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n'))
+  args=manifest['jvm_args']
+  launch=json.loads(CONFIG.read_text());launch['jvm_args']=args;launch_command(launch)
+  settings={'properties':{k:v for k,v in effective.items() if k not in controlled},'configs':configs,'jvm_args':args}
+  if any(len(change['text'].encode())>MAX_TEXT for change in requests):raise ValueError('Effective configuration exceeds file limit')
+  saved.update(phase='committing',settings_requests=requests,launch=launch,worlds=worlds,identities=identities,properties=properties,overrides=overrides,settings=settings)
  # Bound the exact public envelope (including exclusions and stdout's newline)
  # before persisting commit intent or touching the destination, also on recovery.
  result=import_result(manifest,saved)
@@ -1134,7 +1291,7 @@ def import_finish(request):
    mkdirs(root,path)
  for file in manifest['files']:
   name=file['path']
-  if name=='server.properties':continue
+  if name=='server.properties' or import_config_file(name):continue
   stage=tree/name;old=base/'previous'/name
   with root_fd() as root:
    parent,_,leaf=name.rpartition('/');mkdirs(root,parent)
@@ -1152,9 +1309,15 @@ def import_finish(request):
      stage_fd=os.open(stage.parent,os.O_RDONLY|os.O_DIRECTORY)
      try:os.fsync(stage_fd)
      finally:os.close(stage_fd)
- if saved['property_request'] is not None:
-  mutation(saved['property_request'],'file_write',internal=True)
-  if (tree/'server.properties').exists():os.rename(tree/'server.properties',base/'source-server.properties')
+ for change in saved['settings_requests']:
+  with root_fd() as root:mkdirs(root,str(PurePosixPath(change['path']).parent) if '/' in change['path'] else '')
+  mutation(change,'file_write',internal=True)
+  source=tree/change['path']
+  if source.exists():
+   retained=base/'source'/change['path'];retained.parent.mkdir(parents=True,exist_ok=True)
+   os.rename(source,retained)
+ if saved['launch'] is not None:
+  atomic(CONFIG,saved['launch']);os.chmod(CONFIG,0o644)
  import_verify_tree(ROOT,manifest,properties=True)
  saved.update(phase='verified',result=result);atomic(base/'receipt.json',saved)
  # Core still holds maintenance until it has settled identities. The agent never starts it.
@@ -1182,6 +1345,7 @@ def dispatch(action,request):
  elif action=='import_begin':result=import_begin(request)
  elif action=='import_chunk':result=import_chunk(request)
  elif action=='import_finish':result=import_finish(request)
+ elif action=='settings_apply':result=settings_apply(request)
  elif action in ('import_release','import_restore_release'):
   marker=CONTROL/'import-block.json'
   if marker.exists():

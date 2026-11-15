@@ -3,6 +3,23 @@ use anyhow::{Result, ensure};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+/// Snapshot only verified ingress grants and their restrictions, never an address allocation.
+pub fn legacy_ingress_capabilities(capabilities: &Value) -> Value {
+    let mut snapshot = json!({});
+    for key in [
+        "proxy_join",
+        "vanilla_client",
+        "bedrock",
+        "requires_client_mods",
+        "connection_mode",
+    ] {
+        if let Some(value) = capabilities.get(key) {
+            snapshot[key] = value.clone();
+        }
+    }
+    snapshot
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {
@@ -375,6 +392,19 @@ pub fn validate_catalog(values: &[Runtime]) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn legacy_snapshot_preserves_grants_and_restrictions_without_allocations() {
+        use super::*;
+        assert_eq!(legacy_ingress_capabilities(&Value::Null), json!({}));
+        for granted in [true, false] {
+            let expected = json!({"proxy_join":granted,"vanilla_client":granted,"bedrock":granted,"requires_client_mods":true,"connection_mode":"direct"});
+            let mut source = expected.clone();
+            source["direct_address"] = json!("old.example:25565");
+            source["official_progression"] = json!(true);
+            assert_eq!(legacy_ingress_capabilities(&source), expected);
+        }
+    }
+
     use super::*;
     fn catalog() -> Vec<Runtime> {
         serde_json::from_str(include_str!("../ops/server-runtimes.lock.json")).unwrap()

@@ -37,6 +37,16 @@ export function JobResponse({ result }: { result: Data }) {
         </>
       )}
       {result.message && <p>{renderSystemMessage(result.message)}</p>}
+      {result.deleted === true && (
+        <p>
+          {t(
+            result.backup?.verified
+              ? "hosting.deleted_result_backup"
+              : "hosting.deleted_result",
+          )}
+        </p>
+      )}
+      {result.restored_new === true && <p>{t("hosting.restored_result")}</p>}
       {result.error && (
         <p role="alert" className="error">
           {translateError(result.error)}
@@ -196,11 +206,19 @@ function ScopedJobDetail({
               )}
             </p>
           )}
-          {job.server_id && (
-            <a href={`#/worlds/${job.server_id}`} onClick={onClose}>
-              {t("text.open_server")}
-            </a>
-          )}
+          {job.server_id &&
+            // A deleted server has no page; its backups are in the server list.
+            (String(job.kind).replaceAll("_", ".") === "server.delete" ? (
+              job.state === "succeeded" && (
+                <a href="#/hosting/servers" onClick={onClose}>
+                  {t("text.your_servers")}
+                </a>
+              )
+            ) : (
+              <a href={`#/worlds/${job.server_id}`} onClick={onClose}>
+                {t("text.open_server")}
+              </a>
+            ))}
         </>
       )}
     </Modal>
@@ -242,6 +260,10 @@ export function noticeLink(notice: Data): string | undefined {
   const body = notice.body ?? {};
   if (body.room_id || body.room)
     return "/timeline?room=" + encodeURIComponent(body.room_id ?? body.room);
+  if (
+    String(body.job_kind ?? body.kind).replaceAll("_", ".") === "server.delete"
+  )
+    return "/hosting/servers";
   if (body.server_id) return "/worlds/" + body.server_id;
   if (notice.kind.startsWith("invitation")) return "/play/invitations";
   if (notice.kind === "friend_request") return "/people/friends/incoming";

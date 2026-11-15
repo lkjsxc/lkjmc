@@ -209,6 +209,14 @@ try {
   initialOfficial.stdin.write("stop\n");
   await until(() => initialOfficial.exitCode !== null, "initial Paper saved and stopped");
   const lobby = await start("lobby");
+  const manifest = JSON.parse(await fs.readFile(path.join(root, "worlds/lobby/manifest.json"), "utf8"));
+  const [x, y, z] = manifest.structure.origin;
+  const [sx, , sz] = manifest.structure.size;
+  await consoleCommand(lobby, `forceload add ${x} ${z} ${x + sx - 1} ${z + sz - 1}`);
+  await sleep(4000);
+  const placedAfter = lobby.lines.length;
+  await consoleCommand(lobby, `place template lkjmc:lobby ${x} ${y} ${z}`);
+  await until(() => lobby.lines.slice(placedAfter).some(line => line.includes('Loaded template "lkjmc:lobby" at')), "generated lobby template placed");
   const proxy = await start("proxy");
   const ping = await new Promise((resolve,reject) => minecraftProtocol.ping({host:"127.0.0.1",port:25693},(error,result) => error ? reject(error) : resolve(result)));
   assert.equal(typeof ping.description === "string" ? ping.description : ping.description.text, "A Minecraft Server");

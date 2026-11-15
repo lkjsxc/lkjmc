@@ -48,7 +48,7 @@ class SecretPolicy(unittest.TestCase):
             'StartLine': line, 'EndLine': line, 'RuleID': 'generic-api-key'}
             for item in scanned for line in item['Lines']]
         self.assertEqual(policy_module.classify(findings,self.policy,ROOT,True),
-            {'findings': 27, 'reviewed_public_dependency_checksums': 27, 'unclassified': 0})
+            {'findings': 29, 'reviewed_public_dependency_checksums': 29, 'unclassified': 0})
 
     def test_changed_blob_or_history_coordinate_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:

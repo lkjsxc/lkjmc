@@ -249,6 +249,7 @@ impl Incus {
                 | "import_finish"
                 | "import_release"
                 | "import_restore_release"
+                | "settings_apply"
                 | "inspection_ready"
                 | "inspection_open"
                 | "inspection_close"
@@ -381,7 +382,9 @@ fn operation_timeout(args: &[String]) -> Duration {
     // helper calls. Resuming an import hashes all staged chunks, just as
     // finishing verifies the whole tree.
     Duration::from_secs(
-        if args.first().is_some_and(|s| s == "export")
+        if args
+            .first()
+            .is_some_and(|s| matches!(s.as_str(), "export" | "import"))
             || args.iter().any(|s| {
                 matches!(
                     s.as_str(),

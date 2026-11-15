@@ -289,7 +289,7 @@ impl Worker {
             .await?;
         if let Some(message) = rejected(&context) {
             return Err(crate::incus::GuestFailure {
-                message: message.into(),
+                message,
                 no_effect: context["effect"] == "none",
             }
             .into());
@@ -318,15 +318,13 @@ impl Worker {
                 | "server.file.delete"
                 | "server.directory.create"
                 | "server.operator"
-        ) {
-            if let Some(receipt) = self.store.read::<Value>("jobs", id)? {
-                if matches!(
-                    receipt["phase"].as_str(),
-                    Some("committed" | "delivery_unknown" | "rolled_back")
-                ) {
-                    return Ok(receipt["result"].clone());
-                }
-            }
+        ) && let Some(receipt) = self.store.read::<Value>("jobs", id)?
+            && matches!(
+                receipt["phase"].as_str(),
+                Some("committed" | "delivery_unknown" | "rolled_back")
+            )
+        {
+            return Ok(receipt["result"].clone());
         }
 
         if kind == "server.create"
@@ -359,6 +357,26 @@ impl Worker {
         if server["kind"] == "custom" {
             self.incus.verify_network().await?;
         }
+        if kind == "server.restore" {
+            let binding = self.restore_binding(server).await?;
+            let before = self
+                .incus
+                .json(&binding.project, &["list".into(), "--format=json".into()])
+                .await?;
+            let attempt =
+                crate::management::Attempt::prepare(&self.store, management, job, server, before)
+                    .await?;
+            let result = self
+                .restore(job, &binding, server, &context["backup"])
+                .await?;
+            attempt.finish(&self.store, &result).await?;
+            self.store
+                .write("jobs", id, &json!({"phase":"committed","result":result}))?;
+            return Ok(result);
+        }
+        if kind == "server.delete" {
+            return self.delete_server(job, server, management).await;
+        }
         let before = if kind == "server.create" {
             // The complete project inventory also records absence and assigned addresses.
             json!({"instances":self.incus
@@ -384,7 +402,11 @@ impl Worker {
             "server.create" => Self::create_result(&binding, server, self.preset(server)),
             "server.start" => {
                 match self.start(&binding, server).await {
-                    Ok(()) => Self::status_result(&binding, "running", server),
+                    Ok(()) => {
+                        let mut result = Self::status_result(&binding, "running", server);
+                        result["settings_revision"] = server["settings_revision"].clone();
+                        result
+                    }
                     Err(error) if binding.custom && error.is::<StartupFailure>() => {
                         // A failed/timed-out JVM must not stay in an automatic retry loop.
                         // Prove rollback before Core can terminate the start job.
@@ -432,7 +454,7 @@ impl Worker {
                         reconcile_only |= fresh["server"]["reconcile_only"] == true;
                         if let Some(message) = rejected(&fresh) {
                             return Err(crate::incus::GuestFailure {
-                                message: message.into(),
+                                message,
                                 no_effect: fresh["effect"] == "none",
                             }
                             .into());
@@ -526,10 +548,6 @@ impl Worker {
             }
             "server.import" => self.import_server(job, &binding, server).await?,
             "server.backup" => self.backup(job, &binding, server).await?,
-            "server.restore" => {
-                self.restore(job, &binding, server, &context["backup"])
-                    .await?
-            }
             "official.backup" => self.official_backup(job, &binding, server).await?,
             "official.backup.prune" => self.prune_backup(job, &binding, &context["backup"]).await?,
             _ => anyhow::bail!("Unknown host operation; no implicit success"),
@@ -582,19 +600,19 @@ impl Worker {
         // Legacy creates must replay the old bootstrap and jar-install receipts.
         // A catalogue match alone must not upgrade their provisioning contract.
         let runtime = preset.filter(|_| !server["runtime"].is_null());
-        if let Some(runtime) = runtime {
-            if !self.config.development || runtime.required_client_mods {
-                ensure!(
-                    server["memory_mib"]
+        if let Some(runtime) = runtime
+            && (!self.config.development || runtime.required_client_mods)
+        {
+            ensure!(
+                server["memory_mib"]
+                    .as_u64()
+                    .is_some_and(|m| m >= u64::from(runtime.memory_profile.memory_mib()))
+                    && server["cpu_millis"]
                         .as_u64()
-                        .is_some_and(|m| m >= u64::from(runtime.memory_profile.memory_mib()))
-                        && server["cpu_millis"]
-                            .as_u64()
-                            .is_some_and(|c| c >= u64::from(runtime.memory_profile.cpu_millis())),
-                    "Runtime resource profile is undersized"
-                );
-                runtime.command(server["memory_mib"].as_u64().unwrap() as u32)?;
-            }
+                        .is_some_and(|c| c >= u64::from(runtime.memory_profile.cpu_millis())),
+                "Runtime resource profile is undersized"
+            );
+            runtime.command(server["memory_mib"].as_u64().unwrap() as u32)?;
         }
         let binding = if let Some(existing) = self.store.read::<Binding>("bindings", id)? {
             existing
@@ -905,6 +923,15 @@ impl Worker {
                 .helper(b, "inspection_release", json!({}))
                 .await?;
         }
+        if server["settings_revision"].as_i64().unwrap_or(0) > 0 {
+            self.incus
+                .helper(
+                    b,
+                    "settings_apply",
+                    json!({"revision":server["settings_revision"],"settings":server["settings"]}),
+                )
+                .await?;
+        }
         self.incus.helper(b, "start", json!({})).await?;
         let class = server
             .get("runtime")
@@ -1012,10 +1039,12 @@ impl Worker {
         if checkpoint.exists() {
             let previous: Value = serde_json::from_slice(&std::fs::read(&checkpoint)?)?;
             if previous.get("result").is_some() {
+                let mut result = previous["result"].clone();
                 if previous["resume"] == true && self.should_resume(b.server_id).await? {
                     self.start(b, server).await?;
+                    result["resumed_settings_revision"] = server["settings_revision"].clone();
                 }
-                return Ok(previous["result"].clone());
+                return Ok(result);
             }
         }
         let resume = if checkpoint.exists() {
@@ -1028,15 +1057,17 @@ impl Worker {
             value
         };
         self.stop(b).await?;
-        let result = self
+        let mut result = self
             .export(b, backup, server["backup_limit_mib"].as_u64())
             .await?;
+        result["configuration"] = json!({"name":server["name"],"software":server["software"],"version":server["version"],"runtime":server["runtime"],"capabilities":crate::server_runtime::legacy_ingress_capabilities(&server["capabilities"]),"memory_mib":server["memory_mib"],"cpu_millis":server["cpu_millis"],"storage_mib":server["storage_mib"],"settings":server.get("settings").cloned().unwrap_or(json!({})),"settings_revision":server["settings_revision"].as_i64().unwrap_or(0),"settings_applied_revision":server["settings_applied_revision"].as_i64().unwrap_or(0)});
         atomic(
             &checkpoint,
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,
         )?;
         if resume && self.should_resume(b.server_id).await? {
             self.start(b, server).await?;
+            result["resumed_settings_revision"] = server["settings_revision"].clone();
         }
         Ok(result)
     }
@@ -1296,6 +1327,145 @@ impl Worker {
             json!({"effect":"committed","backup_id":id,"server_id":b.server_id,"host_deleted":true,"database_deleted":true}),
         )
     }
+    async fn delete_server(&self, job: &Value, server: &Value, management: Value) -> Result<Value> {
+        let job_id = uid(job, "id")?;
+        let server_id = uid(server, "id")?;
+        ensure!(
+            server["kind"] == "custom"
+                && server["desired"] == "stopped"
+                && server["delete_job_id"] == job["id"],
+            "Deletion target changed"
+        );
+        let saved = self.store.read::<Value>("deletions", server_id)?;
+        let binding = if let Some(saved) = &saved {
+            ensure!(
+                saved["job_id"] == job["id"],
+                "Another deletion owns this guest"
+            );
+            serde_json::from_value::<Binding>(saved["binding"].clone())?
+        } else {
+            self.binding(server_id)?
+        };
+        ensure!(
+            binding.custom && binding.server_id == server_id,
+            "Only the owned tenant guest can be deleted"
+        );
+        let inventory = self
+            .incus
+            .json(&binding.project, &["list".into(), "--format=json".into()])
+            .await?;
+        let instance = inventory
+            .as_array()
+            .context("Invalid Incus inventory")?
+            .iter()
+            .find(|v| v["name"] == binding.instance);
+        if let Some(instance) = instance {
+            self.incus.verify(&binding, instance)?;
+        }
+        let attempt = crate::management::Attempt::prepare(
+            &self.store,
+            management,
+            job,
+            server,
+            json!({"inventory":inventory,"binding":binding}),
+        )
+        .await?;
+        let prepared = if let Some(saved) = saved {
+            saved
+        } else {
+            ensure!(
+                instance.is_some(),
+                "Absent guest has no durable deletion intent; reconcile before proceeding"
+            );
+            self.stop(&binding).await?;
+            let backup = if job["payload"]["skip_backup"] == true {
+                Value::Null
+            } else {
+                self.backup(job, &binding, server).await?
+            };
+            let saved = json!({"job_id":job_id,"binding":binding,"backup":backup});
+            self.store.write("deletions", server_id, &saved)?;
+            saved
+        };
+        if job["payload"]["skip_backup"] != true {
+            let id = uid(&job["payload"], "backup_id")?;
+            let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
+            ensure!(
+                prepared["backup"]["verified"] == true
+                    && prepared["backup"]["backup_id"] == json!(id)
+                    && file_hash(&archive).await? == string(&prepared["backup"], "sha256")?,
+                "Final backup is not verified"
+            );
+        }
+        if instance.is_some() {
+            self.stop(&binding).await?;
+            self.incus
+                .verify(&binding, &self.incus.instance(&binding).await?)?;
+            self.incus
+                .run(
+                    &binding.project,
+                    &["delete".into(), binding.instance.clone()],
+                    None,
+                )
+                .await?;
+        }
+        let after = self
+            .incus
+            .json(&binding.project, &["list".into(), "--format=json".into()])
+            .await?;
+        ensure!(
+            !after
+                .as_array()
+                .context("Invalid Incus inventory")?
+                .iter()
+                .any(|v| v["name"] == binding.instance
+                    || v["expanded_config"]["user.lkjmc.server-id"] == json!(server_id)),
+            "Guest resources remain after deletion"
+        );
+        for group in ["bindings", "inspections"] {
+            let path = self
+                .store
+                .root
+                .join(group)
+                .join(format!("{server_id}.json"));
+            match std::fs::remove_file(path) {
+                Ok(()) => File::open(self.store.root.join(group))?.sync_all()?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let result = json!({"effect":"committed","deleted":true,"server_id":server_id,"observed":"stopped","backup":prepared["backup"]});
+        attempt.finish(&self.store, &result).await?;
+        self.store.write(
+            "jobs",
+            job_id,
+            &json!({"phase":"committed","result":result}),
+        )?;
+        Ok(result)
+    }
+    async fn restore_binding(&self, server: &Value) -> Result<Binding> {
+        self.capacity(server, true).await?;
+        let id = uid(server, "id")?;
+        if let Some(binding) = self.store.read::<Binding>("bindings", id)? {
+            return Ok(binding);
+        }
+        let bindings = self.store.all::<Binding>("bindings")?;
+        let address = *self
+            .config
+            .addresses
+            .iter()
+            .find(|address| !bindings.iter().any(|b| b.address == **address))
+            .context("No restore address available")?;
+        let binding = Binding {
+            server_id: id,
+            project: self.config.tenant_project.clone(),
+            instance: format!("lkjmc-server-{id}"),
+            address,
+            custom: true,
+        };
+        self.store.write("bindings", id, &binding)?;
+        Ok(binding)
+    }
     async fn restore(
         &self,
         job: &Value,
@@ -1304,33 +1474,77 @@ impl Worker {
         backup: &Value,
     ) -> Result<Value> {
         ensure!(
-            b.custom && server["desired"] == "stopped" && server["observed"] == "stopped",
-            "停止済みの個人サーバーだけを復元できます。"
-        );
-        ensure!(
-            server["import_state"].is_null() || server["import_state"] == "verified",
-            "An incomplete import must be reconciled before restoring a backup"
+            b.custom && server["desired"] == "stopped" && server["import_state"] != "pending",
+            "Restore requires a separate stopped tenant"
         );
         let id = uid(&job["payload"], "backup_id")?;
+        let source = uid(&job["payload"], "source_server_id")?;
+        ensure!(
+            source != b.server_id && backup["manifest"]["server_id"] == json!(source),
+            "Restore must not overwrite its source"
+        );
         let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
         ensure!(
-            backup["manifest"]["server_id"] == b.server_id.to_string()
-                && file_hash(&archive).await? == string(&backup["manifest"], "sha256")?,
-            "Backup identity or hash does not match"
+            file_hash(&archive).await? == string(&backup["manifest"], "sha256")?,
+            "Backup hash does not match"
         );
-        self.stop(b).await?;
-        self.incus
-            .run(
-                &b.project,
-                &[
-                    "snapshot".into(),
-                    "restore".into(),
-                    b.instance.clone(),
-                    format!("b-{id}"),
-                ],
-                None,
-            )
+        let intent = json!({"job_id":job["id"],"backup_id":id,"sha256":backup["manifest"]["sha256"],"binding":b});
+        let saved = self.store.read::<Value>("restores", b.server_id)?;
+        if let Some(saved) = &saved {
+            ensure!(*saved == intent, "Restore intent changed");
+        }
+        let all = self
+            .incus
+            .json(&b.project, &["list".into(), "--format=json".into()])
             .await?;
+        let existing = all
+            .as_array()
+            .context("Invalid Incus inventory")?
+            .iter()
+            .find(|v| v["name"] == b.instance);
+        if let Some(existing) = existing {
+            ensure!(
+                saved.is_some()
+                    && existing["expanded_config"]["user.lkjmc.restore-job"] == job["id"],
+                "Existing guest is not owned by this restore"
+            );
+            self.incus.verify(b, existing)?;
+        } else {
+            if saved.is_none() {
+                self.store.write("restores", b.server_id, &intent)?;
+            }
+            let raw = b.server_id.as_bytes();
+            let mac = format!(
+                "02:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+                raw[0], raw[1], raw[2], raw[3], raw[4]
+            );
+            self.incus
+                .run(
+                    &b.project,
+                    &[
+                        "import".into(),
+                        archive.to_string_lossy().into_owned(),
+                        b.instance.clone(),
+                        "--storage".into(),
+                        self.config.storage_pool.clone(),
+                        "--config".into(),
+                        format!("user.lkjmc.server-id={}", b.server_id),
+                        "--config".into(),
+                        format!(
+                            "user.lkjmc.restore-job={}",
+                            job["id"].as_str().context("Missing restore job")?
+                        ),
+                        "--config".into(),
+                        "boot.autostart=false".into(),
+                        "--device".into(),
+                        format!("eth0,ipv4.address={}", b.address),
+                        "--device".into(),
+                        format!("eth0,hwaddr={mac}"),
+                    ],
+                    None,
+                )
+                .await?;
+        }
         let restored = self.incus.instance(b).await?;
         self.incus.verify(b, &restored)?;
         // This root-managed marker is published only after the helper upgrade
@@ -1342,6 +1556,8 @@ impl Worker {
                 .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
             "Restore reconciliation requires a disabled-autostart guest snapshot"
         );
+        // A retry may find our temporary inspection boot still running.
+        self.incus.power(b, false).await?;
         // A snapshot can contain an older verified import's start barrier while
         // Core references a later import. Reconcile the snapshot's own receipt
         // only here, under the authorized restore, never during ordinary start.
@@ -1357,7 +1573,12 @@ impl Worker {
         .await;
         self.incus.power(b, false).await?;
         reconciled?;
-        Ok(Self::status_result(b, "stopped", server))
+        let mut result = Self::status_result(b, "stopped", server);
+        result["server_id"] = json!(b.server_id);
+        result["source_server_id"] = json!(source);
+        result["backup_id"] = json!(id);
+        result["restored_new"] = json!(true);
+        Ok(result)
     }
     pub async fn observe(&self) -> Result<()> {
         let mut bindings = self.store.all::<Binding>("bindings")?;
@@ -1494,7 +1715,7 @@ else: raise Exception('Read lane attempted a VM mutation')
         let core = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = [0; 8192];
-            stream.read(&mut request).await.unwrap();
+            assert!(stream.read(&mut request).await.unwrap() > 0);
             stream
                 .write_all(
                     format!(

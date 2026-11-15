@@ -192,9 +192,11 @@ impl Fixture {
             bytes,
         )
         .unwrap();
+        let source = Uuid::new_v4();
+        std::fs::write(self.root.join("deleted"), b"").unwrap();
         (
-            json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}}),
-            json!({"manifest":{"server_id":self.binding.server_id,"sha256":hex::encode(Sha256::digest(bytes))}}),
+            json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup,"source_server_id":source}}),
+            json!({"manifest":{"server_id":source,"sha256":hex::encode(Sha256::digest(bytes))}}),
             import,
         )
     }
@@ -495,7 +497,7 @@ async fn restoring_an_older_verified_import_reconciles_its_barrier_before_explic
     let calls = fixture.calls();
     assert!(!calls.contains("\"import_release\""));
     assert!(!calls.contains("\"/usr/local/lib/lkjmc/guest.py\", \"start\""));
-    assert!(calls.find("\"snapshot\"").unwrap() < calls.find("\"python3\", \"-c\"").unwrap());
+    assert!(calls.find("\"import\"").unwrap() < calls.find("\"python3\", \"-c\"").unwrap());
     assert!(
         calls.find("\"python3\", \"-c\"").unwrap()
             < calls.find("\"import_restore_release\"").unwrap()
@@ -599,4 +601,123 @@ async fn restore_barrier_release_requires_the_reviewed_helper_and_policy() {
     let calls = fixture.calls();
     assert!(calls.contains("\"/usr/bin/sha256sum\""));
     assert!(!calls.contains("\"import_restore_release\""));
+}
+
+#[tokio::test]
+async fn deletion_takes_final_backup_and_recovers_lost_delete_reply_without_a_guest() {
+    for skip in [false, true] {
+        let mut f = Fixture::new().await;
+        let job_id = Uuid::new_v4();
+        let backup = Uuid::new_v4();
+        f.server["delete_job_id"] = json!(job_id);
+        f.server["backup_limit_mib"] = json!(1024);
+        f.server["capabilities"] = json!({"proxy_join":true,"vanilla_client":true,"bedrock":false,"direct_address":"old.example:25565"});
+        let job = json!({"id":job_id,"payload":{"skip_backup":skip,"backup_id":if skip {Value::Null} else {json!(backup)}}});
+        std::fs::write(
+            f.worker
+                .store
+                .root
+                .join("backups")
+                .join(format!("{backup}.tar.gz")),
+            b"final backup bytes",
+        )
+        .unwrap();
+        std::fs::write(f.root.join("fail-after-delete"), b"").unwrap();
+        assert!(
+            f.worker
+                .delete_server(&job, &f.server, json!({}))
+                .await
+                .is_err()
+        );
+        let intent = f
+            .worker
+            .store
+            .read::<Value>("deletions", f.binding.server_id)
+            .unwrap()
+            .unwrap();
+        assert_eq!(intent["backup"].is_null(), skip);
+        if !skip {
+            assert_eq!(
+                intent["backup"]["configuration"]["capabilities"],
+                json!({"proxy_join":true,"vanilla_client":true,"bedrock":false})
+            );
+        }
+        assert!(f.root.join("deleted").exists());
+        let result = f
+            .worker
+            .delete_server(&job, &f.server, json!({}))
+            .await
+            .unwrap();
+        assert_eq!(result["deleted"], true);
+        assert!(
+            f.worker
+                .store
+                .read::<Binding>("bindings", f.binding.server_id)
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            f.worker
+                .delete_server(&job, &f.server, json!({}))
+                .await
+                .unwrap(),
+            result
+        );
+        assert_eq!(f.calls().matches("[\"delete\"").count(), 1);
+    }
+}
+
+#[tokio::test]
+async fn absent_guest_without_deletion_intent_is_never_assumed_deleted() {
+    let mut f = Fixture::new().await;
+    let job_id = Uuid::new_v4();
+    f.server["delete_job_id"] = json!(job_id);
+    std::fs::write(f.root.join("deleted"), b"").unwrap();
+    let job = json!({"id":job_id,"payload":{"skip_backup":true}});
+    assert!(
+        f.worker
+            .delete_server(&job, &f.server, json!({}))
+            .await
+            .is_err()
+    );
+    assert!(!f.calls().contains("[\"delete\""));
+}
+
+#[tokio::test]
+async fn restore_imports_once_recovers_lost_reply_and_refuses_original_or_unowned_guest() {
+    let f = Fixture::new().await;
+    let (job, backup, _) = f.snapshot(Some("verified"));
+    std::fs::write(f.root.join("fail-after-import"), b"").unwrap();
+    assert!(
+        f.worker
+            .restore(&job, &f.binding, &f.server, &backup)
+            .await
+            .is_err()
+    );
+    let result = f
+        .worker
+        .restore(&job, &f.binding, &f.server, &backup)
+        .await
+        .unwrap();
+    assert_eq!(result["restored_new"], true);
+    assert_eq!(f.calls().matches("[\"import\"").count(), 1);
+    assert!(!f.calls().contains("\"snapshot\", \"restore\""));
+    let mut wrong = job.clone();
+    wrong["payload"]["source_server_id"] = json!(f.binding.server_id);
+    assert!(
+        f.worker
+            .restore(&wrong, &f.binding, &f.server, &backup)
+            .await
+            .is_err()
+    );
+    let mut instance: Value =
+        serde_json::from_slice(&std::fs::read(f.root.join("instance.json")).unwrap()).unwrap();
+    instance["expanded_config"]["user.lkjmc.restore-job"] = json!(Uuid::new_v4());
+    std::fs::write(f.root.join("instance.json"), instance.to_string()).unwrap();
+    assert!(
+        f.worker
+            .restore(&job, &f.binding, &f.server, &backup)
+            .await
+            .is_err()
+    );
 }

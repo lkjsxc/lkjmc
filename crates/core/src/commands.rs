@@ -166,6 +166,16 @@ pub enum Command {
         storage_mib: i64,
         backup_mib: i64,
     },
+    ServerDelete {
+        id: Uuid,
+        #[serde(default)]
+        skip_backup: bool,
+    },
+    ServerSettings {
+        id: Uuid,
+        expected_revision: i64,
+        settings: Value,
+    },
     ServerImport {
         id: Uuid,
         bundle: Uuid,
@@ -358,13 +368,12 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
     // Linking and transfers lock every participating account in the same order. A stale
     // HTTP/game authorization must not allow writes after a merge, ban, or demotion.
     let mut accounts = vec![actor.id];
-    if let Command::LinkConfirm { id, .. } = &request.command {
-        if let Some(other) = sqlx::query_scalar::<_, Uuid>(
+    if let Command::LinkConfirm { id, .. } = &request.command
+        && let Some(other) = sqlx::query_scalar::<_, Uuid>(
             "SELECT candidate FROM link_requests WHERE id=$1 AND initiator=$2 AND candidate IS NOT NULL",
         ).bind(id).bind(actor.id).fetch_optional(&mut *tx).await? {
             accounts.push(other);
         }
-    }
     if let Command::WalletTransfer { target, .. } = &request.command {
         accounts.push(*target);
     }
@@ -437,13 +446,11 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         crate::presets::validate(app, software, version, *storage_mib)?;
         if let Some(runtime) =
             crate::presets::select(app, software, version, loader_version.as_deref())?
+            && (!app.config.development || runtime.required_client_mods)
+            && (*memory_mib < runtime.memory_profile.memory_mib() as i32
+                || *cpu_millis < runtime.memory_profile.cpu_millis() as i32)
         {
-            if (!app.config.development || runtime.required_client_mods)
-                && (*memory_mib < runtime.memory_profile.memory_mib() as i32
-                    || *cpu_millis < runtime.memory_profile.cpu_millis() as i32)
-            {
-                return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
-            }
+            return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
         }
     }
     if let ServerStop { id } = &request.command {
@@ -471,6 +478,12 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         }
     }
     let result = match &request.command {
+        ServerDelete { .. } => {
+            crate::server_lifecycle::delete(&mut tx, actor, &request.command).await?
+        }
+        ServerSettings { .. } => {
+            crate::server_settings::command(&mut tx, actor, &request.command).await?
+        }
         HostingAllowance { .. } | ServerImport { .. } => {
             crate::imports::command(&mut tx, actor, &request.command).await?
         }

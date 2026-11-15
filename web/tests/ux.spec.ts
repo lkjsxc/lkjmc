@@ -506,7 +506,7 @@ test("Logs uses an explicit UTC date, preserves history and never submits live r
       .filter((c: any) => c.type === "server_logs")
       .every((c: any) => c.date),
   ).toBeTruthy();
-  await page.getByRole("button", { name: "2026-10-02", exact: true }).click();
+  await page.getByRole("button", { name: "2026/10/02", exact: true }).click();
   await tick(page, 4);
   await expect(page.getByLabel("Server output")).toContainText(
     "Historical October 2",

@@ -54,7 +54,10 @@ pub async fn route(
         .await?
         .ok_or_else(Error::missing)?;
     let runtime: Option<Value> = server.get("runtime");
-    if server.get::<String, _>("kind") != "custom"
+    if server
+        .get::<Option<chrono::DateTime<chrono::Utc>>, _>("deleted_at")
+        .is_some()
+        || server.get::<String, _>("kind") != "custom"
         || runtime
             .as_ref()
             .is_none_or(|r| r["required_client_mods"] != true)

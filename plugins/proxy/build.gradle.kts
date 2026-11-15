@@ -1,13 +1,13 @@
 plugins { java }
 dependencies {
     implementation(project(":common"))
-    // velocity-api 4.3.1 is an immutable release (sha256 c0c662e9..., equal to the .sha256 published at
-    // https://repo.papermc.io/repository/maven-public/com/velocitypowered/velocity-api/4.3.1/).
-    // Its only SNAPSHOT dependency, velocity-brigadier, has no release and Gradle cannot lock a
-    // timestamped snapshot, so it is replaced for compilation by the released Mojang Brigadier 1.3.10
-    // (same com.mojang.brigadier API; Velocity supplies its own at runtime).
+    // Match the accepted offline toolchain and production Velocity 4.2.1-SNAPSHOT.
+    // Cached snapshot 20261018.134934-11 has the same published JAR bytes as 4.3.1;
+    // dependency-sha256.json pins those bytes even though the snapshot name can move.
+    // Replace velocity-brigadier with released Mojang Brigadier for lockable compilation;
+    // Velocity supplies Brigadier at runtime.
     for (configuration in listOf("compileOnly", "annotationProcessor")) {
-        add(configuration, "com.velocitypowered:velocity-api:4.3.1") {
+        add(configuration, "com.velocitypowered:velocity-api:4.2.1-SNAPSHOT") {
             exclude(group = "com.velocitypowered", module = "velocity-brigadier")
         }
         add(configuration, "com.mojang:brigadier:1.3.10")

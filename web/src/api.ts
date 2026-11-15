@@ -136,30 +136,51 @@ export async function command(
   });
   return response.result as Data;
 }
+/** Unknown is not zero: a missing number shows a dash. */
 export const money = (value: number) =>
-  new Intl.NumberFormat(getLocale()).format(value ?? 0);
-export const date = (value: string) =>
-  value
-    ? new Date(value).toLocaleString(getLocale(), {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
+  typeof value === "number" && Number.isFinite(value)
+    ? new Intl.NumberFormat(getLocale()).format(value)
+    : "—";
+const two = (value: number) => String(value).padStart(2, "0");
+const parsed = (value: string | number | Date) => {
+  const when = new Date(value);
+  return value && !Number.isNaN(when.getTime()) ? when : null;
+};
+const clock = (when: Date) =>
+  `${two(when.getHours())}:${two(when.getMinutes())}`;
+/** Absolute local date, the same in every language: 2026/11/15. */
+export const day = (value: string | number | Date) => {
+  const when = parsed(value);
+  return when
+    ? `${when.getFullYear()}/${two(when.getMonth() + 1)}/${two(when.getDate())}`
     : "";
+};
+/** 2026/11/15 03:00 in the viewer's time zone. */
+export const date = (value: string | number | Date) => {
+  const when = parsed(value);
+  return when ? `${day(when)} ${clock(when)}` : "";
+};
 /** Compact time for lists and chat: today shows only the time. */
 export const shortDate = (value: string) => {
-  if (!value) return "";
-  const when = new Date(value);
-  const now = new Date();
-  const sameDay = when.toDateString() === now.toDateString();
-  return when.toLocaleString(
-    getLocale(),
-    sameDay
-      ? { timeStyle: "short" }
-      : when.getFullYear() === now.getFullYear()
-        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
-        : { dateStyle: "medium", timeStyle: "short" },
-  );
+  const when = parsed(value);
+  if (!when) return "";
+  return when.toDateString() === new Date().toDateString()
+    ? clock(when)
+    : date(when);
 };
+/** Binary sizes with one decimal: 1.5 GiB. Unknown sizes return null. */
+export function bytes(value: unknown) {
+  const size = Number(value);
+  if (value == null || !Number.isFinite(size) || size < 0) return null;
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let scaled = size,
+    unit = 0;
+  while (scaled >= 1024 && unit < units.length - 1) {
+    scaled /= 1024;
+    unit++;
+  }
+  return money(Math.round(scaled * 10) / 10) + " " + units[unit];
+}
 export const states: Record<string, string> = {
   queued: "text.queued",
   leased: "text.in_progress_c1f88e9d",
@@ -234,7 +255,8 @@ export function jobTitle(job: Data) {
     "server.member": "text.member_permissions",
     "server.console": "text.console_command",
     "server.backup": "text.create_backup",
-    "server.restore": "text.restore_a_backup",
+    "server.restore": "hosting.restore_job",
+    "server.delete": "hosting.delete_job",
     "server.install": "text.apply_file",
     "asset.capture": "text.deposit_an_asset",
     "asset.place": "text.place_building",

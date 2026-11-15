@@ -4,8 +4,9 @@ pub async fn projection(State(app): State<App>, service: Service) -> Result<Json
     let mut result = json!({"role":service.role,"development":app.config.development});
     if matches!(service.role.as_str(), "host" | "proxy") {
         result["servers"] = sqlx::query_scalar::<_, Value>(
-            "SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]') FROM servers s",
+            "SELECT coalesce(jsonb_agg(CASE WHEN $1='host' THEN to_jsonb(s) ELSE to_jsonb(s)-'settings' END),'[]') FROM servers s WHERE deleted_at IS NULL",
         )
+        .bind(&service.role)
         .fetch_one(&app.db)
         .await?;
     }
