@@ -77,6 +77,7 @@ public final class LobbyHandlersTest {
     Cow cow=stub(Cow.class,(m,a)->m.equals("getWorld")?world:null);
     var natural=new CreatureSpawnEvent(cow,CreatureSpawnEvent.SpawnReason.NATURAL);safety.spawn(natural);check(natural.isCancelled());
     var custom=new CreatureSpawnEvent(cow,CreatureSpawnEvent.SpawnReason.CUSTOM);safety.spawn(custom);check(!custom.isCancelled());
+    var summoned=new CreatureSpawnEvent(cow,CreatureSpawnEvent.SpawnReason.COMMAND);safety.spawn(summoned);check(!summoned.isCancelled());
     var entityClick=new PlayerInteractEntityEvent(player,cow,EquipmentSlot.HAND);safety.entityInteract(entityClick);check(entityClick.isCancelled());
     var thunder=new ThunderChangeEvent(world,true);safety.thunder(thunder);check(thunder.isCancelled());
     var fire=new BlockIgniteEvent(block(0,70,0),BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL,player);safety.fire(fire);check(fire.isCancelled());

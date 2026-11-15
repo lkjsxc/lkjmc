@@ -61,7 +61,8 @@ final class LobbySafety implements Listener {
   @EventHandler(priority = EventPriority.HIGHEST)
   public void spawn(CreatureSpawnEvent e) {
     if (here(e.getEntity().getWorld()) && (e.getEntity() instanceof Enemy
-        || e.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM)) e.setCancelled(true);
+        || (e.getSpawnReason() != CreatureSpawnEvent.SpawnReason.CUSTOM
+            && e.getSpawnReason() != CreatureSpawnEvent.SpawnReason.COMMAND))) e.setCancelled(true);
   }
   @EventHandler(priority = EventPriority.HIGHEST)
   public void weather(WeatherChangeEvent e) { if (here(e.getWorld()) && e.toWeatherState()) e.setCancelled(true); }
