@@ -320,7 +320,7 @@ try {
   // Like later return cases, prove a stable safe origin instead of assuming
   // randomly generated terrain stays suitable throughout the crash sequence.
   const firstPoint = a.bot.entity.position.clone();
-  const firstPad = new Vec3(Math.floor(firstPoint.x), Math.floor(firstPoint.y) + 8, Math.floor(firstPoint.z));
+  const firstPad = new Vec3(Math.floor(firstPoint.x) + 32, Math.floor(firstPoint.y) + 8, Math.floor(firstPoint.z));
   await safePad(firstPad.x, firstPad.y, firstPad.z);
   await tp(a, firstPad.x + .5, firstPad.y, firstPad.z + .5);
   await assertSafeOrigin(a, new Vec3(firstPad.x + .5, firstPad.y, firstPad.z + .5));
@@ -330,8 +330,7 @@ try {
   await crashed();
   [a, b] = await restart(a, b);
   await until(async () => (await view(a,"job",{id:interruptedEntry.job_id})).state === "failed", "stale entry after origin-only crash fails without movement");
-  assert.equal(a.world,"minecraft:living");
-  assert(a.bot.entity.position.distanceTo(firstOrigin)<8);
+  await assertOriginReturn(a, firstOrigin, "Origin-only crash reconnects at the captured SMP point");
   await arm("expedition.entered");
   const entered = await submit(a, { type: "expedition_enter", id: first.expedition_id });
   await crashed();
