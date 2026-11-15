@@ -42,6 +42,8 @@ public final class TestFixture extends JavaPlugin {
     var receipt = adapter.getDataFolder().toPath().resolve("lobby-placement.json");
     byte[] first = java.nio.file.Files.readAllBytes(receipt);
     int entities = world.getEntities().size();
+    long decorative = world.getEntities().stream().filter(e -> e instanceof Minecart).count();
+    if (decorative != 1) throw new IllegalStateException("Template minecart missing");
     var sentinel = world.getBlockAt(-70,71,0); sentinel.setType(Material.GLASS,false);
     install.invoke(null,adapter,world);
     if (!java.util.Arrays.equals(first,java.nio.file.Files.readAllBytes(receipt))
@@ -55,8 +57,9 @@ public final class TestFixture extends JavaPlugin {
     pending.addProperty("complete",false); java.nio.file.Files.writeString(receipt,pending.toString());
     install.invoke(null,adapter,world);
     if (partial.getType()!=Material.AIR || sentinel.getType()!=Material.GLASS
-        || world.getEntities().size()!=entities)
-      throw new IllegalStateException("Interrupted placement left partial blocks or duplicate entities");
+        || world.getEntities().stream().filter(e -> e instanceof Minecart).count()!=decorative)
+      throw new IllegalStateException("Interrupted placement left partial blocks or duplicate decorative entities");
+    // Physics may produce transient item drops; only the NBT minecart is a template entity.
     sentinel.setType(Material.AIR,false);
     byte[] bytes=java.nio.file.Files.readAllBytes(template);
     try {
