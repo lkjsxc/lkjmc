@@ -244,6 +244,7 @@ export function resolveRoute(raw: string): Route {
         backups: "text.backups",
         members: "text.members",
         settings: "text.settings",
+        import: "hosting.import_title",
       };
       const section = fourth ?? "overview";
       if (names[section])
@@ -254,7 +255,11 @@ export function resolveRoute(raw: string): Route {
           "/api/v1/servers/" +
             third +
             "?section=manage-" +
-            (section === "logs" ? "console" : section),
+            (section === "logs"
+              ? "console"
+              : section === "import"
+                ? "overview"
+                : section),
         );
     }
   } else if (area === "hosting" && second === "communities" && length === 2)
@@ -349,7 +354,6 @@ export function childPages(
   if (route.area === "hosting") {
     pairs = [
       ["servers", "text.your_servers"],
-      ["servers/new", "text.create_a_server"],
       ["communities", "text.server_communities"],
     ];
     if (route.id) {
@@ -364,6 +368,7 @@ export function childPages(
               ["backups", "text.backups"],
               ["members", "text.members"],
               ["settings", "text.settings"],
+              ["import", "hosting.import_title"],
             ]
           : []),
       ];

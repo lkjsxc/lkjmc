@@ -3,8 +3,11 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { date, jobTitle, money, type Data } from "./api";
 import { useApp } from "./App";
 import { message, messageError, t, translateError } from "./i18n";
-import { ActionForm, Empty, Status } from "./ui";
+import { ActionForm, Card, Empty, Status } from "./ui";
+import { JoinDetails } from "./playerViews";
+import { categoryLabel, joinProfile } from "./serverProfile";
 import { clearServerReads, useServerRead, waitForJob } from "./serverReads";
+import { BulkImport, ImportProgress } from "./serverImport";
 import { Files, clearFileDrafts } from "./hostingFiles";
 import {
   hostingActionReasons,
@@ -57,6 +60,7 @@ export function ServerTools({ data }: { data: Data }) {
       "manage-backups",
       "manage-members",
       "manage-settings",
+      "manage-import",
     ].includes(section) &&
     !admin
   )
@@ -72,6 +76,7 @@ export function ServerTools({ data }: { data: Data }) {
           {translateError(s.error)}
         </p>
       )}
+      {section === "manage-import" && <BulkImport key={s.id} server={s} />}
       {section === "manage-overview" && <HostingOverview server={s} />}
       {section === "manage-console" && <Console key={s.id} server={s} />}
       {section === "manage-logs" && <Logs key={s.id} server={s} />}
@@ -105,6 +110,16 @@ export function ServerTools({ data }: { data: Data }) {
             ]}
             onSubmit={(v) => send("server_configure", { id: s.id, ...v })}
           />
+          <div className="settings-join">
+            <h2>{t("text.how_players_join")}</h2>
+            <p>
+              {t(
+                "text.players_see_these_details_on_the_world_page_and_in_game",
+              )}
+            </p>
+            <JoinDetails world={s} />
+            <ServerMetadataForm server={s} />
+          </div>
         </section>
       )}
       {section === "manage-members" && <Members server={s} />}
@@ -113,28 +128,41 @@ export function ServerTools({ data }: { data: Data }) {
           className="hosting-tool hosting-backups"
           aria-label={t("text.backups")}
         >
-          <p>
-            {t(
-              "text.restoring_replaces_the_current_world_with_the_backup_st_ccb17e658d",
+          <div className="backup-head">
+            <div>
+              <h2>{t("text.saved_copies_of_this_world")}</h2>
+              <p>
+                {t(
+                  "text.restoring_replaces_the_current_world_with_the_backup_st_ccb17e658d",
+                )}{" "}
+                {t(
+                  "text.large_worlds_take_longer_to_save_and_restore_progress_c_8ac3def036",
+                )}
+              </p>
+            </div>
+            {s.kind === "custom" ? (
+              <button
+                className="primary"
+                disabled={!canBackUp(s)}
+                onClick={() => act("server_backup", { id: s.id })}
+              >
+                {t("text.back_up_now")}
+              </button>
+            ) : (
+              <p>{t("text.use_administration_to_manage_official_backups")}</p>
             )}
-          </p>
-          {s.kind === "custom" ? (
-            <button
-              disabled={
-                s.maintenance || !["running", "stopped"].includes(s.observed)
-              }
-              onClick={() => act("server_backup", { id: s.id })}
-            >
-              {t("text.create_backup")}
-            </button>
-          ) : (
-            <p>{t("text.use_administration_to_manage_official_backups")}</p>
+          </div>
+          {s.kind === "custom" && !stopped(s) && !!s.backups?.length && (
+            <p className="notice">
+              {t("text.stop_minecraft_before_restoring_a_backup")}
+            </p>
           )}
           {!s.backups?.length && <Empty>{t("text.no_backups_yet")}</Empty>}
           {s.backups?.map((b: Data) => (
             <div className="list-row" key={b.id}>
               <div className="grow">
                 <strong>{date(b.created_at)}</strong>
+                {backupMeta(b) && <small>{backupMeta(b)}</small>}
               </div>
               <Status value={b.state} />
               <button
@@ -168,6 +196,90 @@ export function ServerTools({ data }: { data: Data }) {
     </div>
   );
 }
+function ServerMetadataForm({ server: s }: { server: Data }) {
+  const { send } = useApp();
+  const categories = [
+    "survival",
+    "creative",
+    "minigames",
+    "modded",
+    "community",
+    "other",
+  ] as const;
+  return (
+    <ActionForm
+      submit={message("hosting.metadata_save")}
+      fields={[
+        {
+          name: "description",
+          label: message("hosting.metadata_description"),
+          type: "textarea",
+          value: s.listing?.description ?? "",
+          max: 200,
+          required: false,
+        },
+        {
+          name: "category",
+          label: message("hosting.metadata_category"),
+          type: "select",
+          value: s.listing?.category ?? "other",
+          options: categories.map((value) => ({
+            value,
+            label: categoryLabel(value),
+          })),
+        },
+        {
+          name: "pack_name",
+          label: message("hosting.metadata_pack_name"),
+          value: s.listing?.modpack?.name ?? "",
+          max: 64,
+          required: false,
+          hint: message("hosting.metadata_pack_hint"),
+        },
+        {
+          name: "pack_version",
+          label: message("hosting.metadata_pack_version"),
+          value: s.listing?.modpack?.version ?? "",
+          max: 64,
+          required: false,
+        },
+        {
+          name: "pack_link",
+          label: message("hosting.metadata_pack_link"),
+          value: s.listing?.modpack?.link ?? "",
+          max: 300,
+          required: false,
+        },
+        {
+          name: "idle_seconds",
+          label: message("hosting.metadata_idle"),
+          type: "number",
+          value: s.idle_seconds ?? 600,
+          min: 60,
+          max: 86400,
+          step: 1,
+        },
+      ]}
+      onSubmit={(v) =>
+        send("server_runtime_metadata", {
+          id: s.id,
+          description: v.description,
+          category: v.category,
+          idle_seconds: Number(v.idle_seconds),
+          modpack:
+            v.pack_name || v.pack_version || v.pack_link
+              ? {
+                  name: v.pack_name,
+                  version: v.pack_version,
+                  url: v.pack_link || null,
+                }
+              : null,
+        })
+      }
+    />
+  );
+}
+
 function runtimeHeading(status: HostingStatus) {
   switch (status.game_state) {
     case "running":
@@ -278,13 +390,22 @@ function HostingOverview({ server: s }: { server: Data }) {
     <div className="hosting-overview">
       <section className="hosting-runtime" aria-label={t("text.server_status")}>
         <div className="status-summary" aria-live="polite">
-          <div className="tool-toolbar">
-            <h2>{runtimeHeading(status)}</h2>
-            <span className={`status status-${status.game_state}`}>
-              {gameLabel}
-            </span>
-          </div>
+          <h2>{runtimeHeading(status)}</h2>
           <p>{runtimeDescription(status, s)}</p>
+          {status.game_state === "starting" && (
+            <p className="notice" role="status">
+              {startingSince(s)
+                ? t("text.starting_for_0", startingSince(s)) + " "
+                : ""}
+              {joinProfile(s).family === "modded"
+                ? t(
+                    "text.modded_worlds_often_take_several_minutes_to_start_this_1e9b9ad319",
+                  )
+                : t(
+                    "text.large_worlds_can_take_a_few_minutes_to_start_this_page_b3590c2514",
+                  )}
+            </p>
+          )}
         </div>
         <div className="tool-toolbar hosting-actions">
           <button
@@ -358,6 +479,7 @@ function HostingOverview({ server: s }: { server: Data }) {
             <h3>{jobTitle(operation)}</h3>
             <Status value={operation.state} />
           </div>
+          <ImportProgress progress={operation.progress} />
           {operation.progress?.message && (
             <p role="status">{translateError(operation.progress.message)}</p>
           )}
@@ -415,6 +537,14 @@ function HostingOverview({ server: s }: { server: Data }) {
           )}
         </section>
       )}
+      <div className="hosting-overview-grid">
+        <Card title={t("text.how_to_join")}>
+          <JoinDetails world={s} />
+        </Card>
+        {s.kind === "custom" && s.can_administer && (
+          <BackupSummary server={s} />
+        )}
+      </div>
       <dl className="resource-grid">
         <div className="metric">
           <dt>{t("text.players_online_ae9bb529")}</dt>
@@ -453,7 +583,8 @@ function HostingOverview({ server: s }: { server: Data }) {
           <div>
             <dt>{t("text.server_software")}</dt>
             <dd>
-              {s.software} {s.version}
+              {s.software} {s.version}{" "}
+              {s.listing?.loader_version ? `· ${s.listing.loader_version}` : ""}
             </dd>
           </div>
           <div>
@@ -739,19 +870,6 @@ function Members({ server: s }: { server: Data }) {
       className="hosting-tool hosting-members"
       aria-label={t("text.members")}
     >
-      <ActionForm
-        fields={[
-          { name: "member", label: t("text.player"), type: "player" },
-          {
-            name: "role",
-            label: t("hosting.members.hosting_role"),
-            type: "select",
-            options: roles,
-          },
-        ]}
-        submit={t("text.add_member")}
-        onSubmit={(v) => send("server_member", { id: s.id, ...v })}
-      />
       {!s.members?.length && <Empty>{t("text.no_additional_members")}</Empty>}
       {!!s.members?.length && (
         <table className="hosting-member-table">
@@ -941,6 +1059,7 @@ function Members({ server: s }: { server: Data }) {
                   <td>
                     {!owner && (
                       <button
+                        className="quiet danger small"
                         onClick={() =>
                           open({
                             title: message("text.remove_member"),
@@ -973,6 +1092,86 @@ function Members({ server: s }: { server: Data }) {
           </tbody>
         </table>
       )}
+      <div className="member-add">
+        <h2>{t("text.add_a_member")}</h2>
+        <ActionForm
+          fields={[
+            { name: "member", label: t("text.player"), type: "player" },
+            {
+              name: "role",
+              label: t("hosting.members.hosting_role"),
+              type: "select",
+              options: roles,
+            },
+          ]}
+          submit={t("text.add_member")}
+          onSubmit={(v) => send("server_member", { id: s.id, ...v })}
+        />
+      </div>
     </section>
+  );
+}
+/** STUB: `status.since` (ISO time of the last state change) is not projected
+ * by Core yet; without it the elapsed time is simply omitted. */
+function startingSince(s: Data) {
+  const since = Date.parse(s.status?.since ?? "");
+  if (!Number.isFinite(since)) return null;
+  const minutes = Math.max(0, Math.round((Date.now() - since) / 60000));
+  return minutes < 1 ? t("text.less_than_a_minute") : t("text.0_min", minutes);
+}
+function backupSize(b: Data) {
+  const bytes = Number(b.manifest?.bytes);
+  if (!Number.isFinite(bytes) || bytes <= 0) return null;
+  const units = ["B", "KiB", "MiB", "GiB", "TiB"];
+  let value = bytes,
+    unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit++;
+  }
+  return money(Math.round(value * 10) / 10) + " " + units[unit];
+}
+export function backupMeta(b: Data) {
+  return [
+    b.scheduled_for ? t("text.automatic") : t("text.manual"),
+    b.pinned ? t("text.kept_until_removed") : null,
+    backupSize(b),
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+function canBackUp(s: Data) {
+  return !s.maintenance && ["running", "stopped"].includes(s.observed);
+}
+function BackupSummary({ server: s }: { server: Data }) {
+  const { act, isWorking } = useApp();
+  const backups: Data[] = Array.isArray(s.backups) ? s.backups : [];
+  const latest = backups.find((b) => b.state === "ready");
+  return (
+    <Card
+      title={t("text.backups")}
+      action={
+        <a href={`#/hosting/servers/${s.id}/backups`}>{t("text.view_all")}</a>
+      }
+    >
+      <p>
+        {latest
+          ? t(
+              "text.last_saved_copy_0",
+              date(latest.completed_at ?? latest.created_at),
+            )
+          : Array.isArray(s.backups)
+            ? t("text.no_backups_yet")
+            : t("text.open_backups_to_see_saved_copies_of_this_world")}
+      </p>
+      <div className="actions">
+        <button
+          disabled={!canBackUp(s) || isWorking("server_backup", { id: s.id })}
+          onClick={() => act("server_backup", { id: s.id })}
+        >
+          {t("text.back_up_now")}
+        </button>
+      </div>
+    </Card>
   );
 }

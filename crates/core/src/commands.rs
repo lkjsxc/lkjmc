@@ -157,15 +157,39 @@ pub enum Command {
         id: Uuid,
         selected_profile: Uuid,
     },
+    HostingAllowance {
+        target: Uuid,
+        server_count: i32,
+        concurrent_servers: i32,
+        memory_mib: i32,
+        cpu_millis: i32,
+        storage_mib: i64,
+        backup_mib: i64,
+    },
+    ServerImport {
+        id: Uuid,
+        bundle: Uuid,
+        manifest_sha256: String,
+        runtime_ref: String,
+    },
     ServerCreate {
         name: String,
         software: String,
         version: String,
+        #[serde(default)]
+        loader_version: Option<String>,
         memory_mib: i32,
         cpu_millis: i32,
         storage_mib: i64,
         visibility: String,
         community: Option<Uuid>,
+    },
+    ServerRuntimeMetadata {
+        id: Uuid,
+        description: String,
+        category: String,
+        modpack: Option<crate::server_runtime::Modpack>,
+        idle_seconds: u32,
     },
     ServerStart {
         id: Uuid,
@@ -381,7 +405,7 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         request.command,
         Command::ServerLogs { .. } | Command::ServerFiles { .. } | Command::ServerFileRead { .. }
     ) {
-        let result = crate::hosting::command(&mut tx, actor, &request.command).await?;
+        let result = crate::hosting::command(app, &mut tx, actor, &request.command).await?;
         tx.commit().await?;
         return Ok(json!({"request_id": request.request_id, "result": result}));
     }
@@ -403,11 +427,24 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
     if let ServerCreate {
         software,
         version,
+        loader_version,
+        memory_mib,
+        cpu_millis,
         storage_mib,
         ..
     } = &request.command
     {
         crate::presets::validate(app, software, version, *storage_mib)?;
+        if let Some(runtime) =
+            crate::presets::select(app, software, version, loader_version.as_deref())?
+        {
+            if (!app.config.development || runtime.required_client_mods)
+                && (*memory_mib < runtime.memory_profile.memory_mib() as i32
+                    || *cpu_millis < runtime.memory_profile.cpu_millis() as i32)
+            {
+                return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
+            }
+        }
     }
     if let ServerStop { id } = &request.command {
         let inspection: bool =
@@ -434,10 +471,14 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         }
     }
     let result = match &request.command {
+        HostingAllowance { .. } | ServerImport { .. } => {
+            crate::imports::command(&mut tx, actor, &request.command).await?
+        }
         ServerInspection { .. } => {
             crate::server_tools::command(&mut tx, actor, &request.command).await?
         }
         ServerCreate { .. }
+        | ServerRuntimeMetadata { .. }
         | ServerStart { .. }
         | ServerStop { .. }
         | ServerJoin { .. }
@@ -455,7 +496,9 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         | ServerBackup { .. }
         | ServerRestore { .. }
         | OfficialBackup
-        | BackupPin { .. } => crate::hosting::command(&mut tx, actor, &request.command).await?,
+        | BackupPin { .. } => {
+            crate::hosting::command(app, &mut tx, actor, &request.command).await?
+        }
         ClaimCreate { .. }
         | ClaimRelease { .. }
         | HomeSet { .. }

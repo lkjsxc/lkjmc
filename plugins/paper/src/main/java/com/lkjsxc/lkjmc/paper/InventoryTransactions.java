@@ -78,8 +78,7 @@ public final class InventoryTransactions {
       apply(player, row);
       return receipt;
     } catch (Exception error) {
-      player.kick(
-          ctx.text(
+      player.kick(ctx.screen(
               player.getUniqueId(),
               "text.your_inventory_could_not_be_saved_safely_reconnect_after_recovery"));
       throw error;

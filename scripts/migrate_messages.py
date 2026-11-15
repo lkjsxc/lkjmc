@@ -225,6 +225,11 @@ def generated_types(manifest: dict) -> str:
     return '\n'.join(lines)
 
 
+def game_template_known(literal, ids):
+    # Directory/help producers append a validated state/category to a stable prefix.
+    return literal in ids or (literal.endswith('.') and any(key.startswith(literal) for key in ids))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--write', action='store_true')
@@ -255,6 +260,8 @@ def main():
         en[key], ja[key] = originals[source], translated
         if key != source:
             en.pop(source, None); ja.pop(source, None)
+    # Minecraft-only message IDs are packaged as an adapter overlay, not web messages.
+    game_ids = set(json.loads((ROOT / "plugins/common/src/main/resources/locales/game.en.json").read_text()))
     unknown = []
     candidates = [*ROOT.glob('web/src/*.ts'), *ROOT.glob('web/src/*.tsx'), *ROOT.glob('plugins/**/src/main/java/**/*.java'), *ROOT.glob('crates/core/src/**/*.rs'), *ROOT.glob('crates/agent/src/**/*.rs')]
     if args.surface != 'all':
@@ -274,11 +281,11 @@ def main():
                 for token in TOKEN.finditer(expression):
                     prefix = expression[:token.start()].rstrip()
                     literal = json.loads(token.group())
-                    if (not prefix or prefix[-1] in '?:') and literal not in mapping and literal not in manifest:
+                    if (not prefix or prefix[-1] in '?:') and literal not in mapping and literal not in manifest and not (path.suffix == ".java" and game_template_known(literal, game_ids)):
                         unknown.append(f'{path.relative_to(ROOT)}: {literal}')
             for literal in ERROR.finditer(source):
                 text = json.loads(literal.group(1))
-                if text not in mapping and text not in manifest: unknown.append(f'{path.relative_to(ROOT)}: {text}')
+                if text not in mapping and text not in manifest and not (path.suffix == ".java" and game_template_known(text, game_ids)): unknown.append(f'{path.relative_to(ROOT)}: {text}')
             updated = migrate_source(source, mapping, route_labels=path.name == 'routes.ts', java_errors=path.suffix == '.java', host_context=path.name == 'host.rs', game_helpers=path.name in {'LkjmcProxy.java', 'LkjmcPaper.java'})
             if args.write and updated != source: path.write_text(updated)
             if args.check and updated != source: unknown.append(f'{path.relative_to(ROOT)}: authoring literals still need migration')

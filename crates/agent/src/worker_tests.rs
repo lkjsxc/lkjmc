@@ -1,0 +1,602 @@
+//! Control-flow regressions use only a local HTTP projection and a fake Incus
+//! executable. No daemon, guest service, or Minecraft process is contacted.
+use super::*;
+use sha2::{Digest, Sha256};
+use std::{os::unix::fs::PermissionsExt, path::PathBuf};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+struct Fixture {
+    root: PathBuf,
+    worker: Worker,
+    binding: Binding,
+    server: Value,
+    observations: Arc<Mutex<Vec<Value>>>,
+    progress: Arc<Mutex<Vec<Value>>>,
+    _runtime: FixtureRuntime,
+}
+struct FixtureRuntime {
+    root: PathBuf,
+    core: tokio::task::JoinHandle<()>,
+}
+impl Drop for FixtureRuntime {
+    fn drop(&mut self) {
+        self.core.abort();
+        std::fs::remove_dir_all(&self.root).unwrap();
+    }
+}
+impl Fixture {
+    async fn new() -> Self {
+        // CI may mount the temporary directory noexec.
+        let root = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(format!("lkjmc-import-regression-{}", Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let id = Uuid::new_v4();
+        let server = json!({"id":id,"kind":"custom","desired":"stopped","observed":"stopped",
+            "memory_mib":128,"cpu_millis":1000,"storage_mib":1024,"inspection":null});
+        let mut servers = vec![server.clone()];
+        // More unadmitted requests than the two available host VM slots.
+        servers.extend((0..20).map(|_| {
+            let mut queued = server.clone();
+            queued["id"] = json!(Uuid::new_v4());
+            queued
+        }));
+        let projection = json!({"servers":servers}).to_string();
+        let observations = Arc::new(Mutex::new(Vec::new()));
+        let received = observations.clone();
+        let progress = Arc::new(Mutex::new(Vec::new()));
+        let reported = progress.clone();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let origin = format!("http://{}/", listener.local_addr().unwrap());
+        let core = tokio::spawn(async move {
+            loop {
+                let (mut stream, _) = listener.accept().await.unwrap();
+                let mut request = Vec::new();
+                let header_end = loop {
+                    let mut chunk = [0; 4096];
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                    if let Some(end) = request.windows(4).position(|w| w == b"\r\n\r\n") {
+                        break end + 4;
+                    }
+                };
+                let headers = String::from_utf8_lossy(&request[..header_end]);
+                let observation = headers.starts_with("POST /internal/v1/observations ");
+                let length = headers
+                    .lines()
+                    .find_map(|line| {
+                        let (key, value) = line.split_once(':')?;
+                        key.eq_ignore_ascii_case("content-length")
+                            .then(|| value.trim().parse::<usize>().unwrap())
+                    })
+                    .unwrap_or(0);
+                while request.len() < header_end + length {
+                    let mut chunk = [0; 4096];
+                    let n = stream.read(&mut chunk).await.unwrap();
+                    assert!(n > 0);
+                    request.extend_from_slice(&chunk[..n]);
+                }
+                let body = if request.starts_with(b"POST /internal/v1/jobs/") {
+                    let value: Value =
+                        serde_json::from_slice(&request[header_end..header_end + length]).unwrap();
+                    reported.lock().unwrap().push(value["progress"].clone());
+                    "{\"state\":\"leased\"}"
+                } else if observation {
+                    received.lock().unwrap().push(
+                        serde_json::from_slice(&request[header_end..header_end + length]).unwrap(),
+                    );
+                    "{}"
+                } else {
+                    assert!(request.starts_with(b"GET /internal/v1/projection "));
+                    &projection
+                };
+                stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
+            }
+        });
+        let token = root.join("credential");
+        std::fs::write(&token, "fixture-token-with-at-least-thirty-two-characters").unwrap();
+        let binary = root.join("incus-fixture");
+        std::fs::write(
+            &binary,
+            include_str!("../../../tests/fixtures/import_incus.py"),
+        )
+        .unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        std::fs::write(
+            root.join("guest-source.py"),
+            include_bytes!("../../../ops/guest/guest.py"),
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("managed-paths.json"),
+            include_bytes!("../../../ops/guest/managed-paths.json"),
+        )
+        .unwrap();
+        let config: Config = serde_json::from_value(json!({
+            "core_url":origin,"core_address":null,"credential_file":token,"state_dir":root.join("state"),
+            "operations_lock":root.join("operations.lock"),"management_manifest":null,"incus":binary,
+            "tenant_project":"fixture","tenant_profile":"fixture","tenant_network":"fixture","tenant_acl":"fixture",
+            "tenant_gateway":"127.0.0.1","proxy_addresses":[],"monitor_addresses":[],"storage_pool":"fixture",
+            "storage_pool_path":root,"image_fingerprint":"fixture","forwarding_secret_file":token,
+            "addresses":["127.0.0.2","127.0.0.3"],"max_tenant_vms":2,
+            "max_tenant_memory_mib":256,"max_tenant_cpu":2,"max_tenant_storage_mib":2048,
+            "host_memory_reserve_mib":0,"pool_free_reserve_mib":0,"max_archive_mib":1024,"presets":[],
+            "trusted_servers":{},"development":true
+        })).unwrap();
+        let worker = Worker::new(config).unwrap();
+        let binding = Binding {
+            server_id: id,
+            project: "fixture".into(),
+            instance: "fixture".into(),
+            address: "127.0.0.2".parse().unwrap(),
+            custom: true,
+        };
+        worker.store.write("bindings", id, &binding).unwrap();
+        let instance = json!({"name":"fixture","status":"Stopped","type":"virtual-machine",
+            "expanded_config":{"user.lkjmc.server-id":id,"user.lkjmc.scope":"rebuild",
+                "user.lkjmc.inspection-helper":crate::inspection::helper_version(),
+                "limits.memory":"128MiB","limits.cpu":"1"},
+            "expanded_devices":{"root":{"type":"disk","path":"/","pool":"fixture","size":"1024MiB"},
+                "eth0":{"type":"nic","network":"fixture","ipv4.address":"127.0.0.2",
+                    "security.mac_filtering":"true","security.ipv4_filtering":"true",
+                    "security.ipv6_filtering":"true","security.port_isolation":"true"}}});
+        std::fs::write(root.join("instance.json"), instance.to_string()).unwrap();
+        let hashes = json!({
+            "guest.py":hex::encode(Sha256::digest(include_bytes!("../../../ops/guest/guest.py"))),
+            "managed-paths.json":hex::encode(Sha256::digest(include_bytes!("../../../ops/guest/managed-paths.json")))
+        });
+        std::fs::write(root.join("hashes.json"), hashes.to_string()).unwrap();
+        Self {
+            root: root.clone(),
+            worker,
+            binding,
+            server,
+            observations,
+            progress,
+            _runtime: FixtureRuntime { root, core },
+        }
+    }
+
+    fn calls(&self) -> String {
+        std::fs::read_to_string(self.root.join("calls")).unwrap_or_default()
+    }
+
+    fn snapshot(&self, phase: Option<&str>) -> (Value, Value, Uuid) {
+        let import = Uuid::new_v4();
+        let control = self.root.join("snapshot-control");
+        let receipt = control.join("imports").join(import.to_string());
+        std::fs::create_dir_all(&receipt).unwrap();
+        std::fs::write(
+            control.join("import-block.json"),
+            json!({"job_id":import}).to_string(),
+        )
+        .unwrap();
+        if let Some(phase) = phase {
+            std::fs::write(
+                receipt.join("receipt.json"),
+                json!({"phase":phase}).to_string(),
+            )
+            .unwrap();
+        }
+        let backup = Uuid::new_v4();
+        let bytes = b"fixture archive";
+        std::fs::write(
+            self.worker
+                .store
+                .root
+                .join("backups")
+                .join(format!("{backup}.tar.gz")),
+            bytes,
+        )
+        .unwrap();
+        (
+            json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}}),
+            json!({"manifest":{"server_id":self.binding.server_id,"sha256":hex::encode(Sha256::digest(bytes))}}),
+            import,
+        )
+    }
+
+    fn import(&mut self) -> Value {
+        let id = Uuid::new_v4();
+        let bundle = Uuid::new_v4();
+        let path = self
+            .worker
+            .store
+            .root
+            .join("imports")
+            .join(bundle.to_string());
+        std::fs::create_dir_all(path.join("chunks")).unwrap();
+        for directory in [path.parent().unwrap(), path.as_path(), &path.join("chunks")] {
+            std::fs::set_permissions(directory, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let manifest = path.join("manifest.json");
+        let body = br#"{"bytes":0,"files":[{"path":"empty","chunks":[]}]}"#;
+        std::fs::write(&manifest, body).unwrap();
+        std::fs::set_permissions(&manifest, std::fs::Permissions::from_mode(0o600)).unwrap();
+        self.server["import_state"] = json!("pending");
+        self.server["import_job_id"] = json!(id);
+        self.server["import_runtime_ref"] = json!("runtime:fixture");
+        self.server["maintenance"] = json!(true);
+        self.server["maintenance_job_id"] = json!(id);
+        json!({"id":id,"payload":{"bundle":bundle,"manifest_sha256":hex::encode(Sha256::digest(body)),"runtime_ref":"runtime:fixture"}})
+    }
+}
+
+#[tokio::test]
+async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingress() {
+    let mut fixture = Fixture::new().await;
+    let mut preset: crate::config::Preset = serde_json::from_str::<Vec<crate::config::Preset>>(
+        include_str!("../../../ops/server-runtimes.lock.json"),
+    )
+    .unwrap()
+    .into_iter()
+    .find(|r| r.software == "paper" && r.version == "26.2")
+    .unwrap();
+    let bytes = b"fixture pinned legacy jar";
+    preset.sha256 = hex::encode(Sha256::digest(bytes));
+    fixture.server["software"] = json!(preset.software);
+    fixture.server["version"] = json!(preset.version);
+    fixture.server["runtime"] = Value::Null;
+    fixture.server["capabilities"] = json!({});
+    let mut config = fixture.worker.config.clone();
+    config.presets = vec![preset.clone()];
+    drop(fixture.worker);
+    fixture.worker = Worker::new(config).unwrap();
+    let artifact =
+        Uuid::from_u128(fixture.binding.server_id.as_u128() ^ 0x314d35e211064a349f28104baeee0101);
+    std::fs::write(
+        fixture
+            .worker
+            .store
+            .root
+            .join("downloads")
+            .join(artifact.to_string()),
+        bytes,
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let binding = fixture.worker.create(&fixture.server).await.unwrap();
+        let bootstrap: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("bootstrap-request.json")).unwrap(),
+        )
+        .unwrap();
+        assert!(bootstrap["runtime"].is_null());
+        assert_eq!(bootstrap["java"], preset.java);
+        let install: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("install-request.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(
+            install,
+            json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":1024})
+        );
+        let result = Worker::create_result(
+            &binding,
+            &fixture.server,
+            fixture.worker.preset(&fixture.server),
+        );
+        assert_eq!(result["capabilities"]["proxy_join"], true);
+        assert_eq!(result["capabilities"]["vanilla_client"], true);
+        assert_eq!(result["capabilities"]["bedrock"], false);
+        assert_eq!(result["observed"], "stopped");
+        fixture.server["capabilities"] = result["capabilities"].clone();
+        for state in ["running", "stopped"] {
+            let update = Worker::status_result(&binding, state, &fixture.server);
+            for (key, value) in update["capabilities"].as_object().unwrap() {
+                fixture.server["capabilities"][key] = value.clone();
+            }
+            assert_eq!(fixture.server["capabilities"]["proxy_join"], true);
+            assert_eq!(fixture.server["capabilities"]["vanilla_client"], true);
+            assert_eq!(fixture.server["capabilities"]["bedrock"], false);
+        }
+    }
+    let calls = fixture.calls();
+    assert!(!calls.contains("\"runtime_build\""));
+    assert!(!calls.contains("\"runtime_component\""));
+    assert_eq!(calls.matches("\"install\"").count(), 2);
+    // Other loaders never had a legacy jar/forwarding provisioning contract.
+    let fabric = serde_json::from_str::<Vec<crate::config::Preset>>(include_str!(
+        "../../../ops/server-runtimes.lock.json"
+    ))
+    .unwrap()
+    .into_iter()
+    .find(|r| r.software == "fabric")
+    .unwrap();
+    fixture.server["software"] = json!(fabric.software);
+    fixture.server["version"] = json!(fabric.version);
+    fixture.worker.config.presets.push(fabric.clone());
+    assert!(fixture.worker.preset(&fixture.server).is_none());
+    fixture.server["runtime"] = json!(fabric);
+    assert!(fixture.worker.preset(&fixture.server).is_some());
+}
+
+#[tokio::test]
+async fn excess_create_queue_allows_admission_and_existing_guests_to_boot() {
+    let fixture = Fixture::new().await;
+    fixture
+        .worker
+        .ensure_guest(&fixture.binding, &fixture.server)
+        .await
+        .unwrap();
+    let projection = fixture
+        .worker
+        .client
+        .request("/internal/v1/projection", None)
+        .await
+        .unwrap();
+    let mut next = projection["servers"][1].clone();
+    fixture.worker.capacity(&next, true).await.unwrap();
+    let mut binding = fixture.binding.clone();
+    binding.server_id = uid(&next, "id").unwrap();
+    fixture
+        .worker
+        .store
+        .write("bindings", binding.server_id, &binding)
+        .unwrap();
+    // The newly admitted create consumes the last slot before a VM exists.
+    next["id"] = json!(Uuid::new_v4());
+    assert!(fixture.worker.capacity(&next, true).await.is_err());
+    fixture
+        .worker
+        .ensure_guest(&fixture.binding, &fixture.server)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn interrupted_import_reconciles_running_vm_after_inactive_game_observation() {
+    let mut fixture = Fixture::new().await;
+    let job = fixture.import();
+    std::fs::write(fixture.root.join("fail-poweroff"), "").unwrap();
+    assert!(
+        fixture
+            .worker
+            .import_server(&job, &fixture.binding, &fixture.server)
+            .await
+            .is_err()
+    );
+    assert!(fixture.calls().contains("\"import_finish\""));
+    // Recreate the agent with the same persisted state after process/lease loss.
+    let config = fixture.worker.config.clone();
+    drop(fixture.worker);
+    fixture.worker = Worker::new(config).unwrap();
+    fixture.worker.observe().await.unwrap();
+    let observed = fixture.observations.lock().unwrap().last().unwrap().clone();
+    assert_eq!(observed["machine_observed"], "running");
+    // Runtime observation reports an inactive game as unknown outside inspection.
+    // Import retries must still reconcile this running VM using the stopped service.
+    assert_eq!(observed["observed"], "unknown");
+    fixture.server["observed"] = observed["observed"].clone();
+    std::fs::remove_file(fixture.root.join("fail-poweroff")).unwrap();
+    let result = fixture
+        .worker
+        .import_server(&job, &fixture.binding, &fixture.server)
+        .await
+        .unwrap();
+    assert_eq!(result["verified"], true);
+    let progress = fixture.progress.lock().unwrap();
+    assert_eq!(progress.first().unwrap()["phase"], "receiving");
+    assert_eq!(progress.last().unwrap()["phase"], "committing");
+    assert_eq!(progress.last().unwrap()["bytes_done"], result["bytes"]);
+    drop(progress);
+    let instance: Value =
+        serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
+            .unwrap();
+    assert_eq!(instance["status"], "Stopped");
+    let calls = fixture.calls();
+    assert_eq!(calls.matches("\"import_finish\"").count(), 2);
+    assert!(!calls.contains("\"/usr/local/lib/lkjmc/guest.py\", \"start\""));
+}
+
+#[tokio::test]
+async fn import_requires_matching_barrier_and_stopped_service_before_transfer() {
+    let mut fixture = Fixture::new().await;
+    let job = fixture.import();
+    for (key, value) in [
+        ("desired", json!("running")),
+        ("maintenance", json!(false)),
+        ("import_job_id", json!(Uuid::new_v4())),
+        ("maintenance_job_id", json!(Uuid::new_v4())),
+        ("import_state", json!("verified")),
+        ("import_runtime_ref", json!("changed")),
+        ("inspection", json!({"id":Uuid::new_v4()})),
+    ] {
+        let mut server = fixture.server.clone();
+        server[key] = value;
+        assert!(
+            fixture
+                .worker
+                .import_server(&job, &fixture.binding, &server)
+                .await
+                .is_err()
+        );
+        assert!(fixture.calls().is_empty());
+    }
+    // Even if stop reports success, verify the service before pushing a manifest.
+    std::fs::write(fixture.root.join("game-active"), "").unwrap();
+    assert!(
+        fixture
+            .worker
+            .import_server(&job, &fixture.binding, &fixture.server)
+            .await
+            .is_err()
+    );
+    assert!(!fixture.calls().contains("\"push\""));
+}
+
+#[tokio::test]
+async fn verified_import_upgrades_restored_or_previous_release_helper_before_release() {
+    let mut fixture = Fixture::new().await;
+    fixture.server["import_state"] = json!("verified");
+    fixture.server["import_job_id"] = json!(Uuid::new_v4());
+    std::fs::write(fixture.root.join("stale-helper"), "").unwrap();
+    // The fake refuses all guarded calls until the real upgrade path supplies
+    // current helper/policy bytes, then stops at the Minecraft start boundary.
+    let error = fixture
+        .worker
+        .start(&fixture.binding, &fixture.server)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("fixture reached Minecraft start"),
+        "{error:#}"
+    );
+    let calls = fixture.calls();
+    let upgrade = calls.find("\"python3\", \"-c\"").unwrap();
+    let release = calls.find("\"import_release\"").unwrap();
+    assert!(upgrade < release);
+    assert_eq!(calls.matches("\"python3\", \"-c\"").count(), 1);
+    assert!(!fixture.root.join("stale-helper").exists());
+}
+
+#[tokio::test]
+async fn restoring_an_older_verified_import_reconciles_its_barrier_before_explicit_start() {
+    let mut fixture = Fixture::new().await;
+    let (job, backup, old_import) = fixture.snapshot(Some("verified"));
+    fixture.server["import_state"] = json!("verified");
+    fixture.server["import_job_id"] = json!(Uuid::new_v4());
+    assert_ne!(fixture.server["import_job_id"], json!(old_import));
+    let current = fixture
+        .root
+        .join("control/imports")
+        .join(fixture.server["import_job_id"].as_str().unwrap());
+    std::fs::create_dir_all(&current).unwrap();
+    std::fs::write(
+        current.join("receipt.json"),
+        json!({"phase":"verified"}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(
+        fixture.root.join("control/import-block.json"),
+        json!({"job_id":fixture.server["import_job_id"]}).to_string(),
+    )
+    .unwrap();
+    std::fs::write(fixture.root.join("snapshot-stale-helper"), "").unwrap();
+    // Restore replay must reconcile the barrier even after it has been released
+    // once. The snapshot itself always retains the old verified import barrier.
+    for _ in 0..2 {
+        let result = fixture
+            .worker
+            .restore(&job, &fixture.binding, &fixture.server, &backup)
+            .await
+            .unwrap();
+        assert_eq!(result["observed"], "stopped");
+        assert!(!fixture.root.join("control/import-block.json").exists());
+        let instance: Value =
+            serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
+                .unwrap();
+        assert_eq!(instance["status"], "Stopped");
+    }
+    let calls = fixture.calls();
+    assert!(!calls.contains("\"import_release\""));
+    assert!(!calls.contains("\"/usr/local/lib/lkjmc/guest.py\", \"start\""));
+    assert!(calls.find("\"snapshot\"").unwrap() < calls.find("\"python3\", \"-c\"").unwrap());
+    assert!(
+        calls.find("\"python3\", \"-c\"").unwrap()
+            < calls.find("\"import_restore_release\"").unwrap()
+    );
+    let error = fixture
+        .worker
+        .start(&fixture.binding, &fixture.server)
+        .await
+        .unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("fixture reached Minecraft start"),
+        "{error:#}"
+    );
+}
+
+#[tokio::test]
+async fn restore_preserves_unverified_barriers_and_powers_off_on_reconciliation_failure() {
+    for phase in [Some("receiving"), Some("committing"), None] {
+        let mut fixture = Fixture::new().await;
+        let (job, backup, old_import) = fixture.snapshot(phase);
+        fixture.server["import_state"] = json!("verified");
+        fixture.server["import_job_id"] = json!(Uuid::new_v4());
+        assert!(
+            fixture
+                .worker
+                .restore(&job, &fixture.binding, &fixture.server, &backup)
+                .await
+                .is_err()
+        );
+        let marker: Value = serde_json::from_slice(
+            &std::fs::read(fixture.root.join("control/import-block.json")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(marker["job_id"], json!(old_import));
+        let instance: Value =
+            serde_json::from_slice(&std::fs::read(fixture.root.join("instance.json")).unwrap())
+                .unwrap();
+        assert_eq!(instance["status"], "Stopped");
+    }
+}
+
+#[tokio::test]
+async fn restore_without_an_import_barrier_succeeds_but_pending_core_imports_are_rejected() {
+    let mut fixture = Fixture::new().await;
+    let (job, backup, _) = fixture.snapshot(Some("verified"));
+    fixture.server["import_state"] = json!("pending");
+    assert!(
+        fixture
+            .worker
+            .restore(&job, &fixture.binding, &fixture.server, &backup)
+            .await
+            .is_err()
+    );
+    assert!(fixture.calls().is_empty());
+    fixture.server["import_state"] = Value::Null;
+    std::fs::remove_file(fixture.root.join("snapshot-control/import-block.json")).unwrap();
+    fixture
+        .worker
+        .restore(&job, &fixture.binding, &fixture.server, &backup)
+        .await
+        .unwrap();
+}
+
+#[tokio::test]
+async fn restore_never_boots_a_snapshot_without_the_disabled_autostart_marker() {
+    let fixture = Fixture::new().await;
+    let (job, backup, _) = fixture.snapshot(Some("verified"));
+    std::fs::write(fixture.root.join("snapshot-no-helper"), "").unwrap();
+    let error = fixture
+        .worker
+        .restore(&job, &fixture.binding, &fixture.server, &backup)
+        .await
+        .unwrap_err();
+    assert!(
+        error.to_string().contains("disabled-autostart"),
+        "{error:#}"
+    );
+    assert!(!fixture.calls().contains("\"start\""));
+    assert!(fixture.root.join("control/import-block.json").exists());
+}
+
+#[tokio::test]
+async fn restore_barrier_release_requires_the_reviewed_helper_and_policy() {
+    let fixture = Fixture::new().await;
+    fixture
+        .worker
+        .ensure_guest(&fixture.binding, &fixture.server)
+        .await
+        .unwrap();
+    std::fs::write(fixture.root.join("stale-helper"), "").unwrap();
+    assert!(
+        fixture
+            .worker
+            .incus
+            .helper(&fixture.binding, "import_restore_release", json!({}))
+            .await
+            .is_err()
+    );
+    let calls = fixture.calls();
+    assert!(calls.contains("\"/usr/bin/sha256sum\""));
+    assert!(!calls.contains("\"import_restore_release\""));
+}

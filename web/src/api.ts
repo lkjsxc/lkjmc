@@ -139,7 +139,27 @@ export async function command(
 export const money = (value: number) =>
   new Intl.NumberFormat(getLocale()).format(value ?? 0);
 export const date = (value: string) =>
-  value ? new Date(value).toLocaleString(getLocale()) : "";
+  value
+    ? new Date(value).toLocaleString(getLocale(), {
+        dateStyle: "medium",
+        timeStyle: "short",
+      })
+    : "";
+/** Compact time for lists and chat: today shows only the time. */
+export const shortDate = (value: string) => {
+  if (!value) return "";
+  const when = new Date(value);
+  const now = new Date();
+  const sameDay = when.toDateString() === now.toDateString();
+  return when.toLocaleString(
+    getLocale(),
+    sameDay
+      ? { timeStyle: "short" }
+      : when.getFullYear() === now.getFullYear()
+        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+        : { dateStyle: "medium", timeStyle: "short" },
+  );
+};
 export const states: Record<string, string> = {
   queued: "text.queued",
   leased: "text.in_progress_c1f88e9d",
@@ -197,6 +217,8 @@ export function jobTitle(job: Data) {
   }
   const names: Record<string, string> = {
     "server.create": "text.create_a_server",
+    "server.import": "hosting.import_title",
+    "server.runtime.metadata": "text.settings",
     "server.start": "text.start_server",
     "server.stop": "text.stop_server",
     "server.logs": "text.read_logs",

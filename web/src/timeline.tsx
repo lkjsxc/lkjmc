@@ -1,6 +1,6 @@
 import { identityEpoch, PrivateCache, unreadable } from "./identity";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, command, date, jobTitle, type Data } from "./api";
+import { api, command, date, shortDate, jobTitle, type Data } from "./api";
 import { useApp } from "./App";
 import { t, renderSystemMessage, message, messageError } from "./i18n";
 import { Empty, Status } from "./ui";
@@ -305,7 +305,10 @@ function ScopedTimeline() {
     go("/timeline?room=" + encodeURIComponent(id));
   };
   return (
-    <div className="timeline-layout">
+    <div
+      className="timeline-layout"
+      data-view={roomFilter ? "conversation" : "list"}
+    >
       <nav className="conversation-list" aria-label={t("text.conversations")}>
         <h2>{t("text.conversations")}</h2>
         <a
@@ -395,6 +398,15 @@ function ScopedTimeline() {
       </nav>
       <section className="timeline-pane" aria-labelledby="timeline-pane-title">
         <header className="timeline-toolbar">
+          {roomFilter && (
+            <a
+              className="button quiet icon-button timeline-back"
+              href="#/timeline"
+              aria-label={t("text.back_to_conversations")}
+            >
+              <span aria-hidden="true">←</span>
+            </a>
+          )}
           <div className="grow">
             <h2 id="timeline-pane-title">{paneTitle}</h2>
             {!selected && (
@@ -489,8 +501,11 @@ function ScopedTimeline() {
                         {item.room_name}
                       </a>
                     )}
-                    <time dateTime={item.created_at}>
-                      {date(item.created_at)}
+                    <time
+                      dateTime={item.created_at}
+                      title={date(item.created_at)}
+                    >
+                      {shortDate(item.created_at)}
                     </time>
                     {!item.deleted_at && item.author === me.account.id && (
                       <details className="context-menu">
@@ -564,7 +579,7 @@ function ScopedTimeline() {
                 <Status value={item.state} />
                 <div className="actions">
                   {item.server_id && (
-                    <a href={`#/servers/${item.server_id}`}>
+                    <a href={`#/hosting/servers/${item.server_id}`}>
                       {t("text.open_server")}
                     </a>
                   )}
@@ -631,16 +646,29 @@ function ScopedTimeline() {
             }}
           >
             <label className="field">
-              {t("text.message")}
+              <span className="composer-label">{t("text.message")}</span>
               <textarea
                 aria-label={t("text.message")}
                 placeholder={t("text.write_a_message")}
                 value={draft}
-                rows={3}
+                rows={1}
                 maxLength={4000}
                 onChange={(e) => {
                   setDraft(e.target.value);
                   drafts.set(draftKey(roomFilter), e.target.value);
+                }}
+                onKeyDown={(e) => {
+                  // Enter sends; Shift+Enter adds a line. IME confirmation
+                  // (Japanese input) must never send a half-written message.
+                  if (
+                    e.key === "Enter" &&
+                    !e.shiftKey &&
+                    !e.nativeEvent.isComposing &&
+                    e.keyCode !== 229
+                  ) {
+                    e.preventDefault();
+                    e.currentTarget.form?.requestSubmit();
+                  }
                 }}
               />
             </label>

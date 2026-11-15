@@ -36,6 +36,8 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       minimum_server_storage_mib:1024,minimum_server_memory_mib:512,minimum_server_cpu_millis:1000,server_cpu_step_millis:1000,
       can_create:true,creation_blocked_reason:null,
     },
+    importReport: {state:null,job_id:null,identities:[]},
+    presets: [{ software: "paper", version: "1.21.11", java: 21 }],
     csrf: "fixture",
     requests: [],
     failures: {},
@@ -92,6 +94,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
     players: 0,
     last_observed_at: new Date().toISOString(),
     capabilities: { proxy_join: true, bedrock: true },
+    listing: { description:null, category:"other", min_version:null, loader:null, loader_version:null, modpack:null, requires_client_mods:false, vanilla_client:true, direct_address:null, bedrock:true, connection_mode:"proxy", proxy_address:null },
     members: [
       {
         account_id: aid,
@@ -351,6 +354,11 @@ export async function mountFixture(context, { language = "en", width } = {}) {
         state.server.visibility = c.visibility;
         return json({ result: { updated: true } });
       }
+      if (c.type === "server_runtime_metadata") {
+        state.server.listing = {...state.server.listing, description:c.description, category:c.category,modpack:c.modpack ? {name:c.modpack.name,version:c.modpack.version,link:c.modpack.url} : null};
+        state.server.idle_seconds = c.idle_seconds;
+        return json({result:{server_id:c.id}});
+      }
       if (c.type === "server_create") return json({result:{server_id:otherSid,state:"queued"}});
       if (
         [
@@ -503,6 +511,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       const expedition = state.expeditions.find(entry => entry.id === id) ?? Object.values(state.expeditionPages).flatMap(page=>page.expeditions ?? []).find(entry=>entry.id === id);
       return expedition ? json({expedition}) : error("Not found",404);
     }
+    if (p.endsWith("/import-report")) return json(state.importReport);
     if (p.startsWith("/api/v1/servers/")) {
       const server = p.includes(otherSid)
         ? { ...state.server, id: otherSid, name: "Second server" }
@@ -536,7 +545,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       return json({
         minimum_storage_mib: state.hosting.minimum_server_storage_mib,
         hosting:state.hosting,
-        presets: [{ software: "paper", version: "1.21.11", java: 21 }],
+        presets: state.presets,
       });
     if (p === "/api/v1/view/social" && url.searchParams.get("section") === "teams")
       return json({teams:[team],contribution_team_id:teamId});

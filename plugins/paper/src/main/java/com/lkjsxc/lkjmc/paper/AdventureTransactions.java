@@ -273,8 +273,7 @@ final class AdventureTransactions {
             for (Player p : List.copyOf(world.getPlayers())) {
               if (p.isDead()) p.spigot().respawn();
               if (p.isDead())
-                p.kick(
-                    ctx.text(
+                p.kick(ctx.screen(
                         p.getUniqueId(),
                         "text.the_adventure_has_ended_reconnect_to_return_to_the_survival_world"));
               else if (p.getWorld().equals(world)) spawns.returnFromEnd(p, "adventure_closed");
@@ -480,15 +479,15 @@ final class AdventureTransactions {
         if (bucket < warned.getOrDefault(key, Long.MAX_VALUE)) {
           warned.put(key, bucket);
           p.sendMessage(
-              net.kyori.adventure.text.Component.text(
+              Chat.line(
+                  com.lkjsxc.lkjmc.common.Tone.WARN,
                   Messages.text(
                       CoreClient.string(ctx.session(p.getUniqueId()), "language", "en"),
                       "text.the_expedition_ends_in_about_0_minutes_collect_dropped_393cf0e5b3",
                       Math.max(1, (seconds + 59) / 60))));
         }
       } catch (Exception e) {
-        p.kick(
-            ctx.text(
+        p.kick(ctx.screen(
                 p.getUniqueId(),
                 "text.the_adventure_state_could_not_be_verified_recovering_yo_1374b9cffb"));
       }

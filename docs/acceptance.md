@@ -11,6 +11,17 @@ web state tests, browser fixtures, real Core/browser integration, and actual
 Paper/Velocity protocol scenarios. The protocol lane also exercises Expedition
 entry/return and crash recovery. Its Java clients use offline development identities.
 
+The validation gate and secret classifier remain baked into the pinned image.
+The exact dependency-checksum baseline is read from the clean checked-out commit's
+`ops/ci/secret-policy.json`, so reviewed policy changes take effect without leaving
+the gate on an old baked baseline. Rebuild the validation image when adopting this
+policy loader; repository edits cannot update an already-running image's gate or
+classifier.
+
+Fresh protocol rigs install the generated lobby datapack only after its manifest
+and checksum match. The network scenario loads and places that template before
+admitting its first player; an existing world without that fixture is refused.
+
 Failed runs retain a separate private diagnostic artifact for seven days. It
 contains bounded, redacted browser and game test log tails; session files,
 credentials, configuration, databases, and worlds are not uploaded. Successful

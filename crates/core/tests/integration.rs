@@ -16,6 +16,7 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 include!("cases/backup_policy.rs");
+include!("cases/imports.rs");
 include!("cases/identity_social.rs");
 include!("cases/deployment.rs");
 include!("cases/pages.rs");
@@ -26,6 +27,7 @@ include!("cases/notifications.rs");
 include!("cases/timeline.rs");
 include!("cases/server_tools.rs");
 include!("cases/runtime.rs");
+include!("cases/server_runtimes.rs");
 include!("cases/join.rs");
 include!("cases/expeditions.rs");
 include!("cases/teams.rs");

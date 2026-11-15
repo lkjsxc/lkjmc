@@ -12,7 +12,7 @@ import shutil
 import subprocess
 import tempfile
 import time
-from secret_policy import classify
+from secret_policy import classify, load_policy
 
 root = Path.cwd()
 assert os.getuid() != 0, 'CI must run without root'
@@ -55,8 +55,7 @@ def scan(name, source, historical):
     with (private / (name + '.log')).open('wb') as log:
         result = subprocess.run(args + [str(source)], env=env, stdout=log, stderr=subprocess.STDOUT)
     assert result.returncode in [0, 1] and report.is_file(), 'Secret scanner did not finish'
-    proof = classify(json.loads(report.read_text()),
-        json.loads(Path('/opt/ci/lkjmc/secret-policy.json').read_text()), source, historical)
+    proof = classify(json.loads(report.read_text()), load_policy(root), source, historical)
     summary['checks'].append({'name': name, 'passed': True, **proof})
     print(name + ': passed (reviewed public dependency checksums only)', flush=True)
 

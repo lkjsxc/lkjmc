@@ -69,10 +69,10 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         'can_administer',(s.owner=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
           OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1 AND role='administrator')
           OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1 AND administrator)),
-        'active_operation',(SELECT jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase'),'can_inspect',(j.actor=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)))
+        'active_operation',(SELECT jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase','bytes_done',j.progress->'bytes_done','bytes_total',j.progress->'bytes_total','percent',j.progress->'percent'),'can_inspect',(j.actor=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)))
           FROM jobs j WHERE j.server_id=s.id AND j.worker='host' AND j.state IN ('queued','leased','waiting')
             AND j.kind NOT IN ('server.logs','server.files','server.file.read') ORDER BY j.created_at,j.id LIMIT 1))
-        || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection) ELSE '{}'::jsonb END
+        || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection,'runtime_ref',CASE WHEN s.runtime IS NOT NULL THEN concat(s.runtime->>'software',':',s.runtime->>'version',':',s.runtime->>'loader_version') END,'import_state',s.import_state) ELSE '{}'::jsonb END
       FROM servers s WHERE s.visibility='public' OR s.owner=$1
         OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
         OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
@@ -86,6 +86,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         server["status"] = serde_json::to_value(crate::server_tools::server_status(server))
             .map_err(Error::internal)?;
         server["observed"] = server["status"]["game_state"].clone();
+        server["listing"] = crate::server_listing::project(server);
     }
     Ok(servers)
 }

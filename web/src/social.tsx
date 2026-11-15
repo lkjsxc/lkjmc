@@ -243,13 +243,20 @@ export function Social({ data }: { data: Data }) {
               </ul>
             </section>
           ) : (
-            <button
-              className="primary"
-              disabled={isWorking("party_create")}
-              onClick={() => act("party_create")}
-            >
-              {t("text.create_party")}
-            </button>
+            <div className="party-empty">
+              <p>
+                {t(
+                  "text.you_are_not_in_a_party_a_party_keeps_friends_together_w_6aa049f18a",
+                )}
+              </p>
+              <button
+                className="primary"
+                disabled={isWorking("party_create")}
+                onClick={() => act("party_create")}
+              >
+                {t("text.create_party")}
+              </button>
+            </div>
           )}
         </PageBlock>
       </div>

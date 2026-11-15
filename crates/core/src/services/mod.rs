@@ -1,3 +1,5 @@
+mod direct;
+pub use direct::route as direct_route;
 mod backup;
 mod backup_policy;
 pub(crate) use backup_policy::queue as queue_official_backup;
@@ -226,6 +228,12 @@ pub async fn ack(
             ));
         }
         settlement::failure(&mut tx, id, actor, server, &kind, &payload).await?;
+        if kind == "server.start"
+            && request.result["effect"] == "rolled_back"
+            && request.result["observed"] == "stopped"
+        {
+            sqlx::query("UPDATE servers SET desired='stopped',observed='stopped',last_observed_at=now(),empty_since=NULL WHERE id=$1").bind(server).execute(&mut *tx).await?;
+        }
     }
     if service.role == "host"
         && matches!(
@@ -374,7 +382,13 @@ pub async fn observe(
     service: Service,
     Json(request): Json<Observation>,
 ) -> Result<Json<Value>> {
-    if service.role != "host" && service.role != "proxy" && request.server_id != service.server_id {
+    if !matches!(
+        service.role.as_str(),
+        "host" | "proxy" | "official" | "lobby"
+    ) || service.role != "host"
+        && service.role != "proxy"
+        && request.server_id != service.server_id
+    {
         return Err(Error::forbidden());
     }
     if request.players < 0
@@ -400,7 +414,7 @@ pub async fn observe(
     sqlx::query("INSERT INTO observations(credential,payload) VALUES($1,$2) ON CONFLICT(credential) DO UPDATE SET payload=$2,observed_at=now()").bind(service.id).bind(&request.metrics).execute(&mut *tx).await?;
     if let Some(server) = request.server_id {
         if let Some(observed) = request.observed {
-            sqlx::query("UPDATE servers SET observed=$2,players=$3,last_observed_at=now(),empty_since=CASE WHEN $3>0 THEN NULL ELSE coalesce(empty_since,now()) END,address=coalesce($4,address) WHERE id=$1").bind(server).bind(observed).bind(request.players).bind(request.address).execute(&mut *tx).await?;
+            sqlx::query("UPDATE servers SET observed=$2,players=$3,last_observed_at=now(),empty_since=CASE WHEN $2<>'running' OR $3>0 THEN NULL ELSE coalesce(empty_since,now()) END,address=coalesce($4,address) WHERE id=$1").bind(server).bind(observed).bind(request.players).bind(request.address).execute(&mut *tx).await?;
         }
         if let Some(machine) = request.machine_observed {
             sqlx::query(
@@ -530,7 +544,7 @@ async fn tick(app: &App) -> Result<()> {
         )
         .await?;
     }
-    let idle=sqlx::query("SELECT s.id,coalesce(s.owner,(SELECT id FROM accounts WHERE administrator ORDER BY created_at LIMIT 1)) AS actor FROM servers s WHERE s.kind IN ('official','custom') AND s.observed='running' AND s.desired='running' AND s.players=0 AND s.empty_since<now()-interval '10 minutes' AND s.last_observed_at>now()-interval '45 seconds' AND NOT s.maintenance AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.server_id=s.id AND j.state IN ('queued','leased','waiting')) AND NOT EXISTS(SELECT 1 FROM adventures a WHERE s.kind='official' AND a.state IN ('preparing','activating','active','closing','refunding')) FOR UPDATE OF s SKIP LOCKED").fetch_all(&mut *tx).await?;
+    let idle=sqlx::query("SELECT s.id,coalesce(s.owner,(SELECT id FROM accounts WHERE administrator ORDER BY created_at LIMIT 1)) AS actor FROM servers s WHERE s.kind IN ('official','custom') AND s.observed='running' AND s.desired='running' AND s.players=0 AND s.empty_since<now()-make_interval(secs=>s.idle_seconds) AND s.last_observed_at>now()-interval '45 seconds' AND NOT s.maintenance AND NOT EXISTS(SELECT 1 FROM jobs j WHERE j.server_id=s.id AND j.state IN ('queued','leased','waiting')) AND NOT EXISTS(SELECT 1 FROM adventures a WHERE s.kind='official' AND a.state IN ('preparing','activating','active','closing','refunding')) FOR UPDATE OF s SKIP LOCKED").fetch_all(&mut *tx).await?;
     for row in idle {
         let Some(actor) = row.get::<Option<Uuid>, _>("actor") else {
             continue;

@@ -103,8 +103,7 @@ public final class IdentityTransactions {
               boolean found = false;
               for (UUID nativeId : nativeIds)
                 if (Bukkit.getPlayer(nativeId) instanceof org.bukkit.entity.Player player) {
-                  player.kick(
-                      ctx.text(
+                  player.kick(ctx.screen(
                           player.getUniqueId(),
                           "text.linking_accounts_using_the_selected_game_data_reconnect_d4d6df623a"));
                   found = true;
