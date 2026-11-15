@@ -83,12 +83,13 @@ final class LobbyInstallation {
       throw new IllegalStateException("Lobby structure dimensions differ");
     JsonObject next = permit.deepCopy(); next.addProperty("complete", false);
     JsonArray saved = new JsonArray();
+    Set<Chunk> chunks = new HashSet<>();
     for (int[] b: regions) {
       JsonObject region=new JsonObject(); JsonArray origin=new JsonArray(), size=new JsonArray();
       for (int i=0;i<3;i++) { origin.add(b[i]); size.add(b[i+3]-b[i]+1); }
       region.add("origin", origin); region.add("size", size); saved.add(region);
       for (int x=Math.floorDiv(b[0],16);x<=Math.floorDiv(b[3],16);x++)
-        for (int z=Math.floorDiv(b[2],16);z<=Math.floorDiv(b[5],16);z++) world.getChunkAt(x,z);
+        for (int z=Math.floorDiv(b[2],16);z<=Math.floorDiv(b[5],16);z++) chunks.add(world.getChunkAt(x,z));
     }
     next.add("regions", saved); write(receipt,next);
     // The lobby owns no player property. Replace only template bounds, including its decorative entities.
@@ -101,9 +102,8 @@ final class LobbyInstallation {
     for (int x=-72;x<=72;x+=4) for(int z=-72;z<=72;z+=4)
       for(int y=world.getMinHeight();y<world.getMaxHeight();y+=4) world.setBiome(x,y,z,Biome.PLAINS);
     world.save();
-    // save-all flush waits for native region/entity writes before committing our placement marker.
-    if (!Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "minecraft:save-all flush"))
-      throw new IllegalStateException("Lobby placement flush failed");
+    // Reuse the native save barrier and fsync region/entity/metadata files before committing.
+    WorldDurability.flush(chunks, List.of());
     next.addProperty("complete",true); next.addProperty("template_sha256",digest(nbt));
     JsonArray one = new JsonArray(); one.add(manifest.getAsJsonObject("structure")); next.add("regions",one);
     write(receipt,next);

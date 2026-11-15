@@ -47,6 +47,16 @@ public final class TestFixture extends JavaPlugin {
     if (!java.util.Arrays.equals(first,java.nio.file.Files.readAllBytes(receipt))
         || entities != world.getEntities().size() || sentinel.getType()!=Material.GLASS)
       throw new IllegalStateException("Repeated placement changed world or receipt");
+    // Interrupted placement must clear a partial island without touching its surroundings.
+    var partial = world.getBlockAt(60,100,60);
+    if (partial.getType()!=Material.AIR) throw new IllegalStateException("Fixture partial point is not air");
+    partial.setType(Material.GLASS,false);
+    var pending=JsonParser.parseString(new String(first,java.nio.charset.StandardCharsets.UTF_8)).getAsJsonObject();
+    pending.addProperty("complete",false); java.nio.file.Files.writeString(receipt,pending.toString());
+    install.invoke(null,adapter,world);
+    if (partial.getType()!=Material.AIR || sentinel.getType()!=Material.GLASS
+        || world.getEntities().size()!=entities)
+      throw new IllegalStateException("Interrupted placement left partial blocks or duplicate entities");
     sentinel.setType(Material.AIR,false);
     byte[] bytes=java.nio.file.Files.readAllBytes(template);
     try {

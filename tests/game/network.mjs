@@ -226,6 +226,7 @@ try {
     "initial lobby",
   );
   assert(a.positions.some(p => p.x === 0.5 && p.y === 71 && p.z === 0.5), "exact lobby arrival on the wire");
+  await until(() => Number.isFinite(a.bot.health), "initial health packet");
   const healthBeforeFall = a.bot.health;
   const fallenAfter = a.positions.length;
   await consoleCommand(lobby, `tp ${a.name} 70 46 0`);
