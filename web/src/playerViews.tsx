@@ -82,6 +82,7 @@ function WorldTags({ world }: { world: Data }) {
       )}
       {/* "Modded" beside "Needs mods" says the same thing twice. */}
       {profile.category &&
+        profile.category !== "other" &&
         !(profile.category === "modded" && profile.needsMods) && (
           <span className="tag">{categoryLabel(profile.category)}</span>
         )}
@@ -217,13 +218,7 @@ export function JoinDetails({
           </div>
         )}
       </dl>
-      {!profile.address ? null : inGame && !profile.direct ? (
-        <p className="join-hint">
-          {t(
-            "text.you_are_in_minecraft_now_use_the_button_above_to_travel_here",
-          )}
-        </p>
-      ) : profile.needsMods ? (
+      {!profile.address ? null : profile.needsMods ? (
         <>
           <p className="join-hint">{t("join.mods_lead")}</p>
           <ol className="join-steps">
@@ -266,6 +261,12 @@ export function JoinDetails({
               : t("join.mods_launcher_any")}
           </p>
         </>
+      ) : inGame && !profile.direct ? (
+        <p className="join-hint">
+          {t(
+            "text.you_are_in_minecraft_now_use_the_button_above_to_travel_here",
+          )}
+        </p>
       ) : (
         <JoinSteps
           address={profile.address}

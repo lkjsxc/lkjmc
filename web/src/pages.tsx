@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useApp } from "./App";
-import { jobTitle, api, date, money, type Data } from "./api";
+import { jobTitle, date, money, readJob, type Data } from "./api";
 import {
   t,
   message,
@@ -9,7 +9,9 @@ import {
   translateError,
 } from "./i18n";
 import { CopyAddress, Empty, ModsTag, Status } from "./ui";
-import { jobTarget } from "./jobs";
+import { jobTarget, terminal } from "./jobs";
+import { deletions } from "./serverSettings";
+import { RetainedServers } from "./serverBackups";
 import { HostingRuntimeBadge, hostingStatus } from "./hostingStatus";
 import {
   family,
@@ -68,10 +70,93 @@ export function PageNavigation({ data }: { data: Data }) {
     </nav>
   );
 }
+/** A server on its way out: no tools, only what is happening to it. */
+function DeletingRow({
+  server,
+  onSettled,
+}: {
+  server: Data;
+  onSettled: () => void;
+}) {
+  const { showJob } = useApp();
+  const id: string = server.delete_job_id;
+  const [state, setState] = useState<string>(
+    server.active_operation?.state ?? "queued",
+  );
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const job = document.hidden ? null : await readJob(id);
+        if (!alive) return;
+        if (job) setState(job.state);
+        if (job && terminal(job.state)) {
+          const known = deletions.get(server.id);
+          deletions.set(server.id, {
+            job: id,
+            name: known?.name ?? server.name,
+            backup: known?.backup ?? job.result?.backup?.verified === true,
+            state: job.state,
+            error: job.error,
+          });
+          return onSettled();
+        }
+      } catch {
+        /* Members who did not start the deletion follow the list instead. */
+      }
+      if (alive) timer = setTimeout(poll, 2500);
+    }
+    void poll();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [id]);
+  const known = deletions.get(server.id);
+  return (
+    <li className="server-row deleting" aria-busy="true">
+      <div className="card-head">
+        <h2>{server.name}</h2>
+        <span className="status status-stopping">{t("hosting.deleting")}</span>
+      </div>
+      <progress aria-label={t("hosting.deleting")} />
+      <p>
+        {t(
+          state === "queued"
+            ? "hosting.delete_queued"
+            : known?.backup === false
+              ? "hosting.delete_running_no_backup"
+              : "hosting.delete_running",
+        )}
+      </p>
+      {(server.active_operation?.can_inspect || known) && (
+        <button
+          className="small"
+          onClick={() =>
+            showJob(id, { kind: "server.delete", server_name: server.name })
+          }
+        >
+          {t("text.view_details")}
+        </button>
+      )}
+    </li>
+  );
+}
 export function ManagedList({ data }: { data: Data }) {
-  const { me, showToast } = useApp();
+  const { me, showToast, showJob, refresh } = useApp();
+  const [, settle] = useState(0);
   const hosting = data.hosting;
   const servers: Data[] = data.servers ?? [];
+  const retained: Data[] = Array.isArray(data.retained) ? data.retained : [];
+  const finished = [...deletions].filter(
+    ([id, entry]) =>
+      entry.state && !servers.some((s) => s.id === id && s.delete_job_id),
+  );
+  const forget = (id: string) => {
+    deletions.delete(id);
+    settle((value) => value + 1);
+  };
   const canCreate = hosting?.can_create === true;
   const create = canCreate ? (
     <a className="button primary" href="#/hosting/servers/new">
@@ -102,9 +187,57 @@ export function ManagedList({ data }: { data: Data }) {
           {creationReason(hosting)}
         </p>
       )}
+      {finished.map(([id, entry]) =>
+        entry.state === "succeeded" ? (
+          <p className="notice deletion-result" role="status" key={id}>
+            <span>
+              {t(
+                entry.backup
+                  ? "hosting.deleted_with_backup"
+                  : "hosting.deleted_without_backup",
+                { name: entry.name },
+              )}
+            </span>
+            <button className="small quiet" onClick={() => forget(id)}>
+              {t("hosting.dismiss")}
+            </button>
+          </p>
+        ) : (
+          <p className="error deletion-result" role="alert" key={id}>
+            <span>
+              {t("hosting.delete_failed", { name: entry.name })}{" "}
+              {entry.error ? translateError(entry.error) : ""}
+            </span>
+            <button
+              onClick={() =>
+                showJob(entry.job, {
+                  kind: "server.delete",
+                  server_name: entry.name,
+                })
+              }
+            >
+              {t("text.view_details")}
+            </button>
+            <button onClick={() => forget(id)}>
+              {t("text.dismiss_error")}
+            </button>
+          </p>
+        ),
+      )}
       {servers.length ? (
         <ul className="server-cards">
           {servers.map((server) => {
+            if (server.delete_job_id)
+              return (
+                <DeletingRow
+                  key={server.id}
+                  server={server}
+                  onSettled={() => {
+                    settle((value) => value + 1);
+                    refresh();
+                  }}
+                />
+              );
             const status = hostingStatus(server);
             const profile = joinProfile(server, me.game_address);
             const playing =
@@ -161,6 +294,17 @@ export function ManagedList({ data }: { data: Data }) {
           {create}
         </div>
       )}
+      <RetainedServers
+        retained={retained}
+        opened={
+          finished.find(
+            ([id, entry]) =>
+              entry.state === "succeeded" &&
+              entry.backup &&
+              retained.some((r) => r.id === id),
+          )?.[0]
+        }
+      />
       <HostingAllowance hosting={hosting} />
     </section>
   );

@@ -112,7 +112,7 @@ export function Teams({ data }: { data: Data }) {
       {route.section === "team" && (
         <>
           <div className="team-overview-grid">
-            <Card title={team.name}>
+            <Card quiet title={team.name}>
               <a href={"#/timeline?room=" + team.room_id}>
                 {t("text.team_chat")}
               </a>
@@ -137,7 +137,7 @@ export function Teams({ data }: { data: Data }) {
         <TeamMembers key={team.id} data={data} />
       )}
       {route.section === "team-settings" && (
-        <Card title={t("text.settings")}>
+        <Card quiet title={t("text.settings")}>
           <p>{t("team.permissions_intro")}</p>
           {leader && <p>{t("team.leader_leave_note")}</p>}
           <div className="actions">

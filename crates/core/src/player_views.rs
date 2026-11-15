@@ -72,7 +72,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         'active_operation',(SELECT jsonb_build_object('id',j.id,'kind',j.kind,'state',j.state,'progress',jsonb_build_object('phase',j.progress->'phase','bytes_done',j.progress->'bytes_done','bytes_total',j.progress->'bytes_total','percent',j.progress->'percent'),'can_inspect',(j.actor=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)))
           FROM jobs j WHERE j.server_id=s.id AND j.worker='host' AND j.state IN ('queued','leased','waiting')
             AND j.kind NOT IN ('server.logs','server.files','server.file.read') ORDER BY j.created_at,j.id LIMIT 1))
-        || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection,'runtime_ref',CASE WHEN s.runtime IS NOT NULL THEN concat(s.runtime->>'software',':',s.runtime->>'version',':',s.runtime->>'loader_version') END,'import_state',s.import_state) ELSE '{}'::jsonb END
+        || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection,'runtime_ref',CASE WHEN s.runtime IS NOT NULL THEN concat(s.runtime->>'software',':',s.runtime->>'version',':',s.runtime->>'loader_version') END,'import_state',s.import_state,'delete_job_id',s.delete_job_id) ELSE '{}'::jsonb END
       FROM servers s WHERE s.deleted_at IS NULL AND (s.visibility='public' OR s.owner=$1
         OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
         OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)

@@ -3780,3 +3780,595 @@ caption {
   font-size: 22px;
   color: var(--text);
 }
+
+/* ---------- Server settings ---------- */
+.settings-general {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.settings-general h2,
+.setting-head h2 {
+  margin-bottom: 14px;
+  font-size: 16px;
+}
+.settings-general .hosting-details {
+  margin-top: 20px;
+}
+.hosting-tools > .task-tabs {
+  margin: -8px 0 0;
+  align-self: flex-start;
+}
+.unsaved-dot {
+  width: 7px;
+  height: 7px;
+  margin-left: 6px;
+  border-radius: 50%;
+  background: var(--dot-busy);
+}
+.restart-notice,
+.deletion-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  margin: 0;
+}
+.restart-notice {
+  background: var(--warning-soft);
+}
+.restart-notice p {
+  margin: 0;
+}
+.restart-notice small {
+  display: block;
+  color: var(--muted);
+}
+.deletion-result {
+  margin-bottom: 16px;
+}
+.deletion-result > span {
+  flex: 1 1 240px;
+}
+.danger-zone {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  margin-top: 24px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.danger-zone > small {
+  color: var(--muted);
+}
+.danger-zone > button {
+  margin-left: -10px;
+}
+.delete-confirm {
+  flex: 1 1 100%;
+  padding: 14px 16px 16px;
+  border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+  border-radius: var(--r);
+  background: var(--danger-soft);
+}
+.delete-confirm h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.delete-confirm p {
+  margin: 0 0 12px;
+  font-size: 14px;
+}
+.delete-confirm .field {
+  margin-bottom: 12px;
+}
+.delete-confirm .check-field > span > small {
+  display: block;
+  color: var(--muted);
+}
+.delete-confirm .actions {
+  margin-top: 4px;
+}
+.danger-text {
+  color: var(--danger-text);
+}
+
+.hosting-tool.settings-document {
+  display: flex;
+  flex-direction: column;
+  /* The save bar is the card's own bottom edge. */
+  padding-bottom: 0;
+}
+.setting-rows {
+  display: flex;
+  flex-direction: column;
+}
+.setting-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  align-items: center;
+  gap: 2px 16px;
+  min-height: 52px;
+  padding: 6px 0 6px 10px;
+  border-top: 1px solid var(--border);
+  border-left: 2px solid transparent;
+  margin-left: -12px;
+}
+.setting-rows > .setting-row:first-child {
+  border-top: 0;
+}
+.setting-row.changed {
+  border-left-color: var(--dot-busy);
+}
+.setting-row.removed {
+  color: var(--muted);
+}
+.setting-row.removed .setting-name {
+  text-decoration: line-through;
+}
+.setting-name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 500;
+}
+.setting-name code {
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+.setting-name code:only-child {
+  color: var(--text);
+  font-size: 13.5px;
+}
+.setting-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  min-width: 0;
+}
+.setting-control > input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  margin: 9px auto 9px 0;
+}
+.setting-control > span {
+  margin-right: auto;
+  font-size: 14px;
+}
+.setting-control .remove {
+  width: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  color: var(--subtle);
+  font-size: 18px;
+  line-height: 1;
+}
+.setting-control .remove:hover {
+  color: var(--danger-text);
+}
+.setting-row .field-error,
+.setting-add .field-error {
+  grid-column: 1 / -1;
+}
+.field-error {
+  display: block;
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+[aria-invalid="true"] {
+  border-color: var(--danger) !important;
+}
+.setting-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin: 24px 0 6px;
+}
+.settings-document > div > .setting-head:first-child {
+  margin-top: 0;
+}
+.setting-head h2,
+.setting-head .field {
+  margin-bottom: 0;
+}
+.setting-head input[type="search"] {
+  flex: 0 1 240px;
+  min-height: 36px;
+}
+.setting-head .field {
+  flex: 0 1 320px;
+}
+.setting-none,
+.setting-unrecorded p {
+  margin: 12px 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.setting-add {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 4px 12px;
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+}
+.setting-add .field {
+  margin-bottom: 0;
+}
+.heap-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 260px));
+  gap: 0 16px;
+}
+.heap-field > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 92px;
+  gap: 6px;
+}
+.heap-field .field-error {
+  margin-top: 0;
+}
+textarea.jvm-flags {
+  font-size: 13.5px;
+  line-height: 1.6;
+  white-space: pre;
+  overflow-x: auto;
+}
+.jvm-flags + small {
+  display: block;
+  margin: 6px 0 0;
+}
+.merge-notice {
+  background: var(--warning-soft);
+}
+.merge-notice p {
+  margin: 0 0 8px;
+}
+.merge-notice ul {
+  margin: 0 0 8px;
+  padding: 0;
+  list-style: none;
+}
+.merge-notice li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  padding: 6px 0;
+  border-top: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
+}
+.merge-notice li > span {
+  flex: 1 1 200px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.save-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 5;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 20px -20px 0;
+  padding: 12px 20px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 var(--r-lg) var(--r-lg);
+  background: var(--surface);
+}
+.save-bar > p[role="status"] {
+  flex: 1 1 160px;
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+.save-bar > p[role="status"] small {
+  display: block;
+}
+.save-bar > .error {
+  flex: 1 1 100%;
+  order: -1;
+  margin: 0 0 4px;
+}
+.managed-lead {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.override-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.override-table th,
+.override-table td {
+  padding: 9px 12px 9px 0;
+  border-top: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.override-table thead th {
+  border-top: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.override-table tbody th {
+  font-weight: 500;
+}
+.override-table tbody th small {
+  display: block;
+  color: var(--muted);
+  font-weight: 400;
+}
+.override-unset {
+  color: var(--muted);
+}
+.import-overrides .override-table {
+  margin-top: 8px;
+}
+.console-reason {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+.console-command {
+  flex-wrap: wrap;
+}
+
+/* ---------- Backups ---------- */
+.backup-head {
+  align-items: center;
+}
+.backup-head > p {
+  margin: 0;
+}
+.backup-list,
+.retained-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.backup-row {
+  padding: 12px 0;
+  border-top: 1px solid var(--border);
+}
+.backup-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+.backup-main .grow {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.backup-main .grow strong,
+.backup-main .grow small {
+  display: block;
+}
+.backup-main .grow strong {
+  font-variant-numeric: tabular-nums;
+}
+.backup-main small,
+.backup-note {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.backup-unrestorable {
+  max-width: 28ch;
+  text-align: right;
+}
+.backup-note {
+  margin: 6px 0 0;
+}
+.row-confirm {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.row-confirm p {
+  margin: 0;
+  font-size: 14px;
+}
+.row-confirm .actions {
+  margin-top: 10px;
+}
+.row-confirm .error {
+  margin: 10px 0 0;
+}
+.retained {
+  margin-top: 28px;
+}
+.retained h2 {
+  margin-bottom: 8px;
+  font-size: 15px;
+}
+.retained-list > li {
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+.retained-list > li + li {
+  margin-top: 8px;
+}
+.retained-list summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+  min-height: 48px;
+  padding: 12px 16px;
+  cursor: pointer;
+}
+.retained-list summary::before {
+  content: "›";
+  color: var(--muted);
+  transition: transform 0.12s ease;
+}
+.retained-list details[open] > summary::before {
+  transform: rotate(90deg);
+}
+.retained-list summary small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.retained-list details > :not(summary) {
+  margin: 0 16px 12px;
+}
+.retained-list .backup-row:last-child {
+  padding-bottom: 4px;
+}
+.server-cards > li.deleting {
+  background: var(--surface-2);
+}
+.server-cards > li.deleting progress {
+  width: 100%;
+}
+.server-cards > li.deleting p {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.server-cards > li.deleting button {
+  align-self: flex-start;
+  margin-top: 4px;
+}
+
+@media (max-width: 1100px) {
+  .settings-general {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .setting-row {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 10px 0 10px 10px;
+  }
+  .setting-row:has(input[type="checkbox"]) {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .setting-control > input[type="checkbox"] {
+    margin: 9px 0;
+  }
+  .setting-add,
+  .heap-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+  .setting-head input[type="search"],
+  .setting-head .field {
+    flex: 1 1 100%;
+  }
+  .save-bar {
+    /* Clear the fixed navigation at the bottom of a phone. */
+    bottom: calc(62px + env(safe-area-inset-bottom));
+    margin: 16px -16px 0;
+    padding: 10px 16px;
+  }
+  .save-bar > p[role="status"] {
+    flex-basis: 72px;
+  }
+  .backup-head {
+    flex-direction: row;
+  }
+  .backup-main {
+    flex-wrap: wrap;
+  }
+  .backup-main .grow {
+    flex-basis: 100%;
+  }
+  .backup-unrestorable {
+    max-width: none;
+    text-align: left;
+  }
+  .override-table thead {
+    display: none;
+  }
+  .override-table,
+  .override-table tbody,
+  .override-table tr,
+  .override-table th,
+  .override-table td {
+    display: block;
+  }
+  .override-table tr {
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+  }
+  .override-table tbody tr:first-child {
+    border-top: 0;
+  }
+  .override-table th,
+  .override-table td {
+    padding: 2px 0;
+    border: 0;
+  }
+  .override-table td::before {
+    content: attr(data-label) " ";
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+}
+
+/* ---------- Small corrections ---------- */
+.hosting-logs .tool-toolbar {
+  align-items: flex-end;
+}
+.hosting-logs .tool-toolbar .field {
+  margin-bottom: 0;
+}
+.hosting-logs .tool-toolbar + * {
+  margin-top: 12px;
+}
+.hosting-member-table .action-form button[type="submit"] {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+/* Work of unknown length: a quiet moving bar, still when motion is reduced. */
+progress:indeterminate {
+  background: linear-gradient(
+      90deg,
+      transparent 0 35%,
+      var(--accent) 35% 65%,
+      transparent 65%
+    )
+    0 0 / 300% 100% var(--surface-2);
+  animation: progress-slide 1.6s linear infinite;
+}
+progress:indeterminate::-webkit-progress-bar {
+  background: transparent;
+}
+progress:indeterminate::-moz-progress-bar {
+  background: transparent;
+}
+@keyframes progress-slide {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: 0 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  progress:indeterminate {
+    animation: none;
+    background-position: 50% 0;
+  }
+}

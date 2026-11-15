@@ -43,7 +43,8 @@ test("category badges localize every Core category and follow live language chan
     ["minigames", "Minigames", "ミニゲーム"],
     ["modded", "Modded", "MOD入り"],
     ["community", "Community", "コミュニティ"],
-    ["other", "Other worlds", "その他のワールド"],
+    // "Other" says nothing about a world, so its card ends on the software.
+    ["other", "Plugins", "プラグイン"],
   ];
   const description = "Player-authored survival / 日本語の紹介";
   state.worlds = categories.map(([category], index) => ({
@@ -607,7 +608,7 @@ test("server settings save the exact pack reference through the implemented meta
         },
       },
     ]);
-  await expect(page.locator(".settings-join")).toContainText(
-    "Community Create 6.0.10",
-  );
+  await expect(
+    page.getByRole("region", { name: "How players join", exact: true }),
+  ).toContainText("Community Create 6.0.10");
 });

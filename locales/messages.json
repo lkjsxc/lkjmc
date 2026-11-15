@@ -8111,5 +8111,550 @@
     "params": [
       "count"
     ]
+  },
+  "hosting.restore_job": {
+    "source": "Restore as a new server",
+    "params": []
+  },
+  "hosting.delete_job": {
+    "source": "Delete server",
+    "params": []
+  },
+  "hosting.undo": {
+    "source": "Undo",
+    "params": []
+  },
+  "hosting.dismiss": {
+    "source": "Dismiss",
+    "params": []
+  },
+  "hosting.settings_general": {
+    "source": "General",
+    "params": []
+  },
+  "hosting.settings_game": {
+    "source": "Game",
+    "params": []
+  },
+  "hosting.settings_startup": {
+    "source": "Startup",
+    "params": []
+  },
+  "hosting.settings_files": {
+    "source": "Config files",
+    "params": []
+  },
+  "hosting.settings_managed": {
+    "source": "Managed",
+    "params": []
+  },
+  "hosting.settings_server": {
+    "source": "Server",
+    "params": []
+  },
+  "hosting.settings_not_set": {
+    "source": "not set",
+    "params": []
+  },
+  "hosting.settings_too_long": {
+    "source": "Too long.",
+    "params": []
+  },
+  "hosting.settings_range": {
+    "source": "Enter a whole number from {min} to {max}.",
+    "params": [
+      "max",
+      "min"
+    ]
+  },
+  "hosting.settings_choice": {
+    "source": "Use one of: {options}.",
+    "params": [
+      "options"
+    ]
+  },
+  "hosting.settings_level_name": {
+    "source": "Use a folder name inside the server, such as world.",
+    "params": []
+  },
+  "hosting.settings_whole_number": {
+    "source": "Enter a whole number above 0.",
+    "params": []
+  },
+  "hosting.settings_heap_limit": {
+    "source": "At most {limit} MiB fits this server.",
+    "params": [
+      "limit"
+    ]
+  },
+  "hosting.settings_heap_order": {
+    "source": "Initial memory cannot exceed the maximum.",
+    "params": []
+  },
+  "hosting.settings_heap_once": {
+    "source": "Set memory with the two fields above, not here.",
+    "params": []
+  },
+  "hosting.settings_flag_dash": {
+    "source": "Each line is one flag starting with “-”: {flag}",
+    "params": [
+      "flag"
+    ]
+  },
+  "hosting.settings_flag_managed": {
+    "source": "{flag} is set by lkjmc and cannot be used here.",
+    "params": [
+      "flag"
+    ]
+  },
+  "hosting.settings_name_invalid": {
+    "source": "Enter a property name without spaces or “=”.",
+    "params": []
+  },
+  "hosting.settings_name_managed": {
+    "source": "lkjmc sets this property; it cannot be changed here.",
+    "params": []
+  },
+  "hosting.settings_name_exists": {
+    "source": "This property is already listed.",
+    "params": []
+  },
+  "hosting.restart_stopped": {
+    "source": "Saved settings take effect when Minecraft starts.",
+    "params": []
+  },
+  "hosting.restart_running": {
+    "source": "Saved settings take effect after a restart: stop Minecraft, then start it.",
+    "params": []
+  },
+  "hosting.restart_revisions": {
+    "source": "Saved revision {saved} · in use {applied}",
+    "params": [
+      "applied",
+      "saved"
+    ]
+  },
+  "hosting.delete_open": {
+    "source": "Delete this server",
+    "params": []
+  },
+  "hosting.delete_close_files": {
+    "source": "Close Files before deleting.",
+    "params": []
+  },
+  "hosting.delete_creating": {
+    "source": "Wait until the server has been created.",
+    "params": []
+  },
+  "hosting.delete_busy": {
+    "source": "The server is busy with another task. Try again when it finishes.",
+    "params": []
+  },
+  "hosting.delete_title": {
+    "source": "Delete {name}?",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_effect": {
+    "source": "The server, its files and its address are removed.",
+    "params": []
+  },
+  "hosting.delete_effect_running": {
+    "source": "Players are disconnected, then the server, its files and its address are removed.",
+    "params": []
+  },
+  "hosting.delete_backup": {
+    "source": "Keep a final backup",
+    "params": []
+  },
+  "hosting.delete_backup_hint": {
+    "source": "It can be restored later as a new server.",
+    "params": []
+  },
+  "hosting.delete_type_name": {
+    "source": "Type {name} to delete without a backup",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_loss": {
+    "source": "Without a backup the world cannot be recovered.",
+    "params": []
+  },
+  "hosting.delete_submit": {
+    "source": "Delete server",
+    "params": []
+  },
+  "hosting.delete_forever": {
+    "source": "Delete without a backup",
+    "params": []
+  },
+  "hosting.settings_unrecorded": {
+    "source": "This server's game settings are not recorded yet. They appear here after an import; until then, edit server.properties in Files.",
+    "params": []
+  },
+  "hosting.settings_close_files": {
+    "source": "Close Files to save.",
+    "params": []
+  },
+  "hosting.settings_wait": {
+    "source": "Saving is available when the current task finishes.",
+    "params": []
+  },
+  "hosting.settings_merged_overlap": {
+    "source": "Someone else saved settings while you were editing. Their changes are included; where you both changed a setting, yours is kept:",
+    "params": []
+  },
+  "hosting.settings_merged": {
+    "source": "Someone else saved settings while you were editing. Their changes are included with yours; review and save again.",
+    "params": []
+  },
+  "hosting.settings_theirs_mine": {
+    "source": "theirs {theirs} · yours {mine}",
+    "params": [
+      "mine",
+      "theirs"
+    ]
+  },
+  "hosting.settings_use_theirs": {
+    "source": "Use theirs",
+    "params": []
+  },
+  "hosting.settings_invalid_count": {
+    "source": "{count} to fix before saving",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_unsaved": {
+    "source": "{count} unsaved",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_saved": {
+    "source": "Saved",
+    "params": []
+  },
+  "hosting.settings_discarded": {
+    "source": "Changes discarded",
+    "params": []
+  },
+  "hosting.settings_busy": {
+    "source": "Not saved: the server is busy with another task or its files are open. Your edits are kept; try again shortly.",
+    "params": []
+  },
+  "hosting.settings_refused": {
+    "source": "Not saved: a value is outside what this server accepts. Check the values you changed.",
+    "params": []
+  },
+  "hosting.settings_discard": {
+    "source": "Discard",
+    "params": []
+  },
+  "hosting.settings_save": {
+    "source": "Save settings",
+    "params": []
+  },
+  "hosting.settings_removed": {
+    "source": "Removed",
+    "params": []
+  },
+  "hosting.settings_remove": {
+    "source": "Remove {name}",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.settings_all": {
+    "source": "Other properties ({count})",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_filter": {
+    "source": "Filter settings",
+    "params": []
+  },
+  "hosting.settings_no_match": {
+    "source": "No setting matches.",
+    "params": []
+  },
+  "hosting.settings_add_name": {
+    "source": "New property",
+    "params": []
+  },
+  "hosting.settings_add_value": {
+    "source": "Value",
+    "params": []
+  },
+  "hosting.settings_add": {
+    "source": "Add",
+    "params": []
+  },
+  "hosting.settings_unit": {
+    "source": "{name} unit",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.settings_jvm_unrecorded": {
+    "source": "The startup arguments are not recorded; Minecraft keeps using its current ones.",
+    "params": []
+  },
+  "hosting.settings_jvm_set": {
+    "source": "Set startup arguments",
+    "params": []
+  },
+  "hosting.settings_heap_initial": {
+    "source": "Initial memory (-Xms)",
+    "params": []
+  },
+  "hosting.settings_heap_maximum": {
+    "source": "Maximum memory (-Xmx)",
+    "params": []
+  },
+  "hosting.settings_heap_help": {
+    "source": "Up to {limit} MiB of this server's {memory} MiB can go to Minecraft.",
+    "params": [
+      "limit",
+      "memory"
+    ]
+  },
+  "hosting.settings_flags": {
+    "source": "Other JVM flags",
+    "params": []
+  },
+  "hosting.settings_flags_hint": {
+    "source": "One flag per line.",
+    "params": []
+  },
+  "hosting.settings_number": {
+    "source": "Enter a number.",
+    "params": []
+  },
+  "hosting.settings_json": {
+    "source": "Enter a valid JSON value.",
+    "params": []
+  },
+  "hosting.settings_no_files": {
+    "source": "No configuration files are recorded for this server.",
+    "params": []
+  },
+  "hosting.settings_empty_file": {
+    "source": "This file has no settings.",
+    "params": []
+  },
+  "hosting.override_hidden": {
+    "source": "hidden",
+    "params": []
+  },
+  "hosting.override_setting": {
+    "source": "Setting",
+    "params": []
+  },
+  "hosting.override_imported": {
+    "source": "Imported",
+    "params": []
+  },
+  "hosting.override_in_use": {
+    "source": "In use",
+    "params": []
+  },
+  "hosting.override_lead": {
+    "source": "lkjmc sets the address, ports, RCON, sign-in and proxy forwarding itself.",
+    "params": []
+  },
+  "hosting.override_no_import": {
+    "source": "No import has been verified here, so nothing was replaced.",
+    "params": []
+  },
+  "hosting.override_none": {
+    "source": "The import needed no replacements.",
+    "params": []
+  },
+  "hosting.override_title": {
+    "source": "Settings replaced by lkjmc",
+    "params": []
+  },
+  "hosting.property_motd": {
+    "source": "Server list message",
+    "params": []
+  },
+  "hosting.property_difficulty": {
+    "source": "Difficulty",
+    "params": []
+  },
+  "hosting.property_gamemode": {
+    "source": "Game mode",
+    "params": []
+  },
+  "hosting.property_max_players": {
+    "source": "Maximum players",
+    "params": []
+  },
+  "hosting.property_pvp": {
+    "source": "Player combat",
+    "params": []
+  },
+  "hosting.property_hardcore": {
+    "source": "Hardcore",
+    "params": []
+  },
+  "hosting.property_whitelist": {
+    "source": "Whitelist only",
+    "params": []
+  },
+  "hosting.property_view_distance": {
+    "source": "View distance (chunks)",
+    "params": []
+  },
+  "hosting.property_simulation_distance": {
+    "source": "Simulation distance (chunks)",
+    "params": []
+  },
+  "hosting.property_spawn_protection": {
+    "source": "Spawn protection (blocks)",
+    "params": []
+  },
+  "hosting.choice_peaceful": {
+    "source": "Peaceful",
+    "params": []
+  },
+  "hosting.choice_easy": {
+    "source": "Easy",
+    "params": []
+  },
+  "hosting.choice_normal": {
+    "source": "Normal",
+    "params": []
+  },
+  "hosting.choice_hard": {
+    "source": "Hard",
+    "params": []
+  },
+  "hosting.choice_survival": {
+    "source": "Survival",
+    "params": []
+  },
+  "hosting.choice_creative": {
+    "source": "Creative",
+    "params": []
+  },
+  "hosting.choice_adventure": {
+    "source": "Adventure",
+    "params": []
+  },
+  "hosting.choice_spectator": {
+    "source": "Spectator",
+    "params": []
+  },
+  "hosting.restore_open": {
+    "source": "Open the new server",
+    "params": []
+  },
+  "hosting.restore_as_new": {
+    "source": "Restore as a new server",
+    "params": []
+  },
+  "hosting.restore_unavailable": {
+    "source": "Saved without its settings, so it cannot become a server",
+    "params": []
+  },
+  "hosting.restore_started": {
+    "source": "A private server is being created from this backup.",
+    "params": []
+  },
+  "hosting.restore_confirm": {
+    "source": "Creates a private server from {date}. This server is not changed.",
+    "params": [
+      "date"
+    ]
+  },
+  "hosting.restore_confirm_deleted": {
+    "source": "Creates a private server from {date}.",
+    "params": [
+      "date"
+    ]
+  },
+  "hosting.restore_submit": {
+    "source": "Create server",
+    "params": []
+  },
+  "hosting.backup_count": {
+    "source": "{count} backups",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.retained_title": {
+    "source": "Deleted servers",
+    "params": []
+  },
+  "hosting.retained_unnamed": {
+    "source": "Deleted server",
+    "params": []
+  },
+  "hosting.retained_meta": {
+    "source": "Deleted {date} · {backups}",
+    "params": [
+      "backups",
+      "date"
+    ]
+  },
+  "hosting.deleting": {
+    "source": "Deleting",
+    "params": []
+  },
+  "hosting.delete_queued": {
+    "source": "Waiting for the host to begin.",
+    "params": []
+  },
+  "hosting.delete_running": {
+    "source": "Stopping Minecraft, saving the final backup, then removing the server.",
+    "params": []
+  },
+  "hosting.delete_running_no_backup": {
+    "source": "Stopping Minecraft, then removing the server.",
+    "params": []
+  },
+  "hosting.deleted_with_backup": {
+    "source": "{name} was deleted. Its final backup is kept below.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.deleted_without_backup": {
+    "source": "{name} was deleted.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_failed": {
+    "source": "{name} was not deleted.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.deleted_result_backup": {
+    "source": "The server was deleted. Its final backup is kept.",
+    "params": []
+  },
+  "hosting.deleted_result": {
+    "source": "The server was deleted.",
+    "params": []
+  },
+  "hosting.restored_result": {
+    "source": "The backup was restored as a new server. Start it when you are ready.",
+    "params": []
+  },
+  "hosting.console_needs_running": {
+    "source": "Commands can be sent while Minecraft is running.",
+    "params": []
+  },
+  "hosting.backup_count_one": {
+    "source": "1 backup",
+    "params": []
   }
 }

@@ -806,6 +806,17 @@ async fn deletion_is_fenced_idempotent_retains_backup_and_releases_quota(pool: P
         run(&app, &owner, command.clone()).await["job_id"],
         queued["job_id"]
     );
+    // The inventory keeps the fenced server visible with the job that is deleting it.
+    let deleting = lkjmc_core::player_views::servers(&app, &owner, true)
+        .await
+        .unwrap();
+    assert_eq!(deleting[0]["delete_job_id"], queued["job_id"]);
+    assert_eq!(
+        lkjmc_core::server_lifecycle::retained(&app.db, owner.id)
+            .await
+            .unwrap(),
+        json!([])
+    );
     assert!(
         commands::execute(
             &app,
@@ -851,6 +862,18 @@ async fn deletion_is_fenced_idempotent_retains_backup_and_releases_quota(pool: P
         .await
         .unwrap();
     assert!(list.is_empty());
+    // Only the owner (or a platform administrator) sees the tombstone's retained backup.
+    let retained = lkjmc_core::server_lifecycle::retained(&app.db, owner.id)
+        .await
+        .unwrap();
+    assert_eq!(retained[0]["id"], json!(server));
+    assert_eq!(retained[0]["backups"], 1);
+    assert_eq!(
+        lkjmc_core::server_lifecycle::retained(&app.db, other.id)
+            .await
+            .unwrap(),
+        json!([])
+    );
     assert!(
         lkjmc_core::hosting::wake(&mut app.db.acquire().await.unwrap(), owner.id, server)
             .await

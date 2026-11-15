@@ -216,8 +216,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
   const route = resolveRoute(page);
   // Directory navigation changes the file selection, not the authorized server
   // resource. Keeping this key stable preserves drafts and file-read lifetimes.
-  const resourceKey =
-    route.section === "manage-files" ? page.split("?")[0] : page;
+  const resourceKey = ["manage-files", "manage-settings"].includes(
+    route.section,
+  )
+    ? page.split("?")[0]
+    : page;
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(

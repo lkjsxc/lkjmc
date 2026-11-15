@@ -1141,7 +1141,9 @@ test("Hosting exposes coarse operations without granting access to another actor
     name: "Current operation",
     exact: true,
   });
-  await expect(operation.getByRole("heading")).toHaveText("Restore a backup");
+  await expect(operation.getByRole("heading")).toHaveText(
+    "Restore as a new server",
+  );
   await expect(
     operation.getByRole("button", { name: "View details", exact: true }),
   ).toHaveCount(0);

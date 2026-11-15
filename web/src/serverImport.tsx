@@ -4,6 +4,7 @@ import { useApp } from "./App";
 import { t, messageError } from "./i18n";
 import { CopyAddress, Status } from "./ui";
 import { runtimeLabel } from "./serverProfile";
+import { Overrides } from "./serverSettings";
 
 const GIB = 1073741824;
 const activeStates = ["queued", "leased", "waiting"];
@@ -161,7 +162,6 @@ export function BulkImport({ server }: { server: Data }) {
   }
   return (
     <section className="hosting-tool hosting-import">
-      <p className="import-lead">{t("hosting.import_transport")}</p>
       <ol className="import-stages" aria-label={t("text.progress")}>
         {[
           "hosting.import_stage_prepare",
@@ -343,6 +343,15 @@ export function BulkImport({ server }: { server: Data }) {
               </li>
             ))}
           </ul>
+        </details>
+      )}
+      {!!report?.verification?.overrides?.length && (
+        <details className="import-identities import-overrides">
+          <summary>
+            {t("hosting.override_title")} (
+            {report.verification.overrides.length})
+          </summary>
+          <Overrides overrides={report.verification.overrides} />
         </details>
       )}
     </section>

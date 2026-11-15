@@ -165,3 +165,9 @@ pub async fn backups(
     let list:Value=sqlx::query_scalar("SELECT coalesce(jsonb_agg(jsonb_build_object('id',id,'state',state,'pinned',pinned,'created_at',created_at,'completed_at',completed_at) ORDER BY created_at DESC),'[]') FROM backups WHERE server_id=$1 AND kind='server'").bind(id).fetch_one(&app.db).await?;
     Ok(axum::Json(json!({"server_id":id,"backups":list})))
 }
+
+/// Deleted servers whose retained backups their owner or a platform administrator
+/// can still restore. The tombstone is renamed, so the name comes from the backup.
+pub async fn retained(db: &sqlx::PgPool, actor: Uuid) -> Result<Value> {
+    Ok(sqlx::query_scalar("SELECT coalesce(jsonb_agg(jsonb_build_object('id',s.id,'deleted_at',s.deleted_at,'name',(SELECT b.manifest->'configuration'->>'name' FROM backups b WHERE b.server_id=s.id AND b.kind='server' AND b.state='ready' ORDER BY b.created_at DESC LIMIT 1),'backups',(SELECT count(*) FROM backups b WHERE b.server_id=s.id AND b.kind='server' AND b.state='ready')) ORDER BY s.deleted_at DESC,s.id),'[]') FROM servers s WHERE s.deleted_at IS NOT NULL AND s.kind='custom' AND (s.owner=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)) AND EXISTS(SELECT 1 FROM backups b WHERE b.server_id=s.id AND b.kind='server' AND b.state='ready')").bind(actor).fetch_one(db).await?)
+}
