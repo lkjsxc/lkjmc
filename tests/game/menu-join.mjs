@@ -62,7 +62,7 @@ export async function playerMenuChecks(c, { until, session }) {
   await choose("Create party", "campfire");
   await until(() => contents() && contents().slots.slice(0,45).some(item => item?.name === "player_head" && itemText(item).includes(c.name)), "created party displays member without a name prompt",15000);
   assert(!itemText(contents().slots.slice(0,45)).includes("Ready for expedition"));
-  await choose("Party name", "name_tag");
+  await choose(msg("text.party_name"), "name_tag");
   await until(() => !bot.currentWindow, "later party naming prompt");
   const renamed = "Together " + c.name;
   bot.chat(renamed);
@@ -70,7 +70,7 @@ export async function playerMenuChecks(c, { until, session }) {
   await main(); await choose("People", "armor_stand"); await menu("People");
   await choose("Party", "campfire"); await menu(renamed);
   assert(contents().slots.slice(0,45).some(item => item?.name === "player_head"), "the sole party opens directly, not through another party card");
-  await choose("Leave party", "oak_door"); await menu("Leave");
+  await choose("Leave party", "oak_door"); await menu(msg("text.leave"));
   await choose("Confirm", "lime_concrete"); await menu("Party");
   await until(() => contents() && contents().slots.slice(0,45).some(item => itemText(item).includes("Create party")), "party leave completes");
   await main();
@@ -132,7 +132,7 @@ export async function smpMenuChecks(c, { until }) {
   assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes("Help"), "The nonfunctional Help entry is retired");
   await bot.clickWindow(10, 0, 0);
   await menu("Homes");
-  assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes("Protect this chunk"), "Homes has no land controls");
+  assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes(msg("text.protect_this_chunk")), "Homes has no land controls");
   await bot.clickWindow(49, 0, 0);
   await menu("lkjmc");
   await bot.clickWindow(13, 0, 0);
@@ -366,7 +366,7 @@ export async function sameWorldPlayerChecks(a, b, { until, session, api }) {
   b.bot.chat("/menu"); await menu(bContents,"lkjmc");
   await choose(b.bot,bContents,"Timeline","writable_book"); await menu(bContents,"Timeline");
   await choose(b.bot,bContents,"Invitations","bell"); await menu(bContents,"Invitations");
-  await choose(b.bot,bContents,a.name,"player_head"); await menu(bContents,"Respond to invitation");
+  await choose(b.bot,bContents,a.name,"player_head"); await menu(bContents,msg("text.respond_to_invitation"));
   assert((await readInvites()).some(item => item.id === invite.id),"opening a request does not silently accept it");
   await choose(b.bot,bContents,"Decline","gray_dye");
   await until(async () => !(await readInvites()).some(item => item.id === invite.id),"decline resolves exactly the shown request",15000);

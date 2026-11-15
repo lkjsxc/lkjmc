@@ -2,6 +2,7 @@
 // network.mjs supplies its guarded, isolated fixture SQL and authenticated API.
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
+import { msg } from "./messages.mjs";
 import { observeMenuContents } from "./menu-join.mjs";
 
 export async function teamMenuChecks(c, { until, session, submit, api, fixtureSql }) {
@@ -92,10 +93,10 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   console.log("Native team collection precedes its distinct Create action across all pages");
   await openTeams();
   await choose(extra.at(-1).name, "white_banner"); await menu(extra.at(-1).name);
-  assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes("Invite member")), "Selected team's permissions control invitations");
+  assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes(msg("text.invite_member"))), "Selected team's permissions control invitations");
   await openTeams();
   await choose(prefix + "Alpha", "white_banner"); await menu(prefix + "Alpha");
-  for (const label of ["Invite member", "Transfer leadership", "Disband team"])
+  for (const label of [msg("text.invite_member"), msg("text.transfer_leadership"), "Disband team"])
     assert(contents().slots.slice(0, 45).some(item => itemText(item).includes(label)), "Leader action is scoped: " + label);
   assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes("Leave team")), "Leader must transfer or disband");
   await choose("Members and permissions", "book"); await menu("Members and permissions");
@@ -110,21 +111,21 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
     "Permission change does not alter the same player's role in another team");
   await openTeams();
   await choose(prefix + "Beta", "white_banner"); await menu(prefix + "Beta");
-  await choose("Contribution team", "experience_bottle"); await menu("Update contribution team");
+  await choose("Contribution team", "experience_bottle"); await menu(msg("game.teams.contribution_confirm"));
   await confirm();
   await until(async () => (await teams()).contribution_team_id === beta.team_id, "Native explicit contribution selection");
   await menu("Teams");
   await choose("Contribution team", "experience_bottle"); await menu("Contribution team");
-  await choose("No team", "gray_dye"); await menu("Update contribution team"); await confirm();
+  await choose("No team", "gray_dye"); await menu(msg("game.teams.contribution_confirm")); await confirm();
   await until(async () => (await teams()).contribution_team_id === null, "Native no-team contribution choice");
   await menu("Teams");
   await choose(restricted.name, "white_banner"); await menu(restricted.name);
-  await choose("Contribution team", "experience_bottle"); await menu("Update contribution team"); await confirm();
+  await choose("Contribution team", "experience_bottle"); await menu(msg("game.teams.contribution_confirm")); await confirm();
   await until(async () => (await teams()).contribution_team_id === restricted.id, "Contribution can select a membership without build rights");
   await menu("Teams");
 
   bot.chat("/claim"); await menu("Land");
-  await choose("Protect this chunk", "oak_fence"); await menu("Choose land owner");
+  await choose(msg("text.protect_this_chunk"), "oak_fence"); await menu(msg("game.land.choose_owner"));
   const ownerItems = contents().slots.slice(0, 45);
   for (const name of [personal, prefix + "Alpha", prefix + "Beta"])
     assert(ownerItems.some(item => itemText(item).includes(name)), "Every eligible personal/team owner is visible: " + name);
@@ -132,7 +133,7 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   await choose(prefix + "Beta", "white_banner");
   await until(() => !bot.currentWindow, "Private claim-name input");
   const claimName = prefix + "Claim";
-  bot.chat(claimName); await menu("Protect this chunk");
+  bot.chat(claimName); await menu(msg("text.protect_this_chunk"));
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes("Owner: " + prefix + "Beta")), "Confirmation names the chosen owner, independently of contributions");
   await choose("Cancel", "red_concrete");
   assert(!(await view("life")).claims.some(claim => claim.name === claimName), "Cancelling the scoped claim has no effect");
@@ -140,7 +141,7 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   bot.chat("/menu"); await menu("lkjmc");
   await choose("Market", "emerald"); await menu("Market");
   await choose(prefix + "Listing", "emerald"); await menu(prefix + "Listing");
-  await choose("Buy", "emerald"); await menu("Choose buyer");
+  await choose("Buy", "emerald"); await menu(msg("game.market.choose_buyer"));
   const buyers = contents().slots.slice(0, 45);
   assert(buyers.some(item => itemText(item).includes(personal)) && buyers.some(item => itemText(item).includes(prefix + "Beta")), "Personal and authorized team wallets are offered");
   assert(!buyers.some(item => itemText(item).includes(prefix + "Alpha")), "Seller is excluded from buyer choices");
@@ -150,16 +151,16 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   await choose("Cancel", "red_concrete");
   assert((await view("market")).listings.some(item => item.id === listing), "Cancelled purchase preserves listing and balances");
   bot.chat("/menu"); await menu("lkjmc"); await choose("Market", "emerald"); await menu("Market");
-  await choose("Deposit held item", "chest"); await menu("Choose asset owner");
+  await choose(msg("text.deposit_held_item"), "chest"); await menu(msg("game.market.choose_deposit_owner"));
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes(prefix + "Beta")), "Authorized team asset owner is selectable");
   assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes(restricted.name)), "Deposit selector requires the actual owner's sell permission");
   await choose(prefix + "Beta", "white_banner"); await until(() => !bot.currentWindow, "Private deposit-name input");
-  bot.chat(prefix + "Deposit"); await menu("Deposit item");
+  bot.chat(prefix + "Deposit"); await menu(msg("text.deposit_item"));
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes("Owner: " + prefix + "Beta")), "Deposit confirmation preserves selected team ownership");
   await choose("Cancel", "red_concrete");
   bot.chat("/menu"); await menu("lkjmc"); await choose("Market", "emerald"); await menu("Market");
   await choose(prefix + "ReadOnly", "barrel"); await menu(prefix + "ReadOnly");
-  for (const denied of ["Create listing", "Collect into inventory"])
+  for (const denied of ["Create listing", msg("text.collect_into_inventory")])
     assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes(denied)), "Stored asset permission remains owner-scoped: " + denied);
 
   bot.chat("/menu"); await menu("lkjmc");

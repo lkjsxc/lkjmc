@@ -154,6 +154,20 @@ Names and descriptions written by owners are cut with `…` wherever a line may
 not grow (`Lines.clip`): form buttons and titles, the line above the hotbar, the
 arrival title, the tab list, menu item names and one-line descriptions in chat.
 
+The team, party, land, market, timeline and expedition menus take their copy
+from the same overlay. Nouns stay the Web's (チーム, パーティー, 土地, 保護,
+マーケット, 預ける, 梱包, 出品, 所有者, 遠征, 会話, 公式SMP, 生活ワールド); the
+sentences around them are plain. Timeline's second entry is 招待とお知らせ in
+the game, and every "see the details" line names that path. A confirmation's
+title is the question (このホームを消しますか？) and its buttons are
+決定する/やめる. An item that only shows a state says how to change it; a list
+with nothing in it says how to get the first item (conversations, invitations
+and activity, handing over leadership, a listing nobody may buy); an owner
+with no land allowance left says so and how to earn more. Amounts carry their
+unit (`120 コイン`, `2 / 4 チャンク`), and a price or amount that is not a
+number is answered with one line asking for digits. Clickable states carry a
+click line (releasing a protection, switching a permission).
+
 The lobby greets a first-time player with three lines and a title, and every
 later arrival with one line. Walking up to a lectern shows what it lists and how
 to open it (tap on Bedrock), at most every ten seconds. A player whose game

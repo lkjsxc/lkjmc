@@ -1,5 +1,6 @@
 // Actual command/menu movement through the guarded loopback protocol rig.
 import assert from "node:assert/strict";
+import { msg } from "./messages.mjs";
 import { observeMenuContents } from "./menu-join.mjs";
 
 export async function teleportChecks(a, b, c, { until, api, session, submit, job, consoleCommand, official }) {
@@ -41,7 +42,7 @@ export async function teleportChecks(a, b, c, { until, api, session, submit, job
   const aId=(await session(a)).account_id;
   const here=await until(async()=>(await pending()).find(item=>item.sender===aId && item.teleport_here),"direction-specific request",15000);
   await until(()=>b.messages.some(message=>message.includes(a.name) && message.includes("asks you to teleport to them")),"recipient receives direction and requester",15000);
-  b.bot.chat(`/lkjmc tp-request ${here.id}`); await menu(bView,"Respond to invitation");
+  b.bot.chat(`/lkjmc tp-request ${here.id}`); await menu(bView,msg("text.respond_to_invitation"));
   assert((await pending()).some(item=>item.id===here.id),"notification opens a decision rather than accepting");
   assert(b.bot.entity.position.distanceTo(originB)<4,"recipient has not moved before accepting");
   const beforeHere=await knownJobs(b);
