@@ -23,10 +23,20 @@ public final class DirectoryRowsTest {
     var row = DirectoryRows.row("en", "survival", entry(sleeping, "java", "1.21.4", null));
     check(row.action() == DirectoryRows.Action.JOIN, "sleeping world joins");
     check(row.icon().equals("GRASS_BLOCK"), "category icon");
-    check(row.description().contains("Asleep"), "asleep wording");
-    check(row.description().contains("Java  ·  Bedrock"), "client badges");
-    check(row.hint().equals("Click to join"), "join hint");
+    check(row.description().startsWith("Asleep\n"), "the state comes first, named as on the Web");
+    check(row.description().contains("Survival · Java · Bedrock"), "category and editions");
+    check(row.hint().equals("Click to wake it and join. Takes a minute or two"), "wake hint");
     check(!row.description().contains("game."), "no raw ids");
+
+    var starting =
+        DirectoryRows.row(
+            "ja",
+            null,
+            entry(sleeping.replace("\"stopped\"", "\"starting\""), "java", "1.21.4", null));
+    check(starting.action() == DirectoryRows.Action.JOIN, "a world that is starting can be picked");
+    check(starting.description().startsWith("起動中\n"), "starting state");
+    check(starting.hint().equals("クリックで参加。起動が終わりしだい移動します"), "starting hint");
+    check(!starting.description().contains("サバイバル"), "a lectern does not repeat its district");
 
     String neo =
         "{\"id\":\"n\",\"name\":\"Sky\",\"version\":\"1.21.1\",\"observed\":\"running\",\"players\":3,"
@@ -34,36 +44,69 @@ public final class DirectoryRowsTest {
             + "\"loader\":\"neoforge\",\"loader_version\":\"21.1.77\"}}";
     var modded = DirectoryRows.row("en", "modded", entry(neo, "java", null, null));
     check(modded.action() == DirectoryRows.Action.INFO, "modded opens instructions, never joins");
-    check(modded.description().contains("Needs mods: NeoForge 21.1.77"), "modded badge");
+    check(modded.description().contains("Needs NeoForge 21.1.77"), "modded badge");
     check(modded.description().contains("3 online"), "player count");
     check(!modded.description().contains("Bedrock"), "modded is not offered to Bedrock");
 
-    var asleepBedrock =
+    var javaOnly =
         DirectoryRows.row(
             "en",
             "survival",
             entry(
                 sleeping.replace("\"bedrock\":true", "\"bedrock\":false"), "bedrock", null, null));
     check(
-        asleepBedrock.action() == DirectoryRows.Action.NONE
-            && asleepBedrock.icon().equals("GRAY_DYE"),
+        javaOnly.action() == DirectoryRows.Action.NONE && javaOnly.icon().equals("GRAY_DYE"),
         "Java-only world is disabled for Bedrock");
-    check(asleepBedrock.description().contains("Java only"), "Java only wording");
+    check(javaOnly.description().startsWith("Java Edition only"), "Java only wording");
+    check(javaOnly.hint().contains("Bedrock cannot join"), "a closed row says why");
 
     var ja = DirectoryRows.row("ja", "survival", entry(sleeping, "java", "1.21.4", null));
-    check(ja.hint().equals("クリックして参加") && ja.description().contains("サバイバル"), "Japanese rows");
+    check(
+        ja.hint().equals("クリックで起動して参加。1〜2分かかります")
+            && ja.description().startsWith("休止中\n")
+            && ja.description().contains("サバイバル · Java版 · 統合版"),
+        "Japanese rows");
 
     var here = DirectoryRows.row("en", "survival", entry(sleeping, "java", "1.21.4", "a"));
     check(
-        here.action() == DirectoryRows.Action.NONE && here.hint().equals("You are here"),
+        here.action() == DirectoryRows.Action.NONE
+            && here.description().startsWith("You are here")
+            && here.hint().equals("You are already in Survival."),
         "current world");
+
+    var longName =
+        DirectoryRows.row(
+            "ja",
+            null,
+            entry(
+                sleeping.replace("\"Survival\"", "\"" + "長い名前".repeat(20) + "\""),
+                "java",
+                "1.21.4",
+                null));
+    check(longName.title().endsWith("…") && longName.title().length() <= 20, "long names are cut");
 
     var ordered =
         DirectoryRows.rows(
-            "en", List.of(entry(neo, "java", null, null), entry(sleeping, "java", "1.21.4", null)));
+            "en",
+            List.of(entry(neo, "java", null, null), entry(sleeping, "java", "1.21.4", null)),
+            true);
     check(
         ordered.get(0).title().equals("Survival") && ordered.get(1).title().equals("Sky"),
         "category order");
+
+    // The lobby: three lines the very first time, one after that, and only what works here.
+    for (String language : List.of("ja", "en")) {
+      check(GameText.greeting(language, true).size() == 3, "first greeting");
+      List<String> back = GameText.greeting(language, false);
+      check(back.size() == 1 && back.get(0).contains("/worlds"), "returning greeting");
+      check(GameText.helpText(language, false).stream().noneMatch(l -> l.contains("/home")), "lobby help");
+      check(GameText.helpText(language, true).stream().anyMatch(l -> l.contains("/hub")), "world help");
+      check(!GameText.rescued(language, true).equals(GameText.rescued(language, false)), "rescue");
+    }
+    check(GameText.lectern("ja", "survival", true).equals("サバイバルのワールド · 書見台をタップ"), "tap");
+    check(GameText.lectern("en", "modded", false).equals("Modded worlds · right-click the lectern"), "click");
+    check(GameText.languageHint("en", "ja").contains("/lkjmc language"), "language hint");
+    check(GameText.languageHint("ja", "ja") == null && GameText.languageHint("en", "fr") == null, "no hint");
 
     check(
         Lines.wrap("one two three four five six seven eight nine ten eleven twelve").size() == 2,

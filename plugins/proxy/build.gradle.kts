@@ -53,3 +53,12 @@ val checkPing = tasks.register<JavaExec>("checkPing") {
     mainClass.set("com.lkjsxc.lkjmc.proxy.PingTest")
 }
 tasks.check { dependsOn(checkPing) }
+
+// What players read from the proxy, as plain lines. `-Psurfaces=<file>` writes them out for review.
+val checkNotices = tasks.register<JavaExec>("checkNotices") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.proxy.NoticesTest")
+    providers.gradleProperty("surfaces").orNull?.let { systemProperty("surfaces", it) }
+}
+tasks.check { dependsOn(checkNotices) }

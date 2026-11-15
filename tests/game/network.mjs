@@ -12,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import mineflayer from "mineflayer";
 import minecraftProtocol from "minecraft-protocol";
 import { protocolDatabase, protocolSql } from "./scope.mjs";
+import { msg } from "./messages.mjs";
 import { playerMenuChecks, smpMenuChecks, launcherChecks, sleepingJoinChecks, failedJoinChecks, timeoutJoinChecks, sameWorldPlayerChecks } from "./menu-join.mjs";
 import { teamMenuChecks } from "./teams.mjs";
 import { teleportChecks } from "./teleports.mjs";
@@ -357,16 +358,13 @@ try {
     "en",
     "player menu must restore the selected English language",
   );
-  const catalog = JSON.parse(
-    await fs.readFile(path.join(root, "locales/en.json"), "utf8"),
-  );
-  assert.equal(typeof catalog[combatMessageId], "string");
+  const combatNotice = msg(combatMessageId);
   try {
     await until(
       () =>
         a.messages
           .slice(combatMessageStart)
-          .some((m) => m.includes(catalog[combatMessageId])),
+          .some((m) => m.includes(combatNotice)),
       "localized native combat departure rejection notice",
       15000,
     );

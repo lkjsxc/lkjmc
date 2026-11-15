@@ -43,6 +43,20 @@ public final class InitialConnectionTest {
             response.write(body);
           }
         });
+    var cancelled = new java.util.concurrent.atomic.AtomicInteger();
+    view.createContext(
+        "/internal/v1/game/route",
+        exchange -> {
+          JsonObject request = com.google.gson.JsonParser.parseString(
+              new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8))
+              .getAsJsonObject();
+          if (!request.get("join_phase").getAsString().equals("cancel"))
+            throw new AssertionError("Hub must cancel through the authoritative route");
+          byte[] body = ("{\"cancelled\":" + cancelled.get() + "}")
+              .getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, body.length);
+          try (var response = exchange.getResponseBody()) { response.write(body); }
+        });
     view.start();
     try (CoreClient core =
         new CoreClient(URI.create("http://127.0.0.1:" + view.getAddress().getPort()), credential)) {
@@ -53,6 +67,10 @@ public final class InitialConnectionTest {
         check(
             core, language, "java", false, true, "text.the_lobby_is_unavailable_please_reconnect");
         check(core, language, "java", true, true, null);
+        cancelled.set(1);
+        checkHub(core, language, true);
+        cancelled.set(0);
+        checkHub(core, language, false);
       }
     } finally {
       view.stop(0);
@@ -141,8 +159,10 @@ public final class InitialConnectionTest {
       } else {
         Component expected =
             Chat.screen(
-                Messages.text(language, "game.disconnect.title"),
-                Messages.text(language, expectedId));
+                Messages.text(language, "game.screen.refused"),
+                expectedId.equals("game.modded.bedrock")
+                    ? Messages.text(language, expectedId, "Modded world")
+                    : Messages.text(language, expectedId));
         if (!expected.equals(disconnected.get()))
           throw new AssertionError(
               "Wrong disconnect screen for "
@@ -159,6 +179,42 @@ public final class InitialConnectionTest {
       ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "io").get(plugin)).close();
       ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "timers").get(plugin))
           .close();
+    }
+  }
+
+  /** A queued move may not have an action bar yet, or may have lost its progress projection. */
+  private static void checkHub(CoreClient core, String language, boolean pending) throws Exception {
+    UUID playerId = UUID.randomUUID(), lobby = UUID.randomUUID();
+    var received = new java.util.concurrent.CompletableFuture<Component>();
+    Player player = stub(Player.class, (object, method, args) -> switch (method.getName()) {
+      case "getUniqueId" -> playerId;
+      case "sendMessage" -> { received.complete((Component) args[0]); yield null; }
+      default -> throw new AssertionError("Unexpected Player call: " + method.getName());
+    });
+    LkjmcProxy plugin = new LkjmcProxy(stub(ProxyServer.class,
+        (object, method, args) -> { throw new AssertionError("Hub must not initiate another move"); }),
+        stub(Logger.class, (object, method, args) -> null), Path.of(System.getProperty("java.io.tmpdir")));
+    try {
+      field(LkjmcProxy.class, "core").set(plugin, core);
+      field(LkjmcProxy.class, "lobby").set(plugin, lobby);
+      map(plugin, "languages").put(playerId, language);
+      Class<?> type = Class.forName(LkjmcProxy.class.getName() + "$Session");
+      var constructor = type.getDeclaredConstructor(Player.class, JsonObject.class);
+      constructor.setAccessible(true);
+      Object session = constructor.newInstance(player, CoreClient.object(
+          "account_id", UUID.randomUUID(), "session_id", UUID.randomUUID()));
+      field(type, "serverId").set(session, lobby);
+      map(plugin, "sessions").put(playerId, session);
+      var hub = LkjmcProxy.class.getDeclaredMethod("hub", Player.class);
+      hub.setAccessible(true);
+      hub.invoke(plugin, player);
+      Component result = received.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      Component expected = Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, Messages.text(language,
+          pending ? "text.travel_cancelled_choose_a_server_when_you_are_ready" : "game.hub.already"));
+      if (!expected.equals(result)) throw new AssertionError("Hub ignored an unpainted move");
+    } finally {
+      ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "io").get(plugin)).close();
+      ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "timers").get(plugin)).close();
     }
   }
 

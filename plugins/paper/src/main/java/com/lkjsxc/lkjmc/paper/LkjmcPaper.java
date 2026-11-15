@@ -293,9 +293,9 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
   private Component loginMessage(UUID nativeId, String id) {
     JsonObject cached = sessions.get(nativeId);
     String language = cached == null ? "en" : CoreClient.string(cached, "language", "en");
-    return Chat.screen(
-        com.lkjsxc.lkjmc.common.Messages.text(language, "game.disconnect.title"),
-        com.lkjsxc.lkjmc.common.Messages.text(language, id));
+    // Players reach a backend only through the proxy, which passes this on as "message from
+    // <world>" on one chat line (or as the whole screen at first login): one sentence, no title.
+    return Component.text(com.lkjsxc.lkjmc.common.Messages.text(language, id), Chat.BODY);
   }
 
   @EventHandler(priority = EventPriority.LOWEST)
@@ -358,11 +358,8 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
         fatal("Inventory reconciliation failed", error);
         return;
       }
-    // The proxy already greets players who arrive in a world; only the lobby needs a tip.
-    if (!official())
-      e.getPlayer()
-          .sendMessage(
-              say(e.getPlayer().getUniqueId(), "text.welcome_to_lkjmc_use_menu_to_open_the_menu"));
+    // The proxy already greets players who arrive in a world; only the lobby orients them.
+    if (!official() && lobbyHooks != null) lobbyHooks.greet(e.getPlayer());
     if (!official()) {
       e.getPlayer().setGameMode(GameMode.ADVENTURE);
       e.getPlayer().setInvulnerable(true);
@@ -445,6 +442,11 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     } catch (Exception e) {
       return false;
     }
+  }
+
+  @Override
+  public boolean proxyDirectory(Player player, String district) {
+    return departures != null && departures.directory(player, district);
   }
 
   @Override

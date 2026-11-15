@@ -116,14 +116,53 @@ must stay in step (`tests/ci/test_locales.py`, `MessagesTest`).
 
 Every chat line is `lkjmc » <symbol> text`, built from one place per adapter
 (`Chat`) with the tones in `common/Tone`: info, success, wait, warning, error.
-The symbol means colour is never the only signal. Disconnects and refused logins
-use a title, a blank line and one plain sentence saying what to do. Players never
-see IDs, session or lease words, or raw exception text; unknown errors show the
-localized "something went wrong" line with a short reference.
+The symbol means colour is never the only signal, and every hue sits next to one
+of the sixteen classic colours so Bedrock shows the same meaning. Disconnects and
+refused logins use a title, a blank line and one plain sentence saying what to
+do; before the first login, when the account language is unknown, the screen is
+written in every language. Players never see IDs, session or lease words, or raw
+exception text; unknown errors show the localized "something went wrong" line
+with a short reference.
 
-Commands: `/worlds` lists the worlds the player may see with status (open,
-asleep, starting, here, Java only, needs mods) and a clickable name;
-`/go <name>` joins by name (partial names, `_` for spaces, Tab completion);
-`/go cancel` stops a trip; `/hub` returns to the lobby; `/lkjmc help` lists the
-rest. While a world wakes, the action bar shows live elapsed time and a title
-announces arrival.
+Names match the Web: a world is a ワールド/world, its states are 稼働中/Running,
+休止中/Asleep, 起動中/Starting, メンテナンス中/Under maintenance and
+参加できません/Unavailable, joining is 参加, and categories use the Web's labels.
+`common/DirectoryText` holds the words for one world, so the chest menu
+(Java), the button form (Bedrock) and the chat list read the same.
+
+The directory has three forms. Java players on an adapter server get the chest
+menu: each item says the state first, then description, players and version,
+editions, and last what a click does (`→`) or why it does nothing (`×`).
+Bedrock players get a Floodgate button form sent by the proxy (the lobby asks
+for it over the signed bridge after closing any open chest): two short lines per
+button, and a world that cannot be entered opens a second form with the reason
+and a way back. Everyone else, and Bedrock when a form cannot be sent, gets a
+chat list that works by typing alone. A world that is asleep or still starting
+can be picked; the hint says how long it takes.
+
+A move writes little to chat: the acknowledgement, one waiting line only when
+the world is asleep or starting, then the arrival (with a title) or the failure.
+The steps between are on the line above the hotbar with live elapsed time, the
+usual duration and `/go cancel`; after 150 seconds it says the wait is longer
+than usual and one chat line offers to keep waiting or stop. Polling never
+repeats a line. When a world turns a player away, its own words are quoted once
+("Message from <world>: ...") and the failure line says what to do next. When a
+world goes away the player is moved to the lobby with one line saying what
+happened; the lobby then says how to pick a world.
+
+Names and descriptions written by owners are cut with `…` wherever a line may
+not grow (`Lines.clip`): form buttons and titles, the line above the hotbar, the
+arrival title, the tab list, menu item names and one-line descriptions in chat.
+
+The lobby greets a first-time player with three lines and a title, and every
+later arrival with one line. Walking up to a lectern shows what it lists and how
+to open it (tap on Bedrock), at most every ten seconds. A player whose game
+language differs from the account's is told, in the game's language, how to
+switch (three times at most). The tab list footer says where the player is.
+
+Commands: `/worlds` opens the directory; `/go <name>` joins by name (partial
+names, `_` for spaces, Tab completion); `/go cancel` stops a trip; `/hub`
+returns to the lobby (in the lobby it stops a pending trip); `/lkjmc help` lists
+only what works where the player stands.
+`:proxy:checkNotices` and `:paper:checkDirectory` read these surfaces as plain
+lines in both languages; `-Psurfaces=<file>` writes the proxy's out for review.

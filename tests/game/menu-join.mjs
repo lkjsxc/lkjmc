@@ -273,7 +273,7 @@ export async function sleepingJoinChecks(c, helpers) {
   // Paper was absent up to this point; verified readiness comes from the real adapter.
   await fixtureSql(`UPDATE servers SET observed='starting',last_observed_at=now() WHERE id='${ids.official}'`);
   const officialStarting = startOfficial();
-  await until(() => next.messages.slice(messageStart).some((m) => m.includes(head("text.preparing_0_waiting_for_verified_readiness_cancel_with_go_cancel", name))), "preparing transition feedback");
+  // A move gets one waiting line in chat; the later steps are on the line above the hotbar.
   assert.notEqual((await job(next, travel.job_id)).state, "succeeded", "preparing is not success");
   const official = await officialStarting;
   const done = await until(async () => {
@@ -286,7 +286,7 @@ export async function sleepingJoinChecks(c, helpers) {
   await until(() => next.messages.slice(messageStart).some((m) => m.includes(head("text.arrived_at_0", name))), "actual success chat");
   assert(!next.ended);
   const progress = next.messages.slice(messageStart).filter((m) => [head("text.waking_0_stay_connected_cancel_with_go_cancel", name), head("text.preparing_0_waiting_for_verified_readiness_cancel_with_go_cancel", name), head("text.0_is_ready_saving_and_connecting_now", name)].some((t) => m.includes(t)));
-  assert(progress.length <= 34, "bounded progress, not every poll");
+  assert(progress.length <= 4, "one waiting line per move, not one per poll");
   console.log("PASS first ordinary /server attempt -> durable waiting -> waking -> actual arrival without a second command; duplicate, supersession, cancellation and stale reconnect");
   return { client: next, official };
 }

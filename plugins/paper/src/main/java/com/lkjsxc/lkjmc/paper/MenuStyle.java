@@ -11,9 +11,10 @@ import org.bukkit.Material;
 import org.bukkit.inventory.ItemStack;
 
 /**
- * One look for every menu. Item names are bright when they do something, plain when they only
- * inform, and dim when they are not available; a muted last line says what a click does. The same
- * tones and symbols are used in chat, so a player reads both the same way.
+ * One look for every menu. An item's name is in the accent colour when clicking it does something,
+ * white when it only informs, and grey when it is not available. Its last line, set off by a blank
+ * line, always says what a click does ("→ ...") or why it does nothing ("× ..."), so neither the
+ * colour nor the icon is the only signal. Chat uses the same tones.
  */
 public final class MenuStyle {
   /** What a menu item does when clicked. */
@@ -25,8 +26,8 @@ public final class MenuStyle {
 
   public static final TextColor ACTION = TextColor.color(Tone.ACTION_RGB);
   public static final TextColor MUTED = TextColor.color(Tone.MUTED_RGB);
-  public static final TextColor DIM = TextColor.color(0x6B6B76);
-  private static final TextColor TEXT = TextColor.color(0xE6E6EB);
+  public static final TextColor DIM = TextColor.color(Tone.DIM_RGB);
+  private static final TextColor TEXT = TextColor.color(Tone.BODY_RGB);
 
   private MenuStyle() {}
 
@@ -49,16 +50,26 @@ public final class MenuStyle {
     return plain(Component.text(text, color));
   }
 
-  /** The lore of an item: the description, then one muted line saying what happens on click. */
+  /** The lore of an item: the description, then one line saying what a click does. */
   public static List<Component> lore(String description, Kind kind, String hint) {
     List<Component> out = new ArrayList<>();
     for (String line : Lines.wrap(description))
-      if (!line.isBlank()) out.add(plain(Component.text(line, kind == Kind.DISABLED ? DIM : MUTED)));
+      if (!line.isBlank()) out.add(plain(Component.text(line, MUTED)));
     if (hint != null && !hint.isBlank() && kind != Kind.INFO) {
       if (!out.isEmpty()) out.add(Component.empty());
-      out.add(plain(Component.text((kind == Kind.ACTION ? "▸ " : "✖ ") + hint, kind == Kind.ACTION ? ACTION : DIM)));
+      for (String line : Lines.wrap(mark(kind) + hint))
+        out.add(plain(Component.text(line, kind == Kind.ACTION ? ACTION : DIM)));
     }
     return out;
+  }
+
+  /** The same lore as plain lines, the way a player reads the tooltip. */
+  public static List<String> loreText(String description, Kind kind, String hint) {
+    return lore(description, kind, hint).stream().map(Chat::plain).toList();
+  }
+
+  private static String mark(Kind kind) {
+    return kind == Kind.ACTION ? Tone.ACTION_MARK : Tone.BLOCKED_MARK;
   }
 
   public static ItemStack filler() {

@@ -57,6 +57,11 @@ public final class Messages {
     return CATALOGS.get(language).deepCopy();
   }
 
+  /** The language used when a player's own is unknown or unsupported. */
+  public static String defaultLanguage() {
+    return REGISTRY.get("default").getAsString();
+  }
+
   public static JsonArray languages() {
     return REGISTRY.getAsJsonArray("languages").deepCopy();
   }
@@ -102,10 +107,18 @@ public final class Messages {
     return catalog.get("system.unknown").getAsString().replace("{reference}", id);
   }
 
+  /**
+   * What to show a player for a failed request. Not reaching the service at all (a timeout, a
+   * refused connection, a gateway error without a message) is said plainly with a next step; it is
+   * not an "unverified action" with a reference number.
+   */
   public static String error(String language, Exception exception) {
-    return exception instanceof CoreClient.CoreFailure failure
-        ? render(language, failure.systemMessage)
-        : render(language, SystemMessage.decode(exception.getMessage()));
+    if (exception instanceof CoreClient.CoreFailure failure)
+      return failure.status >= 500 && failure.systemMessage.id().equals("system.unknown")
+          ? text(language, "game.service.busy")
+          : render(language, failure.systemMessage);
+    if (exception instanceof IOException) return text(language, "game.service.busy");
+    return render(language, SystemMessage.decode(exception.getMessage()));
   }
 
   public static String error(String language, String encoded) {
