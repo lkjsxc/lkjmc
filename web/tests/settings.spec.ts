@@ -348,7 +348,7 @@ test("deleting keeps a final backup by default, shows progress, and the backup r
     "Creates a private server from 2026/11/15 02:58.",
   );
   await backup.getByRole("button", { name: "Create server" }).click();
-  expect(last(state, "server_restore")).toMatchObject({
+  await expect.poll(() => last(state, "server_restore")).toMatchObject({
     id: sid,
     backup: "backup-final",
   });
