@@ -200,6 +200,8 @@ async function safePad(x, y, z, radius = 2) {
   await consoleCommand(
     `execute in minecraft:living run fill ${x-radius} ${y} ${z-radius} ${x+radius} ${y+3} ${z+radius} air`,
   );
+  // Crash fixtures require the standing point itself to survive the JVM halt.
+  await consoleCommand("save-all flush");
 }
 async function assertSafeOrigin(entry, expected) {
   const standing = ["stone", "air", "air"];
@@ -315,6 +317,13 @@ try {
   const combatDenied = await api("/internal/v1/game/command", { ...a.session, request_id:crypto.randomUUID(), command:{type:"expedition_enter",id:first.expedition_id} }, true);
   assert.equal(combatDenied.status,409,"Committed admission does not override combat restrictions");
   await sql(`UPDATE accounts SET combat_until=NULL WHERE id='${a.session.account_id}'`);
+  // Like later return cases, prove a stable safe origin instead of assuming
+  // randomly generated terrain stays suitable throughout the crash sequence.
+  const firstPoint = a.bot.entity.position.clone();
+  const firstPad = new Vec3(Math.floor(firstPoint.x), Math.floor(firstPoint.y) + 8, Math.floor(firstPoint.z));
+  await safePad(firstPad.x, firstPad.y, firstPad.z);
+  await tp(a, firstPad.x + .5, firstPad.y, firstPad.z + .5);
+  await assertSafeOrigin(a, new Vec3(firstPad.x + .5, firstPad.y, firstPad.z + .5));
   const firstOrigin = a.bot.entity.position.clone();
   await arm("expedition.origin_saved");
   const interruptedEntry = await submit(a, { type: "expedition_enter", id: first.expedition_id });
