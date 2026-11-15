@@ -67,6 +67,26 @@ public final class LobbyHandlersTest {
     var offhand=new PlayerInteractEvent(player,Action.RIGHT_CLICK_BLOCK,null,block(-3,70,-29),BlockFace.UP,EquipmentSlot.OFF_HAND);
     int count=opened.size();hooks.directory(offhand);check(opened.size()==count);
     position=new Location(world,30,80,30);hooks.returnToArrival(player);arrival(position);
+    // A cancelled outbound move may still have a departure freeze on Paper.
+    UUID sessionId=UUID.randomUUID();int[] returns={0};
+    PaperContext context=stub(PaperContext.class,(m,a)->switch(m) {
+      case "session" -> com.lkjsxc.lkjmc.common.CoreClient.object("session_id",sessionId);
+      case "official" -> false;
+      case "returnToLobby" -> { returns[0]++; hooks.returnToArrival((Player)a[0]); yield null; }
+      default -> throw new AssertionError("Unexpected lobby context call: "+m);
+    });
+    Path key=Files.createTempFile("lobby-bridge-test", ".key");byte[] keyBytes=new byte[32];
+    new java.security.SecureRandom().nextBytes(keyBytes);Files.writeString(key,HexFormat.of().formatHex(keyBytes));
+    var bridge=new com.lkjsxc.lkjmc.common.SignedBridge(key);Files.delete(key);
+    DepartureGate gate=new DepartureGate(context,bridge);
+    var field=DepartureGate.class.getDeclaredField("leaving");field.setAccessible(true);
+    @SuppressWarnings("unchecked") var frozen=(Map<UUID,com.google.gson.JsonObject>)field.get(gate);
+    frozen.put(id,com.lkjsxc.lkjmc.common.CoreClient.object("expires_at",System.currentTimeMillis()+15000));
+    byte[] frame=bridge.encode(com.lkjsxc.lkjmc.common.CoreClient.object("op","lobby-arrival","nonce",UUID.randomUUID(),
+        "native_uuid",id,"session_id",sessionId,"expires_at",System.currentTimeMillis()+15000));
+    gate.onPluginMessageReceived(com.lkjsxc.lkjmc.common.SignedBridge.CHANNEL,player,frame);
+    check(!gate.leaving(id) && returns[0]==1);arrival(position);
+    gate.onPluginMessageReceived(com.lkjsxc.lkjmc.common.SignedBridge.CHANNEL,player,frame);check(returns[0]==1);
     LobbySafety safety=new LobbySafety(world);
     var damage = new EntityDamageEvent(player,EntityDamageEvent.DamageCause.FALL,(org.bukkit.damage.DamageSource)null,20);
     hooks.damage(damage);check(damage.isCancelled());
