@@ -1062,7 +1062,7 @@ async fn import_lifecycle_migrations_preserve_populated_server_rows_and_referenc
     for (key, value) in before.as_object().unwrap() {
         assert_eq!(&after[key], value, "preserve {key}");
     }
-    assert_eq!(after["settings"], json!({}));
+    assert_eq!(after["settings"], json!({"properties":{},"configs":{},"jvm_args":null}));
     assert_eq!(after["settings_revision"], 0);
     assert_eq!(after["settings_applied_revision"], 0);
     assert!(after["deleted_at"].is_null());

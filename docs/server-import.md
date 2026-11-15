@@ -260,6 +260,18 @@ migration 0024, as well as the durable guest receipt. Import reports expose
 only the typed gameplay property projection plus these managed override records;
 settings are administrative data.
 
+## Default settings for servers created here
+
+New server records receive `{"properties":{},"configs":{},"jvm_args":null}`
+from the database default. Migration 0028 also initializes live, never-imported
+custom servers whose settings are still `{}` and whose saved/applied revisions
+are both zero. It preserves imported/importing servers, edited documents,
+tombstones, revisions, runtime metadata, and guest power. The document contains
+editable overrides, not a read of the guest filesystem: absent properties use
+game defaults, omitted configs stay unchanged, and null JVM arguments preserve
+the current launcher. It introduces no pending restart or host job. The first
+explicit save creates revision one and uses the existing stop/start apply path.
+
 ## Editing settings after import
 
 Server administrators read `GET /api/v1/servers/<id>/settings`. It returns
@@ -382,7 +394,7 @@ administrator, including after deletion.
 
 ## Operator upgrade notes
 
-Apply migrations **0024–0027** through the normal Core migration runner. They add
+Apply migrations **0024–0028** through the normal Core migration runner. They add
 settings, revision state, deletion tombstones and restore provenance without
 recreating servers or removing memberships/backups. Finish existing in-flight
 imports/host mutations before replacing helpers; repack new imports as schema 2
