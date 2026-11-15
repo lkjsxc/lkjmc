@@ -42,6 +42,40 @@ public interface PaperContext {
         com.lkjsxc.lkjmc.common.Messages.error(language, message));
   }
 
+  /** Coloured chat line for a message ID or an encoded error. */
+  default net.kyori.adventure.text.Component say(UUID player, String message) {
+    return Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, plain(player, message));
+  }
+
+  /** Disconnect screen for a player who was in: a title, then what to do. */
+  default net.kyori.adventure.text.Component screen(UUID player, String message) {
+    String language = language(player);
+    return Chat.screen(
+        com.lkjsxc.lkjmc.common.Messages.text(language, "game.screen.title"),
+        com.lkjsxc.lkjmc.common.Messages.error(language, message));
+  }
+
+  /**
+   * Asks the proxy to show a Bedrock player the directory as a button form.
+   *
+   * @return false when there is no proxy to ask; the caller then opens the chest menu
+   */
+  default boolean proxyDirectory(org.bukkit.entity.Player player, String district) {
+    return false;
+  }
+
+  default String plain(UUID player, String message) {
+    return com.lkjsxc.lkjmc.common.Messages.error(language(player), message);
+  }
+
+  default String language(UUID player) {
+    try {
+      return CoreClient.string(session(player), "language", "en");
+    } catch (Exception ignored) {
+      return "en";
+    }
+  }
+
   default boolean mustIsolate(UUID nativeId) {
     return false;
   }

@@ -61,8 +61,7 @@ public final class GameEvents implements Listener, AutoCloseable {
       ctx.plugin()
           .getLogger()
           .log(java.util.logging.Level.SEVERE, "Cannot persist official event", e);
-      player.kick(
-          ctx.text(
+      player.kick(ctx.screen(
               player.getUniqueId(),
               "text.official_events_could_not_be_saved_reconnect_after_stor_bd23223c53"));
     }

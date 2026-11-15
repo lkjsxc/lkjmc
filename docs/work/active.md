@@ -1,3 +1,45 @@
+# Runtime, bulk import and lobby integration — 2026-11-14
+
+The merged branches now share the listing and exact runtime/build contract. Bulk
+imports bind the target runtime, publish byte progress to owners, preserve native
+direct whitelist access, and have a working Web flow. The duplicate migration 22
+is resolved as import 22 / runtimes 23. Lobby hooks read the generated manifest;
+no generator or structure was changed.
+
+See [migration readiness](../migration-readiness.md) for per-server support,
+verification, remaining acceptance gaps and precise GitOps interface changes.
+See [lobby wiring](../lobby-wiring.md) and [bulk imports](../server-import.md) for
+operator contracts. Design screens are in ignored `tmp/screens/` with a local index.
+Final local checks: 163 Rust tests, 50 Web state/API/locale/listing tests, 147
+browser fixtures, 39 CI tests and all Gradle builds/checks passed. Guest checks:
+55 passed, one sandbox ownership skip. Twenty correctly sized PNGs include all
+requested screens and two sign-in variants. All started processes are stopped.
+No commit, production access, deployment or change to another worktree was made.
+The older records below are historical and do not override this assessment.
+
+---
+
+# Web and in-game integration candidate
+
+Both 2026-11-14 redesign branches are merged in the worktree-local Git metadata.
+Core's typed listing now drives all join instructions; proxy/direct modded entry,
+all seven review findings, and optional pinned Ambassador packaging are corrected.
+See [integration changes, verification and sandbox limits](2026-11-14-integration.md).
+No push or deployment was performed.
+
+---
+
+# Web redesign: local candidate
+
+Branch `ux/web-redesign-20261114` from `d1a1b54`. See
+[scope, pending Core contracts and evidence](2026-11-14-web-redesign.md).
+A token-based light/dark design system, first-class joining for plugin and
+modded worlds, and calmer Hosting, Timeline and Account screens. Web only:
+126 browser fixtures, 27 state/API/language tests, 115 Rust/real-DB tests and
+five real-Core journeys pass locally. Not merged or deployed.
+
+---
+
 # Direct party and game UX: local continuation
 
 Current branch: `work/direct-ux-20261007`, entry `14ddbe5`.

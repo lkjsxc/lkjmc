@@ -11,6 +11,15 @@ import unittest
 from unittest.mock import patch
 import uuid
 import zipfile
+import sys
+
+# The accepted offline runner predates python3-yaml. Use the pinned upstream
+# pure-Python parser for these filesystem tests; production still requires PyYAML 6.
+_yaml_root = Path(__file__).resolve().parents[1] / "vendor/pyyaml"
+_yaml_pin = json.loads((_yaml_root / "provenance.json").read_text())
+for _item in _yaml_pin["files"]:
+    assert hashlib.sha256((_yaml_root / _item["path"]).read_bytes()).hexdigest() == _item["sha256"]
+sys.path.insert(0, str(_yaml_root))
 
 spec = importlib.util.spec_from_file_location(
     "guest", Path(__file__).resolve().parents[2] / "ops/guest/guest.py"
@@ -40,6 +49,44 @@ class GuestFiles(unittest.TestCase):
         self.enterContext(patch.object(guest, "server_stopped"))
         self.enterContext(patch.object(guest, "owner"))
         self.enterContext(patch.object(guest.os, "sync"))
+
+    def test_launcher_never_reads_private_control_storage_and_start_enforces_barriers(self):
+        guest.runtime_configuration(25, 2048, 'paper')
+        (guest.ROOT / 'server.jar').write_bytes(b'fixture')
+        original_exists = Path.exists
+        original_open = os.open
+        def launcher_open(path, *args, **kwargs):
+            # Keep startup marker fsyncs real; only the mocked FIFO uses a fake fd.
+            if path == guest.FIFO:return 123
+            return original_open(path, *args, **kwargs)
+        def unprivileged_exists(path):
+            if path.is_relative_to(guest.CONTROL):
+                raise PermissionError('private root-owned control storage')
+            return original_exists(path)
+        with patch.object(Path, 'exists', unprivileged_exists), \
+             patch.object(guest.os, 'mkfifo'), patch.object(guest.os, 'open', side_effect=launcher_open), \
+             patch.object(guest.threading, 'Thread'), patch.object(guest.signal, 'signal'), \
+             patch.object(guest.subprocess, 'Popen') as process:
+            process.return_value.wait.return_value = 0
+            self.assertEqual(guest.run(), 0)
+            process.assert_called_once()
+        self.assertIn('monotonic', json.loads((guest.FIFO.parent / 'startup.json').read_text()))
+        for marker in ('import-block.json', 'inspection.json'):
+            with self.subTest(marker=marker), patch.object(guest, 'systemctl') as service:
+                path = guest.CONTROL / marker
+                path.write_text('{}')
+                with self.assertRaises(ValueError):guest.dispatch('start', {})
+                service.assert_not_called()
+                path.unlink()
+
+    def test_inspection_release_retry_with_no_marker_does_not_require_stopped_game(self):
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')) as stopped:
+            self.assertEqual(guest.dispatch('inspection_release', {}), {'released':True})
+            stopped.assert_not_called()
+        (guest.CONTROL / 'inspection.json').write_text('{}')
+        with patch.object(guest, 'server_stopped', side_effect=ValueError('game is running')):
+            with self.assertRaises(ValueError):guest.dispatch('inspection_release', {})
+        self.assertTrue((guest.CONTROL / 'inspection.json').exists())
 
     def test_runtime_is_readable_under_private_bootstrap_umask_without_exposing_credentials(self):
         old = os.umask(0o077)

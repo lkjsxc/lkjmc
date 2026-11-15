@@ -1,0 +1,244 @@
+[
+  {
+    "software": "paper",
+    "version": "1.21.4",
+    "loader_version": "232",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc/paper-1.21.4-232.jar",
+    "sha256": "5ee4f542f628a14c644410b08c94ea42e772ef4d29fe92973636b6813d4eaffc",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "paper",
+    "version": "1.21.8",
+    "loader_version": "60",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e/paper-1.21.8-60.jar",
+    "sha256": "8de7c52c3b02403503d16fac58003f1efef7dd7a0256786843927fa92ee57f1e",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "paper",
+    "version": "1.21.11",
+    "loader_version": "116",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/e708e8c132dc143ffd73528cccb9532e2eb17628b1a0eee74469bf466c7003f8/paper-1.21.11-116.jar",
+    "sha256": "e708e8c132dc143ffd73528cccb9532e2eb17628b1a0eee74469bf466c7003f8",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "paper",
+    "version": "1.21.11",
+    "loader_version": "130",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/25eb85bd8415195ce4bc188e1939e0c7cef77fb51d26d4e766407ee922561097/paper-1.21.11-130.jar",
+    "sha256": "25eb85bd8415195ce4bc188e1939e0c7cef77fb51d26d4e766407ee922561097",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "folia",
+    "version": "1.21.8",
+    "loader_version": "6",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f/folia-1.21.8-6.jar",
+    "sha256": "233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "folia",
+    "version": "1.21.11",
+    "loader_version": "14",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/f52c408490a0225611e67907a3ca19f7e6da2c6bc899e715d5f46844e7103c39/folia-1.21.11-14.jar",
+    "sha256": "f52c408490a0225611e67907a3ca19f7e6da2c6bc899e715d5f46844e7103c39",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "paper",
+    "version": "26.2",
+    "loader_version": "129",
+    "java": 25,
+    "url": "https://fill-data.papermc.io/v1/objects/b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083/paper-26.2-129.jar",
+    "sha256": "b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "purpur",
+    "version": "26.2",
+    "loader_version": "2633",
+    "java": 25,
+    "url": "https://api.purpurmc.org/v2/purpur/26.2/2633/download",
+    "sha256": "41f7c0535c1cec47ede48d25c8d9bd7f053d4dc44f87293e5a007314dbcfc32c",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "purpur",
+    "version": "26.3",
+    "loader_version": "2637",
+    "java": 25,
+    "url": "https://api.purpurmc.org/v2/purpur/26.3/2637/download",
+    "sha256": "5caf0c26bbe348432413449b951476de676fabed1ffa392065f0fddf2756a175",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "Experimental upstream build",
+    "category": "survival",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "fabric",
+    "version": "1.19.4",
+    "loader_version": "0.19.3",
+    "java": 21,
+    "url": "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
+    "sha256": "61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f",
+    "launch": {
+      "kind": "fabric"
+    },
+    "memory_profile": "standard",
+    "startup": "modded",
+    "required_client_mods": false,
+    "description": "",
+    "category": "survival",
+    "modpack": null,
+    "components": [
+      {
+        "path": "mods/FabricProxy-Lite.jar",
+        "url": "https://cdn.modrinth.com/data/8dI2tmqs/versions/HuwRuGXe/FabricProxy-Lite-2.5.0.jar",
+        "sha256": "4272c3279903096d6f3955a5b31fb21057040c9da6772c8c76a3ffeb1ac34fc6"
+      }
+    ]
+  },
+  {
+    "software": "fabric",
+    "version": "26.1.2",
+    "loader_version": "0.20.1",
+    "java": 25,
+    "url": "https://maven.fabricmc.net/net/fabricmc/fabric-installer/1.1.2/fabric-installer-1.1.2.jar",
+    "sha256": "61e035bf7bf70153e127440ce34de47c9036f0a2d0c65d1529454bd35ceefe4f",
+    "launch": {
+      "kind": "fabric"
+    },
+    "memory_profile": "standard",
+    "startup": "modded",
+    "required_client_mods": true,
+    "description": "Requires the matching client modpack. Import the verified server pack separately.",
+    "category": "modpack",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "forge",
+    "version": "1.20.1",
+    "loader_version": "47.4.10",
+    "java": 17,
+    "url": "https://maven.minecraftforge.net/net/minecraftforge/forge/1.20.1-47.4.10/forge-1.20.1-47.4.10-installer.jar",
+    "sha256": "1912760b4cb6b803d8a826de603c9076b1da71ec2765e9a1f8c1ca78f65278e3",
+    "launch": {
+      "kind": "argfile",
+      "path": "libraries/net/minecraftforge/forge/1.20.1-47.4.10/unix_args.txt"
+    },
+    "memory_profile": "modpack",
+    "startup": "modded",
+    "required_client_mods": true,
+    "description": "Requires the matching client modpack. Import the verified server pack separately.",
+    "category": "modpack",
+    "modpack": null,
+    "components": []
+  },
+  {
+    "software": "neoforge",
+    "version": "1.21.1",
+    "loader_version": "21.1.265",
+    "java": 21,
+    "url": "https://maven.neoforged.net/releases/net/neoforged/neoforge/21.1.265/neoforge-21.1.265-installer.jar",
+    "sha256": "a547ccc30a80a675d1c61d04b55d10c45c39a86971e09731482c50a24399d1a2",
+    "launch": {
+      "kind": "argfile",
+      "path": "libraries/net/neoforged/neoforge/21.1.265/unix_args.txt"
+    },
+    "memory_profile": "modpack",
+    "startup": "modded",
+    "required_client_mods": true,
+    "description": "Requires the matching client modpack. Import the verified server pack separately.",
+    "category": "modpack",
+    "modpack": null,
+    "components": []
+  }
+]

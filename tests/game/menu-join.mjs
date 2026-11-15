@@ -1,6 +1,7 @@
 // Acceptance helpers for network.mjs's explicit private offline fixture only.
 // These are protocol bots, not production Java authentication or Bedrock proof.
 import assert from "node:assert/strict";
+import { head, msg } from "./messages.mjs";
 import crypto from "node:crypto";
 import net from "node:net";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -38,7 +39,7 @@ export async function playerMenuChecks(c, { until, session }) {
   const main = async () => { await bot.clickWindow(49, 0, 0); await menu("lkjmc"); };
   bot.chat("/menu");
   await menu("lkjmc");
-  for (const [title, icon] of [["Play", "compass"], ["Worlds", "grass_block"],
+  for (const [title, icon] of [["Worlds", "compass"],
     ["People", "armor_stand"], ["Timeline", "writable_book"], ["Account", "name_tag"]]) {
     assert(bot.currentWindow.slots.slice(0, 45).some((item) =>
       item?.name === icon && itemText(item).includes(title)), "player destination " + title);
@@ -61,7 +62,7 @@ export async function playerMenuChecks(c, { until, session }) {
   await choose("Create party", "campfire");
   await until(() => contents() && contents().slots.slice(0,45).some(item => item?.name === "player_head" && itemText(item).includes(c.name)), "created party displays member without a name prompt",15000);
   assert(!itemText(contents().slots.slice(0,45)).includes("Ready for expedition"));
-  await choose("Party name", "name_tag");
+  await choose(msg("text.party_name"), "name_tag");
   await until(() => !bot.currentWindow, "later party naming prompt");
   const renamed = "Together " + c.name;
   bot.chat(renamed);
@@ -69,7 +70,7 @@ export async function playerMenuChecks(c, { until, session }) {
   await main(); await choose("People", "armor_stand"); await menu("People");
   await choose("Party", "campfire"); await menu(renamed);
   assert(contents().slots.slice(0,45).some(item => item?.name === "player_head"), "the sole party opens directly, not through another party card");
-  await choose("Leave party", "oak_door"); await menu("Leave");
+  await choose("Leave party", "oak_door"); await menu(msg("text.leave"));
   await choose("Confirm", "lime_concrete"); await menu("Party");
   await until(() => contents() && contents().slots.slice(0,45).some(item => itemText(item).includes("Create party")), "party leave completes");
   await main();
@@ -90,13 +91,23 @@ export async function playerMenuChecks(c, { until, session }) {
   await bot.clickWindow(10, 0, 0);
   await until(async () => (await session(c)).language === "en", "English restored");
   await menu("lkjmc");
-  await choose("Worlds", "grass_block");
-  await menu("Worlds");
+  await choose("Worlds", "compass");
+  await menu(msg("game.dir.title"));
+  // The directory is a framed menu whose worlds carry a client badge and a click hint.
+  assert.equal(bot.currentWindow.slots[0]?.name, "black_stained_glass_pane", "framed menu");
+  assert(itemText(bot.currentWindow.slots.slice(0, 45)).includes(msg("game.dir.badge.java")), "directory lists a Java badge");
   assert.equal(bot.currentWindow.slots[45]?.name, "arrow");
   await bot.clickWindow(45, 0, 0);
   await menu("lkjmc");
   await bot.clickWindow(53, 0, 0);
   await until(() => !bot.currentWindow, "menu closed");
+  // /worlds is forwarded to the adapter for Java players: it opens the same directory menu.
+  bot.chat("/worlds");
+  await menu(msg("game.dir.title"));
+  await bot.clickWindow(53, 0, 0);
+  await until(() => !bot.currentWindow, "directory closed");
+  bot.chat("/go zzzz-no-such-world");
+  await until(() => c.messages.some((m) => m.includes(head("game.go.unknown", "zzzz-no-such-world"))), "friendly unknown-world message");
   console.log("PASS player destinations, People grouping, Timeline conversations, language switching, Back/Main/Close");
 }
 
@@ -121,7 +132,7 @@ export async function smpMenuChecks(c, { until }) {
   assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes("Help"), "The nonfunctional Help entry is retired");
   await bot.clickWindow(10, 0, 0);
   await menu("Homes");
-  assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes("Protect this chunk"), "Homes has no land controls");
+  assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes(msg("text.protect_this_chunk")), "Homes has no land controls");
   await bot.clickWindow(49, 0, 0);
   await menu("lkjmc");
   await bot.clickWindow(13, 0, 0);
@@ -228,10 +239,10 @@ export async function sleepingJoinChecks(c, helpers) {
   const first = await submit(c, { type: "server_join", id: ids.official });
   const duplicate = await submit(c, { type: "server_join", id: ids.official });
   assert.equal(duplicate.job_id, first.job_id, "duplicate sleeping target coalesces");
-  await until(() => c.messages.some((m) => m.includes(`Waking ${name}`)), "waking chat feedback");
+  await until(() => c.messages.some((m) => m.includes(head("text.waking_0_stay_connected_cancel_with_go_cancel", name))), "waking chat feedback");
   c.bot.chat("/go cancel");
   await until(async () => (await job(c, first.job_id)).state === "cancelled", "waiting request cancelled");
-  await until(() => c.messages.some((m) => m.includes("Travel cancelled")), "cancellation chat feedback");
+  await until(() => c.messages.some((m) => m.includes(head("text.travel_cancelled_choose_a_server_when_you_are_ready"))), "cancellation chat feedback");
   assert.equal((await session(c)).server_id, ids.lobby);
   const old = await submit(c, { type: "server_join", id: ids.official });
   const chosen = await submit(c, { type: "server_join", id: ids.lobby });
@@ -256,13 +267,13 @@ export async function sleepingJoinChecks(c, helpers) {
     return result.stdout.match(/[0-9a-f]{8}-[0-9a-f-]{27}/)?.[0];
   }, "ordinary first-attempt connection retains a durable destination",15000);
   const travel = { job_id:travelId };
-  await until(() => next.messages.slice(messageStart).some((m) => m.includes(`Waking ${name}`)), "sleeping target waking");
+  await until(() => next.messages.slice(messageStart).some((m) => m.includes(head("text.waking_0_stay_connected_cancel_with_go_cancel", name))), "sleeping target waking");
   assert.equal((await session(next)).server_id, ids.lobby);
   // This fixture manually performs the host's start after Core has durably queued it.
   // Paper was absent up to this point; verified readiness comes from the real adapter.
   await fixtureSql(`UPDATE servers SET observed='starting',last_observed_at=now() WHERE id='${ids.official}'`);
   const officialStarting = startOfficial();
-  await until(() => next.messages.slice(messageStart).some((m) => m.includes(`Preparing ${name}`)), "preparing transition feedback");
+  // A move gets one waiting line in chat; the later steps are on the line above the hotbar.
   assert.notEqual((await job(next, travel.job_id)).state, "succeeded", "preparing is not success");
   const official = await officialStarting;
   const done = await until(async () => {
@@ -272,10 +283,10 @@ export async function sleepingJoinChecks(c, helpers) {
   assert.equal(done.state, "succeeded", JSON.stringify(done));
   assert.equal(done.result.session_id, (await session(next)).session_id);
   await until(() => next.world === "minecraft:living", "actual protocol world arrival");
-  await until(() => next.messages.slice(messageStart).some((m) => m.includes(`Arrived at ${name}`)), "actual success chat");
+  await until(() => next.messages.slice(messageStart).some((m) => m.includes(head("text.arrived_at_0", name))), "actual success chat");
   assert(!next.ended);
-  const progress = next.messages.slice(messageStart).filter((m) => /Waking |Preparing |Saving and connecting/.test(m));
-  assert(progress.length <= 34, "bounded progress, not every poll");
+  const progress = next.messages.slice(messageStart).filter((m) => [head("text.waking_0_stay_connected_cancel_with_go_cancel", name), head("text.preparing_0_waiting_for_verified_readiness_cancel_with_go_cancel", name), head("text.0_is_ready_saving_and_connecting_now", name)].some((t) => m.includes(t)));
+  assert(progress.length <= 4, "one waiting line per move, not one per poll");
   console.log("PASS first ordinary /server attempt -> durable waiting -> waking -> actual arrival without a second command; duplicate, supersession, cancellation and stale reconnect");
   return { client: next, official };
 }
@@ -297,7 +308,7 @@ export async function failedJoinChecks(c, { fixtureSql, submit, job, until, sess
   const actual = (await session(c)).server_id;
   assert([ids.official, ids.lobby].includes(actual), "failure retains the source or returns safely to the lobby");
   assert(!c.ended, "ordinary connection failure keeps the player connected");
-  await until(() => c.messages.slice(before).some((m) => m.includes(`Travel to ${destinationName} failed:`)), "actionable target-specific failure chat");
+  await until(() => c.messages.slice(before).some((m) => m.includes(head("text.travel_to_0_failed_1", destinationName))), "actionable target-specific failure chat");
   const source = c.bot.entity.position.clone();
   c.bot.setControlState("forward", true);
   await until(() => c.bot.entity.position.distanceTo(source) > .2, "signed departure lock released", 10000);
@@ -355,7 +366,7 @@ export async function sameWorldPlayerChecks(a, b, { until, session, api }) {
   b.bot.chat("/menu"); await menu(bContents,"lkjmc");
   await choose(b.bot,bContents,"Timeline","writable_book"); await menu(bContents,"Timeline");
   await choose(b.bot,bContents,"Invitations","bell"); await menu(bContents,"Invitations");
-  await choose(b.bot,bContents,a.name,"player_head"); await menu(bContents,"Respond to invitation");
+  await choose(b.bot,bContents,a.name,"player_head"); await menu(bContents,msg("text.respond_to_invitation"));
   assert((await readInvites()).some(item => item.id === invite.id),"opening a request does not silently accept it");
   await choose(b.bot,bContents,"Decline","gray_dye");
   await until(async () => !(await readInvites()).some(item => item.id === invite.id),"decline resolves exactly the shown request",15000);

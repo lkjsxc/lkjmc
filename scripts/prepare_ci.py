@@ -25,7 +25,7 @@ def copy(source,target):
     target.chmod(source.stat().st_mode & 0o777)
 
 for name in ['Dockerfile','toolchains.lock.json','install-toolchains.py','check.py','checkout.sh',
-             'gitleaks.toml','empty.gitleaksignore','secret-policy.json','secret_policy.py','ux-inputs.lock.json']:
+             'gitleaks.toml','empty.gitleaksignore','secret_policy.py','ux-inputs.lock.json']:
     copy(root/'ops/ci'/name,context/name)
 tools=json.loads((context/'toolchains.lock.json').read_text())['tools']
 for name,pin in tools.items():

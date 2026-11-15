@@ -33,6 +33,7 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
   private GameEvents events;
   private IdentityOwnership ownership;
   private GameMenus menus;
+  private LobbyHooks lobbyHooks;
   private WorldLocks worldLocks;
   private DepartureGate departures;
   private boolean proxyJoin;
@@ -148,11 +149,13 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                 jobs =
                     new PaperJobs(this, spawns, claims, provenance, worldLocks, ownership, events);
                 jobs.recover();
-              } else {
-                buildLobby();
               }
               menus = new GameMenus(this, claims);
               Bukkit.getPluginManager().registerEvents(menus, this);
+              if (!official()) {
+                lobbyHooks = new LobbyHooks(this, menus);
+                Bukkit.getPluginManager().registerEvents(lobbyHooks, this);
+              }
               for (String command :
                   List.of(
                       "lkjmc",
@@ -162,7 +165,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                       "tpahere",
                       "tpaccept",
                       "tpdeny",
-                      "expedition")) Objects.requireNonNull(getCommand(command)).setExecutor(menus);
+                      "worlds",
+                      "expedition")) {
+                GameCommands commands = new GameCommands(menus, this);
+                Objects.requireNonNull(getCommand(command)).setExecutor(commands);
+                Objects.requireNonNull(getCommand(command)).setTabCompleter(commands);
+              }
               return registered;
             });
     core.post("/internal/v1/worlds/ready", identities);
@@ -195,8 +203,7 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
             () -> {
               if (System.nanoTime() - lastCoreContact > TimeUnit.SECONDS.toNanos(40))
                 for (Player p : Bukkit.getOnlinePlayers())
-                  p.kick(
-                      text(
+                  p.kick(screen(
                           p.getUniqueId(),
                           "text.the_shared_service_is_unavailable_reconnect_through_the_d9ff5afde8"));
               if (spawns != null)
@@ -283,31 +290,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     core.post("/internal/v1/observations", body);
   }
 
-  private void buildLobby() {
-    World world = Objects.requireNonNull(Bukkit.getWorld("lobby"));
-    world.setSpawnLocation(0, 66, 0);
-    world.setDifficulty(Difficulty.PEACEFUL);
-    for (int x = -20; x <= 20; x++)
-      for (int z = -20; z <= 20; z++) {
-        double radius = Math.hypot(x, z);
-        if (radius > 20) continue;
-        world
-            .getBlockAt(x, 64, z)
-            .setType(radius > 18 ? Material.SMOOTH_QUARTZ : Material.DEEPSLATE_TILES, false);
-        if (radius > 19) world.getBlockAt(x, 65, z).setType(Material.GLASS, false);
-      }
-    for (int x : new int[] {-12, 12})
-      for (int z : new int[] {-12, 12})
-        for (int y = 65; y < 70; y++)
-          world
-              .getBlockAt(x, y, z)
-              .setType(y == 69 ? Material.SEA_LANTERN : Material.QUARTZ_PILLAR, false);
-  }
-
   private Component loginMessage(UUID nativeId, String id) {
     JsonObject cached = sessions.get(nativeId);
     String language = cached == null ? "en" : CoreClient.string(cached, "language", "en");
-    return Component.text(com.lkjsxc.lkjmc.common.Messages.text(language, id));
+    // Players reach a backend only through the proxy, which passes this on as "message from
+    // <world>" on one chat line (or as the whole screen at first login): one sentence, no title.
+    return Component.text(com.lkjsxc.lkjmc.common.Messages.text(language, id), Chat.BODY);
   }
 
   @EventHandler(priority = EventPriority.LOWEST)
@@ -345,16 +333,16 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
         || jobs != null && jobs.identityBlocked(e.getConnection().getProfile().getId()))
       e.getConnection()
           .disconnect(
-              text(
+              screen(
                   e.getConnection().getProfile().getId(),
                   "text.connect_through_the_lobby_after_your_session_is_verified"));
     else if (!official())
       try {
-        e.setSpawnLocation(main(() -> Bukkit.getWorld("lobby").getSpawnLocation()));
+        e.setSpawnLocation(main(() -> lobbyHooks.spawn()));
       } catch (Exception error) {
         e.getConnection()
             .disconnect(
-                text(
+                screen(
                     e.getConnection().getProfile().getId(),
                     "text.the_lobby_could_not_be_prepared"));
       }
@@ -366,13 +354,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
       try {
         jobs.recoverPlayer(e.getPlayer());
       } catch (Exception error) {
-        e.getPlayer().kick(text(e.getPlayer().getUniqueId(), "text.recovering_inventory_saves"));
+        e.getPlayer().kick(screen(e.getPlayer().getUniqueId(), "text.recovering_inventory_saves"));
         fatal("Inventory reconciliation failed", error);
         return;
       }
-    e.getPlayer()
-        .sendMessage(
-            text(e.getPlayer().getUniqueId(), "text.welcome_to_lkjmc_use_menu_to_open_the_menu"));
+    // The proxy already greets players who arrive in a world; only the lobby orients them.
+    if (!official() && lobbyHooks != null) lobbyHooks.greet(e.getPlayer());
     if (!official()) {
       e.getPlayer().setGameMode(GameMode.ADVENTURE);
       e.getPlayer().setInvulnerable(true);
@@ -455,6 +442,11 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     } catch (Exception e) {
       return false;
     }
+  }
+
+  @Override
+  public boolean proxyDirectory(Player player, String district) {
+    return departures != null && departures.directory(player, district);
   }
 
   @Override

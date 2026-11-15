@@ -42,7 +42,7 @@ function sql(statement) {
     "docker",
     [
       "exec",
-      "lkjmc-rebuild-dev-postgres",
+      process.env.LKJMC_TEST_PG_CONTAINER ?? "lkjmc-rebuild-dev-postgres",
       "psql",
       "-U",
       "lkjmc",

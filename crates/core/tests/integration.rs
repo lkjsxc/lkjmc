@@ -16,6 +16,9 @@ use tower::ServiceExt;
 use uuid::Uuid;
 
 include!("cases/backup_policy.rs");
+include!("cases/imports.rs");
+include!("cases/default_settings.rs");
+include!("cases/web_entry.rs");
 include!("cases/identity_social.rs");
 include!("cases/deployment.rs");
 include!("cases/pages.rs");
@@ -26,6 +29,7 @@ include!("cases/notifications.rs");
 include!("cases/timeline.rs");
 include!("cases/server_tools.rs");
 include!("cases/runtime.rs");
+include!("cases/server_runtimes.rs");
 include!("cases/join.rs");
 include!("cases/expeditions.rs");
 include!("cases/teams.rs");
@@ -374,7 +378,7 @@ async fn official_barrier_exports_and_restores_a_real_postgresql_dump(pool: PgPo
         .execute(&app.db)
         .await
         .unwrap();
-    let options = sqlx::postgres::PgConnectOptions::from_str(&url.to_string()).unwrap();
+    let options = sqlx::postgres::PgConnectOptions::from_str(url.as_ref()).unwrap();
     let restore = std::process::Command::new(app.config.pg_dump.with_file_name("pg_restore"))
         .args(["--exit-on-error", "--no-owner", "--no-privileges"])
         .arg("--dbname")

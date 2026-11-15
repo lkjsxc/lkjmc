@@ -9,7 +9,7 @@ export function Achievements({ groups }: { groups: Data[] }) {
   const selected =
     groups.find((group) => group.owner.id === ownerId) ?? groups[0];
   return (
-    <Card title={t("text.achievements")}>
+    <Card quiet title={t("text.achievements")}>
       {selected ? (
         <>
           <div className="field">

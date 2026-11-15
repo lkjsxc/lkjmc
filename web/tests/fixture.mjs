@@ -36,6 +36,13 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       minimum_server_storage_mib:1024,minimum_server_memory_mib:512,minimum_server_cpu_millis:1000,server_cpu_step_millis:1000,
       can_create:true,creation_blocked_reason:null,
     },
+    importReport: {state:null,job_id:null,identities:[]},
+    // Core keeps no settings document until an import or a restore supplies one.
+    settings: null,
+    retained: [],
+    retainedBackups: {},
+    deleted: false,
+    presets: [{ software: "paper", version: "1.21.11", java: 21 }],
     csrf: "fixture",
     requests: [],
     failures: {},
@@ -92,6 +99,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
     players: 0,
     last_observed_at: new Date().toISOString(),
     capabilities: { proxy_join: true, bedrock: true },
+    listing: { description:null, category:"other", min_version:null, loader:null, loader_version:null, modpack:null, requires_client_mods:false, vanilla_client:true, direct_address:null, bedrock:true, connection_mode:"proxy", proxy_address:null },
     members: [
       {
         account_id: aid,
@@ -166,6 +174,76 @@ export async function mountFixture(context, { language = "en", width } = {}) {
     result: { backup_id: "backup-123", verified: true },
     created_at: "2026-10-03T08:01:00Z",
   });
+  const backup = (id, created, extra = {}) => ({
+    id, server_id: sid, kind: "server", state: "ready", pinned: false,
+    created_at: created, completed_at: created, scheduled_for: null,
+    manifest: { bytes: 3221225472, sha256: "b".repeat(64), configuration: { name: "Workshop", software: "paper", version: "1.21.11", memory_mib: 2048, cpu_millis: 2000, storage_mib: 16384, settings: { properties: {}, configs: {}, jvm_args: ["-Xms1G", "-Xmx1G"] }, settings_revision: 1, settings_applied_revision: 1 } },
+    ...extra,
+  });
+  const replaced = (path, name, old, value) => ({ path, key: name, old, new: value });
+  /** Named states the screenshots and tests share. */
+  state.scenario = (name) => {
+    state.server.inspection = null;
+    if (name === "settings" || name === "imported") {
+      state.settings = {
+        revision: 4,
+        applied_revision: 3,
+        settings: {
+          properties: {
+            motd: "Workshop: builders welcome", difficulty: "normal", gamemode: "survival",
+            "max-players": "20", pvp: "true", hardcore: "false", "white-list": "true",
+            "view-distance": "10", "simulation-distance": "8", "spawn-protection": "16",
+            "allow-flight": "false", "allow-nether": "true", "enable-command-block": "false",
+            "enforce-whitelist": "true", "entity-broadcast-range-percentage": "100",
+            "level-name": "world", "level-seed": "8675309", "max-tick-time": "60000",
+            "resource-pack": "", "spawn-monsters": "true", "custom-plugin-key": "kept",
+          },
+          configs: {
+            "spigot.yml": { "world-settings": { default: { "mob-spawn-range": 6, "merge-radius": { item: 2.5, exp: 3 }, "nerf-spawner-mobs": false } }, messages: { restart: "Server is restarting" } },
+            "bukkit.yml": { settings: { "allow-end": true, "connection-throttle": 4000 }, "spawn-limits": { monsters: 70, animals: 10 } },
+          },
+          jvm_args: ["-Xms512M", "-Xmx1G", "-XX:+UseG1GC", "-XX:MaxGCPauseMillis=200", "-Dfile.encoding=UTF-8"],
+        },
+      };
+    }
+    if (name === "imported")
+      state.importReport = {
+        state: "verified", runtime_ref: "paper:1.21.11:116", job_id: "import-1", job_state: "succeeded",
+        job: { id: "import-1", kind: "server.import", state: "succeeded", progress: {}, can_inspect: true },
+        verification: {
+          verified: true, file_count: 18422, bytes: 59055800320,
+          overrides: [
+            replaced("server.properties", "server-port", "25565", "25593"),
+            replaced("server.properties", "online-mode", "true", "false"),
+            replaced("server.properties", "rcon.password", "<redacted>", "<redacted>"),
+            replaced("config/paper-global.yml", "proxies.velocity.enabled", false, true),
+          ],
+        },
+        identities: [
+          { source: "ops.json", native_uuid: "u1", display_name: "Alex", status: "mapped" },
+          { source: "whitelist.json", native_uuid: "u2", display_name: "Bea", status: "pending" },
+        ],
+      };
+    if (name === "backups")
+      state.server.backups = [
+        backup("backup-0", "2026-11-15T01:10:00Z", { state: "saving", completed_at: null, manifest: null }),
+        backup("backup-3", "2026-11-14T18:00:00Z", { scheduled_for: "2026-11-14T18:00:00Z" }),
+        backup("backup-2", "2026-11-13T09:24:00Z", { pinned: true }),
+        backup("backup-1", "2026-10-02T18:00:00Z", { scheduled_for: "2026-10-02T18:00:00Z", manifest: { bytes: 1073741824 } }),
+      ];
+    if (name === "deleting") {
+      state.server.delete_job_id = "delete-1";
+      state.server.maintenance = true;
+      state.server.active_operation = { id: "delete-1", kind: "server.delete", state: "leased", progress: {}, can_inspect: true };
+      state.pausedJobs = true;
+      state.jobs.set("delete-1", { id: "delete-1", kind: "server.delete", state: "succeeded", server_id: sid, server_name: "Workshop", result: { deleted: true } });
+      state.retained = [{ id: "00000000-0000-0000-0000-00000000000d", name: "Old survival", deleted_at: "2026-11-02T04:12:00Z", backups: 2 }];
+      state.retainedBackups["00000000-0000-0000-0000-00000000000d"] = [
+        backup("retained-2", "2026-11-02T04:10:00Z", { pinned: true }),
+        backup("retained-1", "2026-10-28T18:00:00Z"),
+      ];
+    }
+  };
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await context.route("**/*", async (route) => {
     if (!route.request().url().startsWith("https://ux.fixture/"))
@@ -351,7 +429,52 @@ export async function mountFixture(context, { language = "en", width } = {}) {
         state.server.visibility = c.visibility;
         return json({ result: { updated: true } });
       }
+      if (c.type === "server_runtime_metadata") {
+        state.server.listing = {...state.server.listing, description:c.description, category:c.category,modpack:c.modpack ? {name:c.modpack.name,version:c.modpack.version,link:c.modpack.url} : null};
+        state.server.idle_seconds = c.idle_seconds;
+        return json({result:{server_id:c.id}});
+      }
       if (c.type === "server_create") return json({result:{server_id:otherSid,state:"queued"}});
+      if (c.type === "server_settings") {
+        const current = state.settings ?? { settings: {}, revision: 0, applied_revision: 0 };
+        // One refusal for a stale revision and for a busy server, as in Core.
+        if (c.expected_revision !== current.revision || state.server.maintenance || state.server.inspection)
+          return error({ id: "text.waiting_for_an_earlier_server_operation_to_recover", params: {} });
+        if (state.refuseSettings)
+          return error({ id: "text.the_server_software_is_invalid", params: {} }, 400);
+        state.settings = { ...current, settings: c.settings, revision: current.revision + 1 };
+        return json({ result: { revision: state.settings.revision, restart_needed: true } });
+      }
+      if (c.type === "server_restore") {
+        const id = `fixture-${state.commands.length}`;
+        state.jobs.set(id, { id, kind: "server.restore", state: "succeeded", server_id: otherSid, server_name: "Workshop restore", result: { restored_new: true, server_id: otherSid, observed: "stopped" } });
+        return json({ result: { server_id: otherSid, job_id: id, state: "queued" } });
+      }
+      if (c.type === "server_delete") {
+        const id = `fixture-${state.commands.length}`;
+        const name = state.server.name;
+        state.server.delete_job_id = id;
+        state.server.maintenance = true;
+        state.server.active_operation = { id, kind: "server.delete", state: "queued", progress: {}, can_inspect: true };
+        state.jobs.set(id, {
+          id, kind: "server.delete", server_id: sid, server_name: name,
+          state: state.deleteFailure ? "failed" : "succeeded",
+          error: state.deleteFailure ? systemFixtureMessage({ id: "text.backup_verification_is_missing", params: {} }) : undefined,
+          result: state.deleteFailure ? null : { deleted: true, server_id: sid, observed: "stopped", backup: c.skip_backup ? null : { verified: true, backup_id: "backup-final" } },
+          onDone: () => {
+            state.server.maintenance = false;
+            state.server.active_operation = null;
+            state.server.delete_job_id = null;
+            if (state.deleteFailure) return;
+            state.deleted = true;
+            if (!c.skip_backup) {
+              state.retained = [{ id: sid, name, deleted_at: "2026-11-15T03:00:00Z", backups: 1 }, ...state.retained];
+              state.retainedBackups[sid] = [backup("backup-final", "2026-11-15T02:58:00Z", { pinned: true })];
+            }
+          },
+        });
+        return json({ result: { job_id: id } });
+      }
       if (
         [
           "server_logs",
@@ -471,6 +594,8 @@ export async function mountFixture(context, { language = "en", width } = {}) {
             preview_hash: "preview-safe",
             summary: { blocks: 50 },
           };
+        if (c.type === "server_start" && state.settings)
+          onDone = () => { state.settings = { ...state.settings, applied_revision: state.settings.revision }; };
         if (c.type === "server_join")
           result = state.joinResult ?? { effect:"committed",session_id:"fixture-session",server_id:c.id,actual_server_id:c.id };
         if (c.type === "expedition_prepare") {result={expedition_id:"fixture-expedition"};onDone=()=>state.expeditions.unshift({id:"fixture-expedition",owner:aid,state:"active",created_at:"2026-10-03T10:00:00Z",opens_at:"2026-10-03T10:00:00Z",expires_at:new Date(Date.parse("2026-10-03T10:00:00Z")+state.durationSeconds*1000).toISOString(),participants:[{account_id:aid,name:"Alex"}],can_enter:true,can_return:false,can_cancel:false});}
@@ -503,6 +628,21 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       const expedition = state.expeditions.find(entry => entry.id === id) ?? Object.values(state.expeditionPages).flatMap(page=>page.expeditions ?? []).find(entry=>entry.id === id);
       return expedition ? json({expedition}) : error("Not found",404);
     }
+    if (p.endsWith("/import-report")) return json(state.importReport);
+    if (p.startsWith("/api/v1/servers/") && p.endsWith("/settings")) {
+      const current = state.settings ?? { settings: {}, revision: 0, applied_revision: 0 };
+      return json({ ...current, restart_needed: current.revision !== current.applied_revision });
+    }
+    if (p.startsWith("/api/v1/servers/") && p.endsWith("/backups")) {
+      const id = p.split("/")[4];
+      const list = state.retainedBackups[id] ?? (id === sid && !state.deleted ? state.server.backups : null);
+      if (!list) return error("Fixture access failure", 403);
+      // The retained list is deliberately small: no manifest, size or schedule.
+      return json({ server_id: id, backups: list.map((b) => ({ id: b.id, state: b.state, pinned: b.pinned, created_at: b.created_at, completed_at: b.completed_at })) });
+    }
+    // A server being deleted, or deleted, refuses every managed read.
+    if (p.startsWith("/api/v1/servers/" + sid) && (state.server.delete_job_id || state.deleted))
+      return error("Fixture access failure", 403);
     if (p.startsWith("/api/v1/servers/")) {
       const server = p.includes(otherSid)
         ? { ...state.server, id: otherSid, name: "Second server" }
@@ -536,7 +676,7 @@ export async function mountFixture(context, { language = "en", width } = {}) {
       return json({
         minimum_storage_mib: state.hosting.minimum_server_storage_mib,
         hosting:state.hosting,
-        presets: [{ software: "paper", version: "1.21.11", java: 21 }],
+        presets: state.presets,
       });
     if (p === "/api/v1/view/social" && url.searchParams.get("section") === "teams")
       return json({teams:[team],contribution_team_id:teamId});
@@ -563,9 +703,10 @@ export async function mountFixture(context, { language = "en", width } = {}) {
     ];
     return json({
       servers: state.worlds ?? [
-        state.server,
-        { ...state.server, id: otherSid, name: "Second server" },
+        ...(state.deleted ? [] : [state.server]),
+        { ...state.server, id: otherSid, name: "Second server", delete_job_id: null, maintenance: false, active_operation: null },
       ],
+      retained: state.retained,
       play:state.play,
       hosting:state.hosting,
       friends: [{ id: "bea", name: "Bea", state: "accepted" }],

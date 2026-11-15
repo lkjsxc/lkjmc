@@ -293,6 +293,50 @@ fn session_response(app: &App, session: &str) -> Response {
     )
         .into_response()
 }
+pub async fn logout(State(app): State<App>, actor: Actor) -> Result<Response> {
+    sqlx::query("DELETE FROM sessions WHERE token_hash=$1")
+        .bind(actor.session_hash)
+        .execute(&app.db)
+        .await?;
+    Ok((
+        [(header::SET_COOKIE, cookie(&app, "lkjmc_session", "", 0))],
+        axum::Json(serde_json::json!({"logged_out":true})),
+    )
+        .into_response())
+}
+
+pub async fn permission(
+    db: &mut PgConnection,
+    actor: Uuid,
+    owner: Uuid,
+    permission: &str,
+) -> Result<()> {
+    if actor == owner && !matches!(permission, "members" | "admin") {
+        return Ok(());
+    }
+    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM team_members m JOIN teams t ON t.id=m.team_id WHERE m.account_id=$1 AND m.team_id=$2 AND t.disbanded_at IS NULL AND (t.leader=$1 OR m.can_administer OR CASE $3 WHEN 'build' THEN m.can_build WHEN 'sell' THEN m.can_sell WHEN 'spend' THEN m.can_spend WHEN 'members' THEN m.can_manage_members ELSE false END))")
+        .bind(actor).bind(owner).bind(permission).fetch_one(db).await?;
+    if !allowed {
+        return Err(Error::forbidden());
+    }
+    Ok(())
+}
+pub async fn audit(
+    db: &mut PgConnection,
+    actor: Uuid,
+    action: &str,
+    resource: impl ToString,
+    detail: serde_json::Value,
+) -> Result<()> {
+    sqlx::query("INSERT INTO audit(actor,action,resource,detail) VALUES($1,$2,$3,$4)")
+        .bind(actor)
+        .bind(action)
+        .bind(resource.to_string())
+        .bind(detail)
+        .execute(db)
+        .await?;
+    Ok(())
+}
 
 #[cfg(test)]
 mod tests {
@@ -347,48 +391,4 @@ mod tests {
             && value.contains("SameSite=Lax;")
             && value.ends_with("; Secure")));
     }
-}
-pub async fn logout(State(app): State<App>, actor: Actor) -> Result<Response> {
-    sqlx::query("DELETE FROM sessions WHERE token_hash=$1")
-        .bind(actor.session_hash)
-        .execute(&app.db)
-        .await?;
-    Ok((
-        [(header::SET_COOKIE, cookie(&app, "lkjmc_session", "", 0))],
-        axum::Json(serde_json::json!({"logged_out":true})),
-    )
-        .into_response())
-}
-
-pub async fn permission(
-    db: &mut PgConnection,
-    actor: Uuid,
-    owner: Uuid,
-    permission: &str,
-) -> Result<()> {
-    if actor == owner && !matches!(permission, "members" | "admin") {
-        return Ok(());
-    }
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM team_members m JOIN teams t ON t.id=m.team_id WHERE m.account_id=$1 AND m.team_id=$2 AND t.disbanded_at IS NULL AND (t.leader=$1 OR m.can_administer OR CASE $3 WHEN 'build' THEN m.can_build WHEN 'sell' THEN m.can_sell WHEN 'spend' THEN m.can_spend WHEN 'members' THEN m.can_manage_members ELSE false END))")
-        .bind(actor).bind(owner).bind(permission).fetch_one(db).await?;
-    if !allowed {
-        return Err(Error::forbidden());
-    }
-    Ok(())
-}
-pub async fn audit(
-    db: &mut PgConnection,
-    actor: Uuid,
-    action: &str,
-    resource: impl ToString,
-    detail: serde_json::Value,
-) -> Result<()> {
-    sqlx::query("INSERT INTO audit(actor,action,resource,detail) VALUES($1,$2,$3,$4)")
-        .bind(actor)
-        .bind(action)
-        .bind(resource.to_string())
-        .bind(detail)
-        .execute(db)
-        .await?;
-    Ok(())
 }

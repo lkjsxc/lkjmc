@@ -3,9 +3,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { date, jobTitle, money, type Data } from "./api";
 import { useApp } from "./App";
 import { message, messageError, t, translateError } from "./i18n";
-import { ActionForm, Empty, Status } from "./ui";
+import { ActionForm, Card, Empty, Status } from "./ui";
+import { JoinDetails } from "./playerViews";
+import { joinProfile, runtimeLabel } from "./serverProfile";
 import { clearServerReads, useServerRead, waitForJob } from "./serverReads";
+import { BulkImport, ImportProgress } from "./serverImport";
 import { Files, clearFileDrafts } from "./hostingFiles";
+import { Backups, canBackUp } from "./serverBackups";
+import { RestartNotice, ServerSettings } from "./serverSettings";
 import {
   hostingActionReasons,
   hostingStatus,
@@ -57,6 +62,7 @@ export function ServerTools({ data }: { data: Data }) {
       "manage-backups",
       "manage-members",
       "manage-settings",
+      "manage-import",
     ].includes(section) &&
     !admin
   )
@@ -67,11 +73,7 @@ export function ServerTools({ data }: { data: Data }) {
     );
   return (
     <div className="hosting-tools">
-      {s.error && (
-        <p className="error" role="alert">
-          {translateError(s.error)}
-        </p>
-      )}
+      {section === "manage-import" && <BulkImport key={s.id} server={s} />}
       {section === "manage-overview" && <HostingOverview server={s} />}
       {section === "manage-console" && <Console key={s.id} server={s} />}
       {section === "manage-logs" && <Logs key={s.id} server={s} />}
@@ -84,87 +86,10 @@ export function ServerTools({ data }: { data: Data }) {
           </Empty>
         ))}
       {section === "manage-settings" && (
-        <section
-          className="hosting-tool hosting-settings"
-          aria-label={t("text.settings")}
-        >
-          <ActionForm
-            fields={[
-              { name: "name", label: t("text.name"), value: s.name, max: 64 },
-              {
-                name: "visibility",
-                label: t("text.visibility"),
-                type: "select",
-                value: s.visibility,
-                options: [
-                  { value: "private", label: t("text.you_and_administrators") },
-                  { value: "invite", label: t("text.invited_players") },
-                  { value: "public", label: t("text.public") },
-                ],
-              },
-            ]}
-            onSubmit={(v) => send("server_configure", { id: s.id, ...v })}
-          />
-        </section>
+        <ServerSettings key={s.id} server={s} />
       )}
       {section === "manage-members" && <Members server={s} />}
-      {section === "manage-backups" && (
-        <section
-          className="hosting-tool hosting-backups"
-          aria-label={t("text.backups")}
-        >
-          <p>
-            {t(
-              "text.restoring_replaces_the_current_world_with_the_backup_st_ccb17e658d",
-            )}
-          </p>
-          {s.kind === "custom" ? (
-            <button
-              disabled={
-                s.maintenance || !["running", "stopped"].includes(s.observed)
-              }
-              onClick={() => act("server_backup", { id: s.id })}
-            >
-              {t("text.create_backup")}
-            </button>
-          ) : (
-            <p>{t("text.use_administration_to_manage_official_backups")}</p>
-          )}
-          {!s.backups?.length && <Empty>{t("text.no_backups_yet")}</Empty>}
-          {s.backups?.map((b: Data) => (
-            <div className="list-row" key={b.id}>
-              <div className="grow">
-                <strong>{date(b.created_at)}</strong>
-              </div>
-              <Status value={b.state} />
-              <button
-                disabled={
-                  b.state !== "ready" || !stopped(s) || s.kind !== "custom"
-                }
-                onClick={() =>
-                  open({
-                    title: message("text.restore_a_backup"),
-                    type: "server_restore",
-                    values: { id: s.id, backup: b.id },
-                    note: () => (
-                      <p>
-                        {t(
-                          "text.restore_0_to_1_back_up_the_current_world_first_if_you_w_102542b4ec",
-                          s.name,
-                          date(b.created_at),
-                        )}
-                      </p>
-                    ),
-                    submit: message("text.restore_to_this_point"),
-                  })
-                }
-              >
-                {t("text.restore")}
-              </button>
-            </div>
-          ))}
-        </section>
-      )}
+      {section === "manage-backups" && <Backups key={s.id} server={s} />}
     </div>
   );
 }
@@ -274,82 +199,161 @@ function HostingOverview({ server: s }: { server: Data }) {
               : status.game_state === "error"
                 ? t("text.needs_attention")
                 : t("text.checking_status");
+  const transitional = ["starting", "stopping", "unprovisioned"].includes(
+    status.game_state,
+  );
+  // The heading already says a start or stop is under way.
+  const routine =
+    !!operation &&
+    transitional &&
+    !["failed", "delivery_unknown"].includes(operation.state) &&
+    operation.outcome !== "delivery_unknown" &&
+    ["server.start", "server.stop"].includes(
+      String(operation.kind).replaceAll("_", "."),
+    );
+  // A failed start leaves nothing running to stop.
+  const stoppable =
+    status.actions.stop.allowed &&
+    !(status.game_state === "error" && status.machine_state === "stopped");
+  // The generic failure only repeats the heading; a specific one is worth reading.
+  const specificError =
+    s.error &&
+    !JSON.stringify(s.error).includes("system.server_operation_failed")
+      ? translateError(s.error)
+      : null;
+  const playing =
+    status.game_state === "running" &&
+    typeof s.players === "number" &&
+    Number.isFinite(s.players) &&
+    s.players > 0;
   return (
     <div className="hosting-overview">
-      <section className="hosting-runtime" aria-label={t("text.server_status")}>
+      <section
+        className={`hosting-runtime runtime-${status.game_state}`}
+        aria-label={t("text.server_status")}
+      >
         <div className="status-summary" aria-live="polite">
-          <div className="tool-toolbar">
-            <h2>{runtimeHeading(status)}</h2>
-            <span className={`status status-${status.game_state}`}>
-              {gameLabel}
-            </span>
-          </div>
-          <p>{runtimeDescription(status, s)}</p>
+          <h2>
+            <span
+              className={`state-dot status-${status.game_state}`}
+              aria-hidden="true"
+            />
+            {runtimeHeading(status)}
+          </h2>
+          {status.game_state === "error" ? (
+            <p role="alert">
+              {specificError ? specificError + " " : ""}
+              {t("hosting.error_next")}
+            </p>
+          ) : status.game_state === "starting" ? (
+            <p role="status">
+              {startingSince(s)
+                ? t("text.starting_for_0", startingSince(s)) + " "
+                : ""}
+              {joinProfile(s).family === "modded"
+                ? t(
+                    "text.modded_worlds_often_take_several_minutes_to_start_this_1e9b9ad319",
+                  )
+                : t(
+                    "text.large_worlds_can_take_a_few_minutes_to_start_this_page_b3590c2514",
+                  )}
+            </p>
+          ) : (
+            <p>
+              {runtimeDescription(status, s)}
+              {playing &&
+                " " + t("hosting.players_now", { count: money(s.players) })}
+            </p>
+          )}
+          {s.error && status.game_state !== "error" && (
+            <p className="error" role="alert">
+              {translateError(s.error)}
+            </p>
+          )}
         </div>
+        {/* Only what can be done now is offered; the reason says why not. */}
         <div className="tool-toolbar hosting-actions">
-          <button
-            className={status.game_state === "running" ? undefined : "primary"}
-            disabled={submittedPower || !status.actions.start.allowed}
-            onClick={() => act("server_start", { id: s.id })}
-          >
-            {t("text.start_minecraft")}
-          </button>
-          <button
-            className={status.game_state === "running" ? "primary" : undefined}
-            disabled={submittedPower || !status.actions.stop.allowed}
-            onClick={() =>
-              open({
-                title: message("text.stop_server"),
-                type: "server_stop",
-                values: { id: s.id },
-                note: () => (
-                  <p>
-                    {t(
-                      "text.save_and_stop_0_connected_players_will_be_disconnected",
-                      s.name,
-                    )}
-                  </p>
-                ),
-                submit: message("text.save_and_stop"),
-              })
+          {status.actions.start.allowed && (
+            <button
+              className={
+                ["stopped", "error"].includes(status.game_state)
+                  ? "primary"
+                  : undefined
+              }
+              disabled={submittedPower}
+              onClick={() => act("server_start", { id: s.id })}
+            >
+              {t("text.start_minecraft")}
+            </button>
+          )}
+          {stoppable && (
+            <button
+              disabled={submittedPower}
+              onClick={() =>
+                open({
+                  title: message("text.stop_server"),
+                  type: "server_stop",
+                  values: { id: s.id },
+                  note: () => (
+                    <p>
+                      {t(
+                        "text.save_and_stop_0_connected_players_will_be_disconnected",
+                        s.name,
+                      )}
+                    </p>
+                  ),
+                  submit: message("text.save_and_stop"),
+                })
+              }
+            >
+              {t("text.save_and_stop")}
+            </button>
+          )}
+          <a
+            href={
+              status.game_state === "error" ? `${base}/logs` : `${base}/console`
             }
           >
-            {t("text.save_and_stop")}
-          </button>
-          <a href={`${base}/console`}>{t("text.open_console")}</a>
+            {status.game_state === "error"
+              ? t("text.open_logs")
+              : t("text.open_console")}
+          </a>
         </div>
 
         {submittedPower ? (
           <p role="status">{t("text.your_power_request_is_being_processed")}</p>
-        ) : blockedReason ? (
+        ) : blockedReason && !transitional ? (
           <p className="notice">{t(blockedReason)}</p>
         ) : null}
-        <dl className="runtime-phases compact-details">
-          <div>
-            <dt>{t("text.host")}</dt>
-            <dd>{hostLabel}</dd>
-          </div>
-          <div>
-            <dt>{t("text.minecraft")}</dt>
-            <dd>{gameLabel}</dd>
-          </div>
-          <div>
-            <dt>{t("text.connections")}</dt>
-            <dd>
-              {status.joinable
-                ? t("text.ready_for_players")
-                : t("text.unavailable")}
-            </dd>
-          </div>
-        </dl>
-        <small>
-          {t("text.last_checked")}:{" "}
-          {s.last_observed_at
-            ? date(s.last_observed_at)
-            : t("text.not_observed_yet")}
-        </small>
+        <details className="status-details">
+          <summary>{t("hosting.status_details")}</summary>
+          <dl className="runtime-phases compact-details">
+            <div>
+              <dt>{t("text.host")}</dt>
+              <dd>{hostLabel}</dd>
+            </div>
+            <div>
+              <dt>{t("text.minecraft")}</dt>
+              <dd>{gameLabel}</dd>
+            </div>
+            <div>
+              <dt>{t("text.connections")}</dt>
+              <dd>
+                {status.joinable
+                  ? t("text.ready_for_players")
+                  : t("text.unavailable")}
+              </dd>
+            </div>
+          </dl>
+          <small>
+            {t("text.last_checked")}:{" "}
+            {s.last_observed_at
+              ? date(s.last_observed_at)
+              : t("text.not_observed_yet")}
+          </small>
+        </details>
       </section>
-      {operation && (
+      {operation && !routine && (
         <section
           className="hosting-operation"
           aria-label={t("text.current_operation")}
@@ -358,6 +362,7 @@ function HostingOverview({ server: s }: { server: Data }) {
             <h3>{jobTitle(operation)}</h3>
             <Status value={operation.state} />
           </div>
+          <ImportProgress progress={operation.progress} />
           {operation.progress?.message && (
             <p role="status">{translateError(operation.progress.message)}</p>
           )}
@@ -415,19 +420,16 @@ function HostingOverview({ server: s }: { server: Data }) {
           )}
         </section>
       )}
+      {s.kind === "custom" && s.can_administer && <RestartNotice server={s} />}
+      <div className="hosting-overview-grid">
+        <Card title={t("text.how_to_join")}>
+          <JoinDetails world={s} />
+        </Card>
+        {s.kind === "custom" && s.can_administer && (
+          <BackupSummary server={s} />
+        )}
+      </div>
       <dl className="resource-grid">
-        <div className="metric">
-          <dt>{t("text.players_online_ae9bb529")}</dt>
-          <dd>
-            {status.observation_fresh &&
-            status.game_state === "running" &&
-            typeof s.players === "number" &&
-            Number.isFinite(s.players) &&
-            s.players >= 0
-              ? money(s.players)
-              : "—"}
-          </dd>
-        </div>
         <div className="metric">
           <dt>{t("text.memory")}</dt>
           <dd>
@@ -441,7 +443,7 @@ function HostingOverview({ server: s }: { server: Data }) {
           </dd>
         </div>
         <div className="metric">
-          <dt>{t("text.storage")}</dt>
+          <dt>{t("hosting.storage")}</dt>
           <dd>
             {capacity(s.storage_mib, 1024)} <small>GiB</small>
           </dd>
@@ -453,7 +455,11 @@ function HostingOverview({ server: s }: { server: Data }) {
           <div>
             <dt>{t("text.server_software")}</dt>
             <dd>
-              {s.software} {s.version}
+              {runtimeLabel(
+                s.listing?.loader ?? s.software,
+                s.version,
+                s.listing?.loader_version,
+              )}
             </dd>
           </div>
           <div>
@@ -580,11 +586,6 @@ function Console({ server: s }: { server: Data }) {
       className="hosting-tool hosting-console"
       aria-label={t("text.console")}
     >
-      <p>
-        {t(
-          "text.live_output_updates_while_this_page_is_visible_commands_2de2e9dd2c",
-        )}
-      </p>
       {!readAvailable(s) ? (
         <Unavailable server={s} />
       ) : (
@@ -656,6 +657,11 @@ function Console({ server: s }: { server: Data }) {
             {messageError(error)}
           </p>
         )}
+        {!canCommand && readAvailable(s) && (
+          <small className="console-reason">
+            {t("hosting.console_needs_running")}
+          </small>
+        )}
       </form>
     </section>
   );
@@ -690,11 +696,6 @@ function Logs({ server: s }: { server: Data }) {
           {t("text.refresh")}
         </button>
       </div>
-      <p>
-        {t(
-          "text.historical_logs_use_utc_dates_this_view_does_not_switch_28f66ddb87",
-        )}
-      </p>
       {(read.result?.dates?.length ?? 0) > 0 && (
         <div className="actions" aria-label={t("text.available_log_dates")}>
           {read.result!.dates.map((d: string) => (
@@ -706,7 +707,7 @@ function Logs({ server: s }: { server: Data }) {
                 logDates.set(s.id, d);
               }}
             >
-              {d}
+              {d.replaceAll("-", "/")}
             </button>
           ))}
         </div>
@@ -718,7 +719,7 @@ function Logs({ server: s }: { server: Data }) {
       )}
       {selected && read.result && (
         <>
-          <h3>{read.result.date ?? selected} UTC</h3>
+          <h3>{(read.result.date ?? selected).replaceAll("-", "/")} UTC</h3>
           <Output lines={read.result.lines} />
           {read.result.truncated && (
             <p>{t("text.this_log_is_truncated_to_the_response_limit")}</p>
@@ -739,19 +740,6 @@ function Members({ server: s }: { server: Data }) {
       className="hosting-tool hosting-members"
       aria-label={t("text.members")}
     >
-      <ActionForm
-        fields={[
-          { name: "member", label: t("text.player"), type: "player" },
-          {
-            name: "role",
-            label: t("hosting.members.hosting_role"),
-            type: "select",
-            options: roles,
-          },
-        ]}
-        submit={t("text.add_member")}
-        onSubmit={(v) => send("server_member", { id: s.id, ...v })}
-      />
       {!s.members?.length && <Empty>{t("text.no_additional_members")}</Empty>}
       {!!s.members?.length && (
         <table className="hosting-member-table">
@@ -941,6 +929,7 @@ function Members({ server: s }: { server: Data }) {
                   <td>
                     {!owner && (
                       <button
+                        className="quiet danger small"
                         onClick={() =>
                           open({
                             title: message("text.remove_member"),
@@ -973,6 +962,66 @@ function Members({ server: s }: { server: Data }) {
           </tbody>
         </table>
       )}
+      <div className="member-add">
+        <h2>{t("text.add_a_member")}</h2>
+        <ActionForm
+          fields={[
+            { name: "member", label: t("text.player"), type: "player" },
+            {
+              name: "role",
+              label: t("hosting.members.hosting_role"),
+              type: "select",
+              options: roles,
+            },
+          ]}
+          submit={t("text.add_member")}
+          onSubmit={(v) => send("server_member", { id: s.id, ...v })}
+        />
+      </div>
     </section>
+  );
+}
+/** STUB: `status.since` (ISO time of the last state change) is not projected
+ * by Core yet; without it the elapsed time is simply omitted. */
+function startingSince(s: Data) {
+  const since = Date.parse(s.status?.since ?? "");
+  if (!Number.isFinite(since)) return null;
+  const minutes = Math.max(0, Math.round((Date.now() - since) / 60000));
+  return minutes < 1 ? t("text.less_than_a_minute") : t("text.0_min", minutes);
+}
+function BackupSummary({ server: s }: { server: Data }) {
+  const { act, isWorking } = useApp();
+  const backups: Data[] = Array.isArray(s.backups) ? s.backups : [];
+  const latest = backups.find((b) => b.state === "ready");
+  // Nothing to report and nothing to do: the Backups tab is enough.
+  if (!latest && !Array.isArray(s.backups) && !canBackUp(s)) return null;
+  return (
+    <Card
+      title={t("text.backups")}
+      action={
+        <a href={`#/hosting/servers/${s.id}/backups`}>{t("text.view_all")}</a>
+      }
+    >
+      {(latest || Array.isArray(s.backups)) && (
+        <p>
+          {latest
+            ? t(
+                "text.last_saved_copy_0",
+                date(latest.completed_at ?? latest.created_at),
+              )
+            : t("text.no_backups_yet")}
+        </p>
+      )}
+      {canBackUp(s) && (
+        <div className="actions">
+          <button
+            disabled={isWorking("server_backup", { id: s.id })}
+            onClick={() => act("server_backup", { id: s.id })}
+          >
+            {t("text.back_up_now")}
+          </button>
+        </div>
+      )}
+    </Card>
   );
 }

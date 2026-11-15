@@ -40,8 +40,11 @@ impl Store {
             "inspections",
             "jobs",
             "downloads",
+            "imports",
             "backups",
             "prunes",
+            "deletions",
+            "restores",
             "operations",
         ] {
             std::fs::create_dir_all(root.join(p))?;
@@ -49,6 +52,9 @@ impl Store {
                 std::fs::symlink_metadata(root.join(p))?.is_dir(),
                 "Agent state group must be a real directory"
             );
+            if p == "imports" {
+                std::fs::set_permissions(root.join(p), std::fs::Permissions::from_mode(0o700))?;
+            }
         }
         File::open(root)?.sync_all()?;
         Ok(Self {

@@ -37,6 +37,11 @@ final class ExpeditionReturns {
             "inside");
     JsonObject state = spawns.state(player.getUniqueId());
     state.add("expedition_return", context);
+    // An origin-only crash must reconnect at this same point, even when the
+    // player moved since the last durable spawn/quit record. Commit both views
+    // of the origin together before any expedition teleport can begin.
+    state.add("location", context.getAsJsonObject("origin").deepCopy());
+    state.addProperty("phase", "known");
     spawns.save(player.getUniqueId(), state);
     return context.deepCopy();
   }

@@ -3,8 +3,10 @@ package com.lkjsxc.lkjmc.proxy;
 import com.google.gson.*;
 import com.google.inject.Inject;
 import com.lkjsxc.lkjmc.common.*;
+import com.velocitypowered.api.command.CommandManager;
 import com.velocitypowered.api.command.SimpleCommand;
 import com.velocitypowered.api.event.*;
+import com.velocitypowered.api.event.command.CommandExecuteEvent;
 import com.velocitypowered.api.event.connection.*;
 import com.velocitypowered.api.event.player.*;
 import com.velocitypowered.api.event.proxy.*;
@@ -27,7 +29,10 @@ import org.slf4j.Logger;
     id = "lkjmc",
     name = "lkjmc",
     version = "0.1.0",
-    dependencies = {@Dependency(id = "floodgate", optional = true)})
+    dependencies = {
+      @Dependency(id = "floodgate", optional = true),
+      @Dependency(id = "ambassador", optional = true)
+    })
 public final class LkjmcProxy {
   private final ProxyServer proxy;
   private final Logger log;
@@ -45,6 +50,8 @@ public final class LkjmcProxy {
   private SignedBridge bridge;
   private Journal receipts;
   private UUID lobby;
+  /** Forced hosts from config.json: typed host name to a world ID (or world name). */
+  private volatile Map<String, String> hosts = Map.of();
   private boolean offlineFixture;
   private volatile long projectionContact;
   private volatile boolean ready;
@@ -60,12 +67,21 @@ public final class LkjmcProxy {
   public void ping(ProxyPingEvent event) {
     // The requested public MOTD is fixed for both language catalogs. Keep all
     // protocol, player-count and favicon fields from Velocity's response.
-    event.setPing(
-        event
-            .getPing()
-            .asBuilder()
-            .description(Component.text(Messages.render("en", SystemMessage.of("server.motd"))))
-            .build());
+    String motd = Messages.render("en", SystemMessage.of("server.motd"));
+    // Unauthenticated status requests may advertise only public forced-host worlds.
+    var typed = event.getConnection().getRawVirtualHost();
+    if (typed.isPresent())
+      motd = Hosts.resolve(typed.get(), hosts).map(this::hostMotd).orElse(motd);
+    event.setPing(event.getPing().asBuilder().description(Component.text(motd)).build());
+  }
+
+  private String hostMotd(String target) {
+    for (JsonObject server : servers.values())
+      if ("public".equals(CoreClient.string(server, "visibility", ""))
+          && (target.equals(server.get("id").getAsString())
+              || target.equalsIgnoreCase(CoreClient.string(server, "name", ""))))
+        return "lkjmc - " + CoreClient.string(server, "name", "");
+    return Messages.render("en", SystemMessage.of("server.motd"));
   }
 
   @Subscribe
@@ -83,6 +99,15 @@ public final class LkjmcProxy {
             bridge = new SignedBridge(Path.of(config.get("departure_key_file").getAsString()));
             receipts = new Journal(directory.resolve("job-receipts"));
             lobby = CoreClient.uuid(config, "lobby_id");
+            if (config.has("hosts") && config.get("hosts").isJsonObject()) {
+              Map<String, String> configured = new LinkedHashMap<>();
+              config
+                  .getAsJsonObject("hosts")
+                  .entrySet()
+                  .forEach(
+                      e -> configured.put(Hosts.normalize(e.getKey()), e.getValue().getAsString()));
+              hosts = Map.copyOf(configured);
+            }
             refresh();
             if (!proxy.getConfiguration().isOnlineMode() && !offlineFixture)
               throw new IllegalStateException(
@@ -94,47 +119,7 @@ public final class LkjmcProxy {
                     "Floodgate must use the read-only lkjmc local linking extension");
             }
             proxy.getChannelRegistrar().register(channel);
-            proxy
-                .getCommandManager()
-                .register(
-                    proxy
-                        .getCommandManager()
-                        .metaBuilder("hub")
-                        .aliases("lobby")
-                        .plugin(this)
-                        .build(),
-                    (SimpleCommand)
-                        invocation -> {
-                          if (invocation.source() instanceof Player player)
-                            submitJoin(player, lobby);
-                        });
-            proxy
-                .getCommandManager()
-                .register(
-                    proxy.getCommandManager().metaBuilder("worlds").plugin(this).build(),
-                    (SimpleCommand)
-                        invocation -> {
-                          if (invocation.source() instanceof Player player)
-                            io.execute(() -> listServers(player));
-                        });
-            proxy
-                .getCommandManager()
-                .register(
-                    proxy.getCommandManager().metaBuilder("go").plugin(this).build(),
-                    (SimpleCommand)
-                        invocation -> {
-                          if (invocation.source() instanceof Player player) {
-                            try {
-                              if (invocation.arguments().length != 1)
-                                throw new IllegalArgumentException();
-                              if (invocation.arguments()[0].equalsIgnoreCase("cancel"))
-                                cancelJoin(player);
-                              else submitJoin(player, UUID.fromString(invocation.arguments()[0]));
-                            } catch (IllegalArgumentException e) {
-                              tell(player, "text.use_worlds_to_choose_a_destination");
-                            }
-                          }
-                        });
+            registerCommands();
             ready = true;
             timers.scheduleWithFixedDelay(
                 () -> {
@@ -148,11 +133,15 @@ public final class LkjmcProxy {
                 5,
                 TimeUnit.SECONDS);
             timers.scheduleWithFixedDelay(this::heartbeatAll, 1, 10, TimeUnit.SECONDS);
+            timers.scheduleWithFixedDelay(this::paintBars, 2, 2, TimeUnit.SECONDS);
             timers.scheduleWithFixedDelay(this::poll, 1, 1, TimeUnit.SECONDS);
             log.info("lkjmc proxy ready; authenticated accounts start in lobby {}", lobby);
           } catch (Exception e) {
             log.error("Cannot initialize lkjmc proxy", e);
-            proxy.shutdown(Component.text("The connection service could not be prepared."));
+            proxy.shutdown(
+                Chat.screen(
+                    "lkjmc",
+                    Messages.text("en", "text.the_connection_service_could_not_be_prepared")));
           }
         });
   }
@@ -252,6 +241,8 @@ public final class LkjmcProxy {
                         UUID.randomUUID()));
             languages.put(player.getUniqueId(), CoreClient.string(result, "language", "en"));
             Session session = new Session(player, result);
+            session.typedHost = Hosts.normalize(player.getRawVirtualHost().orElse(""));
+            session.hostTarget = Hosts.resolve(session.typedHost, hosts).orElse(null);
             if (sessions.putIfAbsent(player.getUniqueId(), session) != null) {
               core.post("/internal/v1/game/disconnect", session.body(null));
               throw new IllegalArgumentException(
@@ -259,22 +250,51 @@ public final class LkjmcProxy {
                       .toString());
             }
           } catch (Exception e) {
+            // Core answers 403 only for an account that may not play (banned or merged away).
+            String encoded =
+                e instanceof CoreClient.CoreFailure failure && failure.status == 403
+                    ? SystemMessage.of("game.screen.blocked").toString()
+                    : message(e);
             event.setResult(
-                ResultedEvent.ComponentResult.denied(text(event.getPlayer(), message(e))));
+                ResultedEvent.ComponentResult.denied(
+                    refused(event.getPlayer(), SystemMessage.decode(encoded))));
           }
         });
   }
 
   @Subscribe(priority = -32000)
-  public void initial(PlayerChooseInitialServerEvent event) {
-    RegisteredServer target = proxy.getServer(name(lobby)).orElse(null);
-    if (!ready || target == null || session(event.getPlayer()) == null) {
-      event
-          .getPlayer()
-          .disconnect(text(event.getPlayer(), "text.the_lobby_is_unavailable_please_reconnect"));
-      return;
-    }
-    event.setInitialServer(target);
+  public EventTask initial(PlayerChooseInitialServerEvent event) {
+    return EventTask.async(
+        () -> {
+          Player player = event.getPlayer();
+          Session s = session(player);
+          try {
+            if (!ready || s == null) throw new IllegalStateException("Proxy not ready");
+            UUID destination = lobby;
+            // Resolve only visible worlds. Core rechecks authorization at ServerPreConnectEvent.
+            if (s.hostTarget != null) {
+              var selected = JoinPolicy.moddedInitialTarget(s.hostTarget, worlds(s, true));
+              if (selected.isPresent()) {
+                Directory.Entry world = selected.get();
+                if (CoreClient.string(s.data, "client", "java").equals("bedrock")) {
+                  player.disconnect(
+                      refused(player, SystemMessage.of("game.modded.bedrock", world.name())));
+                  return;
+                }
+                destination = UUID.fromString(world.id());
+                s.initialTarget = destination;
+                s.hostTarget = null;
+              }
+            }
+            RegisteredServer target = proxy.getServer(name(destination)).orElseThrow();
+            event.setInitialServer(target);
+          } catch (Exception e) {
+            player.disconnect(
+                refused(
+                    player,
+                    SystemMessage.of("text.the_lobby_is_unavailable_please_reconnect")));
+          }
+        });
   }
 
   @Subscribe(priority = -32000)
@@ -292,10 +312,26 @@ public final class LkjmcProxy {
                       .toString());
             RegisteredServer target = event.getResult().getServer().orElseThrow();
             UUID id = id(target);
-            if (session.serverId == null && !id.equals(lobby))
+            if (session.serverId == null && !id.equals(lobby) && !id.equals(session.initialTarget))
               throw new IllegalArgumentException(
                   com.lkjsxc.lkjmc.common.SystemMessage.of("text.connect_to_the_lobby_first")
                       .toString());
+            JsonObject listed = servers.get(id);
+            if (listed != null
+                && !CoreClient.string(session.data, "client", "java").equals("bedrock")
+                && listed.has("listing")
+                && listed.get("listing").isJsonObject()) {
+              String minimum =
+                  CoreClient.string(listed.getAsJsonObject("listing"), "min_version", "");
+              if (!minimum.isEmpty()
+                  && !VersionGate.atLeast(clientVersion(event.getPlayer()), minimum))
+                throw new IllegalArgumentException(
+                    SystemMessage.of(
+                            "game.version.too_old",
+                            minimum,
+                            String.valueOf(clientVersion(event.getPlayer())))
+                        .toString());
+            }
             boolean recovery = id.equals(lobby) && session.recoveryLobby.getAndSet(false);
             JsonObject request = session.body(id);
             request.addProperty("recovery", recovery);
@@ -311,6 +347,8 @@ public final class LkjmcProxy {
             }
             JsonObject route = core.post("/internal/v1/game/route", request);
             if (!route.get("ready").getAsBoolean()) {
+              if (session.serverId == null && id.equals(session.initialTarget))
+                throw new IllegalArgumentException(SystemMessage.of("game.modded.starting").toString());
               if (connectingAttempt == null
                   && !recovery
                   && session.serverId != null
@@ -353,7 +391,9 @@ public final class LkjmcProxy {
                 && !connectingAttempt.expired)
               connectingAttempt.rejection = SystemMessage.decode(encoded);
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
-            tell(event.getPlayer(), encoded);
+            if (session != null && session.serverId == null && session.initialTarget != null)
+              event.getPlayer().disconnect(refused(event.getPlayer(), SystemMessage.decode(encoded)));
+            else tell(event.getPlayer(), encoded);
           }
         });
   }
@@ -407,6 +447,14 @@ public final class LkjmcProxy {
         || !(event.getTarget() instanceof Player player)) return;
     try {
       JsonObject value = bridge.decode(event.getData());
+      if (value.get("op").getAsString().equals("directory")) {
+        if (CoreClient.uuid(value, "native_uuid").equals(player.getUniqueId())) {
+          String district = CoreClient.string(value, "district", "");
+          io.execute(
+              () -> directory(player, Directory.DISTRICTS.contains(district) ? district : null));
+        }
+        return;
+      }
       Departure waiting = departures.get(CoreClient.uuid(value, "nonce"));
       if (waiting != null
           && waiting.session.player == player
@@ -423,17 +471,49 @@ public final class LkjmcProxy {
     Session session = session(event.getPlayer());
     if (session == null) return;
     try {
-      if (id(event.getServer()).equals(lobby)) return;
+      Player player = event.getPlayer();
+      UUID failed = id(event.getServer());
+      Component reason = Chat.quoted(event.getServerKickReason().orElse(null));
+      if (failed.equals(lobby)) {
+        // Nowhere else to stand. Keep a reason the lobby gave; otherwise say what to do.
+        if (reason == null && !event.kickedDuringServerConnect())
+          event.setResult(
+              KickedFromServerEvent.DisconnectPlayer.create(
+                  screen(player, SystemMessage.of("game.screen.lobby_down"))));
+        return;
+      }
+      // Keep the loader's own mismatch reason and never send this profile through a vanilla lobby.
+      if (failed.equals(session.initialTarget)) {
+        event.setResult(
+            KickedFromServerEvent.DisconnectPlayer.create(
+                event
+                    .getServerKickReason()
+                    .orElse(screen(player, SystemMessage.of("game.modded.reconnect")))));
+        return;
+      }
       RegisteredServer target = proxy.getServer(name(lobby)).orElse(null);
       if (target == null) return;
       session.recoveryLobby.set(true);
+      session.bar = null;
       event.setResult(
           KickedFromServerEvent.RedirectPlayer.create(
-              target,
-              text(event.getPlayer(), "text.your_server_connection_ended_returning_to_the_lobby")));
+              target, Notices.fallback(language(player), worldName(failed), shown(session, failed) ? null : reason)));
     } catch (Exception e) {
       log.warn("Cannot recover backend connection: {}", e.getMessage());
     }
+  }
+
+  /** True when the world's own refusal text was already put in chat for this attempt. */
+  private static boolean shown(Session session, UUID world) {
+    JoinAttempt attempt = session.join;
+    return attempt != null && world.equals(attempt.target) && attempt.reasonShown.getAndSet(true);
+  }
+
+  private String worldName(UUID id) {
+    JsonObject server = servers.get(id);
+    return id.equals(lobby) || server == null
+        ? ""
+        : CoreClient.string(server, "name", "");
   }
 
   @Subscribe
@@ -444,7 +524,7 @@ public final class LkjmcProxy {
           if (session == null) {
             event
                 .getPlayer()
-                .disconnect(text(event.getPlayer(), "text.connection_verification_was_lost"));
+                .disconnect(screen(event.getPlayer(), "text.connection_verification_was_lost"));
             return;
           }
           try {
@@ -479,8 +559,14 @@ public final class LkjmcProxy {
               heartbeat(session);
               session.departure = null;
             }
+            orient(session, destination);
+            String forced = session.hostTarget;
+            if (forced != null && destination.equals(lobby)) {
+              session.hostTarget = null; // Only the first arrival follows the typed address.
+              io.execute(() -> hostRoute(session, forced));
+            }
           } catch (Exception e) {
-            event.getPlayer().disconnect(text(event.getPlayer(), message(e)));
+            event.getPlayer().disconnect(screen(event.getPlayer(), message(e)));
           }
         });
   }
@@ -498,6 +584,15 @@ public final class LkjmcProxy {
             log.warn("Disconnect will expire by session lease: {}", e.getMessage());
           }
         });
+  }
+
+  /** Tab list header and footer: where the player is, and how to go somewhere else. */
+  private void orient(Session session, UUID where) {
+    String language = language(session.player);
+    String place =
+        where.equals(lobby) ? Messages.text(language, "text.lobby") : worldName(where);
+    session.player.sendPlayerListHeaderAndFooter(
+        Notices.tabHeader(), Notices.tabFooter(language, place));
   }
 
   private void heartbeatAll() {
@@ -528,7 +623,7 @@ public final class LkjmcProxy {
                 if (e instanceof CoreClient.CoreFailure f && (f.status == 403 || f.status == 409)
                     || System.nanoTime() - session.lastGood > TimeUnit.SECONDS.toNanos(30))
                   session.player.disconnect(
-                      text(
+                      screen(
                           session.player,
                           "text.your_identity_could_not_be_refreshed_reconnect_after_saving"));
               } finally {
@@ -565,77 +660,420 @@ public final class LkjmcProxy {
         .orElse(null);
   }
 
+  /** /hub: back to the lobby. In the lobby it stops a pending move, or says where you are. */
+  private void hub(Player player) {
+    Session s = session(player);
+    if (s != null && lobby.equals(s.serverId)) {
+      // The action bar is a projection, not the authoritative pending request.
+      cancelJoin(player, true);
+      return;
+    }
+    submitJoin(player, lobby);
+  }
+
+  private static boolean bedrock(Session s) {
+    return s == null || CoreClient.string(s.data, "client", "java").equals("bedrock");
+  }
+
   private void submitJoin(Player player, UUID target) {
     io.execute(
         () -> {
           try {
-            Session s = Objects.requireNonNull(session(player));
+            Session s = session(player);
+            if (s == null) {
+              tellId(player, Tone.WARN, "game.session.pending");
+              return;
+            }
             JsonObject result =
                 core.command(
                     s.data,
                     CoreClient.object("type", "server_join", "id", target),
                     UUID.randomUUID());
-            if (session(player) == s)
+            if (session(player) == s) {
+              String name =
+                  CoreClient.string(result.getAsJsonObject("result"), "server_name", "");
               tell(
                   player,
-                  SystemMessage.of(
+                  Tone.WAIT,
+                  Messages.text(
+                      language(player),
                       "text.travel_to_0_is_queued_stay_connected_progress_will_appe_d7984d2d4f",
-                      CoreClient.string(
-                          result.getAsJsonObject("result"), "server_name", target.toString())));
+                      name.isEmpty() ? worldName(s, target) : name));
+            }
           } catch (Exception e) {
             tell(player, message(e));
           }
         });
   }
 
-  private void listServers(Player player) {
+  private String worldName(Session s, UUID id) {
+    for (Directory.Entry w : s.worlds)
+      if (id.toString().equals(w.id())) return w.name();
+    return Messages.text(language(s.player), "text.lobby");
+  }
+
+  /** The player's Minecraft version when the proxy knows it (Java), else null. */
+  private static String clientVersion(Player player) {
     try {
-      Session s = Objects.requireNonNull(session(player));
-      JsonObject request = s.body(null);
-      request.remove("server_id");
-      request.addProperty("view", "play");
-      request.add("query", new JsonObject());
-      JsonObject view = core.post("/internal/v1/game/view", request);
-      if (session(player) == s)
-        tell(player, "text.choose_a_world_sleeping_worlds_wake_when_you_join");
-      for (JsonElement element : view.getAsJsonArray("servers")) {
-        JsonObject server = element.getAsJsonObject();
-        JsonObject capabilities = server.getAsJsonObject("capabilities");
-        boolean compatible =
-            capabilities != null
-                && capabilities.has("proxy_join")
-                && capabilities.get("proxy_join").getAsBoolean()
-                && (!CoreClient.string(s.data, "client", "java").equals("bedrock")
-                    || capabilities.has("bedrock") && capabilities.get("bedrock").getAsBoolean());
-        Component label = Component.text(server.get("name").getAsString());
-        JsonObject status = server.getAsJsonObject("status");
-        JsonObject actions = status == null ? null : status.getAsJsonObject("actions");
-        JsonObject join = actions == null ? null : actions.getAsJsonObject("join");
-        boolean available =
-            compatible && join != null && join.has("allowed") && join.get("allowed").getAsBoolean();
-        if (available)
-          label =
-              label
-                  .append(text(player, "text.join_31f59f3b"))
-                  .clickEvent(
-                      net.kyori.adventure.text.event.ClickEvent.runCommand(
-                          "/go " + server.get("id").getAsString()));
-        else
-          label =
-              label.append(
-                  text(
+      return player.getProtocolVersion().getMostRecentSupportedVersion();
+    } catch (RuntimeException e) {
+      return null;
+    }
+  }
+
+  /** The worlds this player may see, cached briefly so tab completion stays quick. */
+  private List<Directory.Entry> worlds(Session s, boolean fresh) throws Exception {
+    if (!fresh && System.nanoTime() - s.worldsAt < TimeUnit.SECONDS.toNanos(10)) return s.worlds;
+    JsonObject request = s.body(null);
+    request.remove("server_id");
+    request.addProperty("view", "play");
+    request.add("query", new JsonObject());
+    JsonObject view = core.post("/internal/v1/game/view", request);
+    String client = CoreClient.string(s.data, "client", "java");
+    String version = clientVersion(s.player);
+    String here = s.serverId == null ? null : s.serverId.toString();
+    List<Directory.Entry> out = new ArrayList<>();
+    for (JsonElement element : view.getAsJsonArray("servers")) {
+      JsonObject server = element.getAsJsonObject();
+      if (CoreClient.string(server, "kind", "").equals("lobby")) continue;
+      out.add(Directory.parse(server, client, version, here));
+    }
+    s.worlds = List.copyOf(out);
+    s.worldsAt = System.nanoTime();
+    return s.worlds;
+  }
+
+  private static List<Choices.Choice> choices(List<Directory.Entry> worlds) {
+    return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
+  }
+
+  private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play");
+
+  /**
+   * Java players on a backend get the in-game directory menu: the proxy hands these commands to the
+   * Paper adapter. Bedrock players and anyone without a backend get the chat list below.
+   */
+  @Subscribe
+  public void command(CommandExecuteEvent event) {
+    if (!(event.getCommandSource() instanceof Player player)) return;
+    String name = event.getCommand().split(" ", 2)[0].toLowerCase(Locale.ROOT);
+    if (!DIRECTORY_COMMANDS.contains(name) || player.getCurrentServer().isEmpty()) return;
+    Session s = session(player);
+    if (s == null || CoreClient.string(s.data, "client", "java").equals("bedrock")) return;
+    JsonObject backend;
+    try {
+      backend = servers.get(id(player.getCurrentServer().orElseThrow().getServer()));
+    } catch (IllegalArgumentException e) {
+      return;
+    }
+    if (!JoinPolicy.adapterEnabled(backend)) return;
+    event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
+  }
+
+  private void registerCommands() {
+    CommandManager commands = proxy.getCommandManager();
+    commands.register(
+        commands.metaBuilder("hub").aliases("lobby").plugin(this).build(),
+        (SimpleCommand)
+            invocation -> {
+              if (invocation.source() instanceof Player player) hub(player);
+            });
+    commands.register(
+        commands.metaBuilder("worlds").aliases("servers", "play").plugin(this).build(),
+        (SimpleCommand)
+            invocation -> {
+              if (invocation.source() instanceof Player player)
+                io.execute(() -> directory(player, null));
+            });
+    commands.register(
+        commands.metaBuilder("go").aliases("join").plugin(this).build(),
+        new SimpleCommand() {
+          @Override
+          public void execute(Invocation invocation) {
+            if (invocation.source() instanceof Player player) go(player, invocation.arguments());
+          }
+
+          @Override
+          public CompletableFuture<List<String>> suggestAsync(Invocation invocation) {
+            return suggestWorlds(invocation, true, false);
+          }
+        });
+    commands.register(
+        commands.metaBuilder("connect").plugin(this).build(),
+        new SimpleCommand() {
+          @Override
+          public void execute(Invocation invocation) {
+            if (invocation.source() instanceof Player player) connect(player, invocation.arguments());
+          }
+
+          @Override
+          public CompletableFuture<List<String>> suggestAsync(Invocation invocation) {
+            return suggestWorlds(invocation, false, true);
+          }
+        });
+  }
+
+  /** Tab completion from the worlds this player may see; never from the full server registry. */
+  private CompletableFuture<List<String>> suggestWorlds(
+      SimpleCommand.Invocation invocation, boolean withCancel, boolean moddedOnly) {
+    if (!(invocation.source() instanceof Player player))
+      return CompletableFuture.completedFuture(List.of());
+    return CompletableFuture.supplyAsync(
+        () -> {
+          String[] args = invocation.arguments();
+          List<String> out = new ArrayList<>();
+          if (withCancel
+              && args.length <= 1
+              && "cancel".startsWith(args.length == 0 ? "" : args[0].toLowerCase(Locale.ROOT)))
+            out.add("cancel");
+          Session s = session(player);
+          if (s != null)
+            try {
+              List<Directory.Entry> all = worlds(s, false);
+              if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
+              else all = all.stream().filter(e -> !e.modded()).toList();
+              out.addAll(Choices.complete(args, choices(all), 20));
+            } catch (Exception ignored) {
+              // Completion is a convenience; the command itself reports real errors.
+            }
+          return out;
+        },
+        io);
+  }
+
+  private void go(Player player, String[] args) {
+    String query = String.join(" ", args).strip();
+    if (query.isEmpty()) {
+      io.execute(() -> directory(player, null));
+      return;
+    }
+    if (query.equalsIgnoreCase("cancel")) {
+      cancelJoin(player);
+      return;
+    }
+    io.execute(
+        () -> {
+          try {
+            Session s = session(player);
+            if (s == null) {
+              tellId(player, Tone.WARN, "game.session.pending");
+              return;
+            }
+            List<Directory.Entry> all = worlds(s, true);
+            Choices.Match match = Choices.resolve(query, choices(all));
+            switch (match.kind()) {
+              case NONE -> tellId(player, Tone.WARN, "game.go.unknown", query);
+              case AMBIGUOUS ->
+                  tellId(
                       player,
-                      compatible
-                          ? "text.preparing_or_unavailable"
-                          : "text.lobby_joining_unavailable"));
-        if (session(player) == s) player.sendMessage(label);
+                      Tone.WARN,
+                      "game.go.ambiguous",
+                      query,
+                      String.join(
+                          ", ", match.choices().stream().map(Choices.Choice::name).toList()));
+              case FOUND -> {
+                Directory.Entry world =
+                    all.stream().filter(w -> w.id().equals(match.found().id())).findFirst().orElseThrow();
+                enter(player, s, world);
+              }
+            }
+          } catch (Exception e) {
+            tell(player, message(e));
+          }
+        });
+  }
+
+  /** One decision for "the player picked this world", shared by /go, clicks, forms and hosts. */
+  private void enter(Player player, Session s, Directory.Entry world) {
+    if (world.joinable()) {
+      submitJoin(player, UUID.fromString(world.id()));
+      return;
+    }
+    if (world.modded() && !bedrock(s)) {
+      sendCard(player, world);
+      return;
+    }
+    tell(
+        player,
+        world.state().equals("here") ? Tone.INFO : Tone.WARN,
+        DirectoryText.blocked(language(player), world, bedrock(s), clientVersion(player)));
+  }
+
+  /** The player typed a world's own address: after the lobby login, take them there. */
+  private void hostRoute(Session s, String target) {
+    try {
+      List<Directory.Entry> all = worlds(s, true);
+      Directory.Entry world =
+          all.stream()
+              .filter(w -> w.id().equals(target) || w.name().equalsIgnoreCase(target))
+              .findFirst()
+              .orElse(null);
+      if (world == null || session(s.player) != s) return;
+      tellId(s.player, Tone.INFO, "game.hosts.greet", s.typedHost, world.name());
+      enter(s.player, s, world);
+    } catch (Exception e) {
+      tell(s.player, message(e));
+    }
+  }
+
+  /** How to get into a modded world. Java only: Bedrock is told it cannot join instead. */
+  private void sendCard(Player player, Directory.Entry world) {
+    Session s = session(player);
+    boolean canTransfer =
+        s != null
+            && lobby.equals(s.serverId)
+            && player
+                .getProtocolVersion()
+                .noLessThan(com.velocitypowered.api.network.ProtocolVersion.MINECRAFT_1_20_5);
+    for (Component line : Chat.card(ModdedCard.lines(language(player), world, canTransfer)))
+      player.sendMessage(line);
+  }
+
+  /**
+   * Hands a player to a modded world's own address with the 1.20.5 transfer packet. Only from the
+   * lobby: leaving a world must go through the normal save-and-depart path first.
+   */
+  private void connect(Player player, String[] args) {
+    String query = String.join(" ", args).strip();
+    if (query.isEmpty()) {
+      tellId(player, Tone.INFO, "game.connect.usage");
+      return;
+    }
+    io.execute(
+        () -> {
+          try {
+            Session s = session(player);
+            if (s == null) {
+              tellId(player, Tone.WARN, "game.session.pending");
+              return;
+            }
+            List<Directory.Entry> all = worlds(s, true);
+            Choices.Match match = Choices.resolve(query, choices(all));
+            if (match.kind() == Choices.Match.Kind.NONE) {
+              tellId(player, Tone.WARN, "game.go.unknown", query);
+              return;
+            }
+            if (match.kind() == Choices.Match.Kind.AMBIGUOUS) {
+              tellId(
+                  player,
+                  Tone.WARN,
+                  "game.go.ambiguous",
+                  query,
+                  String.join(", ", match.choices().stream().map(Choices.Choice::name).toList()));
+              return;
+            }
+            Directory.Entry world =
+                all.stream()
+                    .filter(w -> w.id().equals(match.found().id()))
+                    .findFirst()
+                    .orElseThrow();
+            if (!world.modded()) {
+              tellId(player, Tone.INFO, "game.connect.not_modded", world.name());
+              return;
+            }
+            if (bedrock(s)) {
+              tellId(player, Tone.WARN, "game.modded.bedrock", world.name());
+              return;
+            }
+            if (!JoinPolicy.directTransfer(CoreClient.string(s.data, "client", "java"), world)) {
+              sendCard(player, world);
+              return;
+            }
+            if (s.serverId == null || !s.serverId.equals(lobby)) {
+              tellId(player, Tone.WARN, "game.modded.lobby_only");
+              return;
+            }
+            if (!player
+                .getProtocolVersion()
+                .noLessThan(com.velocitypowered.api.network.ProtocolVersion.MINECRAFT_1_20_5)) {
+              tellId(player, Tone.WARN, "game.modded.transfer_old");
+              sendCard(player, world);
+              return;
+            }
+            tellId(player, Tone.WAIT, "game.modded.transferring", world.name());
+            int split = world.directAddress().lastIndexOf(':');
+            String host =
+                split < 0 ? world.directAddress() : world.directAddress().substring(0, split);
+            int port =
+                split < 0 ? 25565 : Integer.parseInt(world.directAddress().substring(split + 1));
+            player.transferToHost(InetSocketAddress.createUnresolved(host, port));
+          } catch (Exception e) {
+            tell(player, message(e));
+          }
+        });
+  }
+
+  /**
+   * The server directory outside a chest menu. Bedrock players get a button form (no hover, no
+   * chat clicks); everyone else, and Bedrock when the form cannot be sent, gets a chat list that
+   * can be used by typing alone.
+   *
+   * @param district a lobby district (survival, creative, modded), or null for every world
+   */
+  private void directory(Player player, String district) {
+    try {
+      Session s = session(player);
+      if (s == null) {
+        tellId(player, Tone.WARN, "game.session.pending");
+        return;
       }
+      List<Directory.Entry> all =
+          worlds(s, true).stream()
+              .filter(w -> Directory.inDistrict(district, w.category(), w.modded()))
+              .toList();
+      if (session(player) != s) return;
+      String language = language(player);
+      if (bedrock(s) && form(player, s, district, DirectoryForm.list(language, district, all), all))
+        return;
+      for (Component line : Notices.worldList(language, district, all, !bedrock(s)))
+        player.sendMessage(line);
     } catch (Exception e) {
       tell(player, message(e));
     }
   }
 
+  /** Sends one form; a press on a world enters it or opens the form that says why not. */
+  private boolean form(
+      Player player,
+      Session s,
+      String district,
+      DirectoryForm.Form form,
+      List<Directory.Entry> all) {
+    if (!proxy.getPluginManager().isLoaded("floodgate")) return false;
+    return BedrockForms.send(
+        FloodgateApi.getInstance(),
+        player.getUniqueId(),
+        form,
+        index ->
+            io.execute(
+                () -> {
+                  if (session(player) != s || index < 0 || index >= form.buttons().size()) return;
+                  DirectoryForm.Button button = form.buttons().get(index);
+                  Directory.Entry world =
+                      all.stream().filter(w -> w.id().equals(button.id())).findFirst().orElse(null);
+                  switch (button.kind()) {
+                    case JOIN -> {
+                      if (world != null) enter(player, s, world);
+                    }
+                    case DETAIL -> {
+                      if (world == null) return;
+                      DirectoryForm.Form detail =
+                          DirectoryForm.detail(language(player), world, clientVersion(player));
+                      // If the second form cannot be shown, the same words go to chat.
+                      if (!form(player, s, district, detail, all)) enter(player, s, world);
+                    }
+                    case BACK -> directory(player, district);
+                    case CLOSE -> {}
+                  }
+                }),
+        () -> {});
+  }
+
   private void cancelJoin(Player player) {
+    cancelJoin(player, false);
+  }
+
+  private void cancelJoin(Player player, boolean alreadyInLobby) {
     io.execute(
         () -> {
           Session s = session(player);
@@ -644,14 +1082,18 @@ public final class LkjmcProxy {
             JsonObject body = s.body(null);
             body.addProperty("join_phase", "cancel");
             JsonObject result = core.post("/internal/v1/game/route", body);
+            s.bar = null;
             if (session(player) == s)
-              tell(
+              tellId(
                   player,
+                  Tone.INFO,
                   result.get("cancelled").getAsInt() > 0
                       ? "text.travel_cancelled_choose_a_server_when_you_are_ready"
-                      : "text.there_is_no_waiting_travel_request_to_cancel");
+                      : alreadyInLobby
+                          ? "game.hub.already"
+                          : "text.there_is_no_waiting_travel_request_to_cancel");
           } catch (Exception e) {
-            if (session(player) == s) tell(player, message(e));
+            if (session(player) == s) tellId(player, Tone.WARN, "game.cancel.failed");
           }
         });
   }
@@ -677,9 +1119,11 @@ public final class LkjmcProxy {
                   Session s = account(CoreClient.uuid(payload, "account_id"));
                   if (s != null)
                     s.player.disconnect(
-                        payload.has("reason") && !payload.get("reason").isJsonNull()
-                            ? Component.text(payload.get("reason").getAsString())
-                            : text(s.player, "text.disconnected_by_an_administrator"));
+                        Notices.kicked(
+                            language(s.player),
+                            payload.has("reason") && !payload.get("reason").isJsonNull()
+                                ? payload.get("reason").getAsString()
+                                : null));
                   result = CoreClient.object("effect", "committed");
                 } else
                   throw new IllegalArgumentException(
@@ -750,17 +1194,66 @@ public final class LkjmcProxy {
     if (session(s.player) != s || !s.player.isActive()) return;
     UUID id = CoreClient.uuid(job, "id");
     long now = System.nanoTime();
+    Tone tone =
+        switch (phase) {
+          case "succeeded" -> Tone.SUCCESS;
+          case "failed", "fencing", "contact" -> Tone.ERROR;
+          case "cancelled", "replaced" -> Tone.INFO;
+          default -> Tone.WAIT;
+        };
+    long since = s.started.computeIfAbsent(id, t -> now);
+    String name = values.length > 0 ? String.valueOf(values[0]) : "";
+    switch (phase) {
+      case "waking" -> s.bar = new BarState("game.bar.waking", name, since);
+      case "preparing", "registering" -> s.bar = new BarState("game.bar.preparing", name, since);
+      case "connecting" -> s.bar = new BarState("game.bar.moving", name, since);
+      default -> {
+        s.bar = null;
+        if (!phase.equals("confirming")) s.started.remove(id);
+      }
+    }
     synchronized (s.notices) {
+      // A step is said once per move, and a move gets one waiting line: polling must not repeat
+      // it, and the steps between are on the line above the hotbar.
       Notice old = s.notices.get(id);
-      if (old != null
-          && old.phase.equals(phase)
-          && (Set.of("succeeded", "failed", "cancelled").contains(phase)
-              || now - old.at < TimeUnit.SECONDS.toNanos(20))) return;
+      if (old != null && old.phase.equals(phase)) return;
+      boolean waited = old != null && old.waited;
+      boolean say = Notices.inChat(phase, waited);
       if (s.notices.size() >= 64 && !s.notices.containsKey(id))
         s.notices.remove(s.notices.keySet().iterator().next());
-      s.notices.put(id, new Notice(phase, now));
+      s.notices.put(id, new Notice(phase, waited || say && tone == Tone.WAIT));
+      if (!say) return;
     }
-    tell(s.player, SystemMessage.of(key, values));
+    // Returning to the lobby is greeted by the lobby itself; a second welcome is only noise.
+    if (key.equals("text.arrived_at_0") && lobby.equals(CoreClient.uuid(job, "server_id"))) return;
+    tell(s.player, tone, Messages.render(language(s.player), SystemMessage.of(key, values)));
+    if (key.equals("text.arrived_at_0"))
+      s.player.showTitle(Notices.arrived(language(s.player), name));
+  }
+
+  /**
+   * Repaints the waiting line every two seconds so the player always sees live progress: what is
+   * happening, how long it has taken, how long it usually takes and how to stop. Past the usual
+   * time the line says so, and one chat line offers the choice to keep waiting or stop. Core ends
+   * a start-up that takes ten minutes and that failure arrives as its own message.
+   */
+  private void paintBars() {
+    for (Session s : sessions.values()) {
+      BarState bar = s.bar;
+      if (bar == null) continue;
+      long seconds = TimeUnit.NANOSECONDS.toSeconds(System.nanoTime() - bar.since());
+      if (seconds > 660) {
+        s.bar = null;
+        continue;
+      }
+      String language = language(s.player);
+      String id = Notices.barId(bar.id(), seconds);
+      if (id.equals("game.bar.slow") && s.slowTold != bar.since()) {
+        s.slowTold = bar.since();
+        tellId(s.player, Tone.WARN, "game.wait.slow", bar.name());
+      }
+      s.player.sendActionBar(Notices.bar(language, bar.id(), bar.name(), seconds));
+    }
   }
 
   private void processJoin(JsonObject job) throws Exception {
@@ -830,8 +1323,9 @@ public final class LkjmcProxy {
         if (s.confirmations.size() >= 32
             && !s.confirmations.containsKey(CoreClient.uuid(job, "id")))
           throw new IllegalArgumentException(
-              "Previous arrivals are still being confirmed. Try again when the connection service"
-                  + " recovers.");
+              SystemMessage.of(
+                      "text.your_arrival_is_still_being_confirmed_wait_before_choos_f9bcbb55a1")
+                  .toString());
       }
       // Recover a real arrival before consulting startup freshness. A lost response
       // must never turn an already observed destination into a waiting startup job.
@@ -949,13 +1443,22 @@ public final class LkjmcProxy {
         attempt.connection = connection;
         try {
           ConnectionRequestBuilder.Result result = connection.get(20, TimeUnit.SECONDS);
-          if (!result.isSuccessful())
-            throw new IllegalArgumentException(
-                (attempt.rejection != null
-                        ? attempt.rejection
-                        : SystemMessage.of(
-                            "text.the_transfer_failed_check_access_pvp_cooldown_and_server_status"))
-                    .toString());
+          if (!result.isSuccessful()) {
+            SystemMessage why = attempt.rejection;
+            if (why == null
+                && result.getStatus() == ConnectionRequestBuilder.Status.SERVER_DISCONNECTED) {
+              // The world itself said no (whitelist, ban, full). Its words come first.
+              Component reason = Chat.quoted(result.getReasonComponent().orElse(null));
+              if (reason != null && !attempt.reasonShown.getAndSet(true) && session(s.player) == s)
+                s.player.sendMessage(Notices.refused(language(s.player), targetName, reason));
+              why = SystemMessage.of("game.join.refused_next");
+            }
+            if (why == null)
+              why =
+                  SystemMessage.of(
+                      "text.the_transfer_failed_check_access_pvp_cooldown_and_server_status");
+            throw new IllegalArgumentException(why.toString());
+          }
         } catch (TimeoutException e) {
           attempt.expired = true;
           s.abandoned.put(target, System.nanoTime() + TimeUnit.SECONDS.toNanos(60));
@@ -1168,12 +1671,37 @@ public final class LkjmcProxy {
         : Messages.render(language(player), value);
   }
 
+  private Component screen(Player player, String encoded) {
+    return screen(player, SystemMessage.decode(encoded));
+  }
+
+  /** The player was in and is now out: "You were disconnected", then what to do. */
+  private Component screen(Player player, SystemMessage message) {
+    return Notices.screen(language(player), "game.screen.title", message);
+  }
+
+  /**
+   * The player never got in: "Could not connect", then what to do. Before the first successful
+   * login the account's language is not known, so the screen is shown in every language.
+   */
+  private Component refused(Player player, SystemMessage message) {
+    return Notices.screen(languages.get(player.getUniqueId()), "game.screen.refused", message);
+  }
+
   private void tell(Player player, String encoded) {
-    player.sendMessage(Component.text("[lkjmc] ").append(text(player, encoded)));
+    tell(player, Tone.ERROR, Messages.error(language(player), encoded));
   }
 
   private void tell(Player player, SystemMessage message) {
-    player.sendMessage(Component.text("[lkjmc] ").append(text(player, message)));
+    tell(player, Tone.INFO, Messages.render(language(player), message));
+  }
+
+  private void tell(Player player, Tone tone, String text) {
+    player.sendMessage(Chat.line(tone, text));
+  }
+
+  private void tellId(Player player, Tone tone, String id, Object... values) {
+    tell(player, tone, Messages.text(language(player), id, values));
   }
 
   private static String message(Exception error) {
@@ -1212,6 +1740,14 @@ public final class LkjmcProxy {
     volatile JsonObject departure;
     final AtomicBoolean recoveryLobby = new AtomicBoolean();
     volatile JoinAttempt join;
+    volatile List<Directory.Entry> worlds = List.of();
+    volatile long worldsAt = System.nanoTime() - TimeUnit.HOURS.toNanos(1);
+    volatile BarState bar;
+    volatile long slowTold;
+    volatile String typedHost = "";
+    volatile String hostTarget;
+    volatile UUID initialTarget;
+    final Map<UUID, Long> started = new ConcurrentHashMap<>();
     final Map<UUID, Notice> notices = new LinkedHashMap<>();
     final Map<UUID, Boolean> replacements =
         java.util.Collections.synchronizedMap(new BoundedMap<>(32));
@@ -1240,6 +1776,7 @@ public final class LkjmcProxy {
     final UUID target;
     volatile boolean expired;
     volatile SystemMessage rejection;
+    final AtomicBoolean reasonShown = new AtomicBoolean();
     volatile CompletableFuture<ConnectionRequestBuilder.Result> connection;
 
     JoinAttempt(JsonObject job, UUID target) {
@@ -1248,7 +1785,11 @@ public final class LkjmcProxy {
     }
   }
 
-  private record Notice(String phase, long at) {}
+  /** The last step said for one move, and whether the move already has its waiting line. */
+  private record Notice(String phase, boolean waited) {}
+
+  /** What the action bar shows while the player waits for a world. */
+  private record BarState(String id, String name, long since) {}
 
   private record Departure(Session session, UUID source, CompletableFuture<JsonObject> response) {}
 

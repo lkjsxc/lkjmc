@@ -3,6 +3,8 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -28,6 +30,16 @@ class Languages(unittest.TestCase):
                 self.assertTrue(translated.strip(), key)
                 self.assertEqual(sorted(set(SLOT.findall(translated))), contracts[key]['params'], key)
                 self.assertNotIn('{}', translated, key)
+
+    def test_game_template_prefixes_require_a_declared_overlay_family(self):
+        ids = {'game.dir.category.modded', 'game.dir.state.modded'}
+        self.assertTrue(MIGRATION.game_template_known('game.dir.category.', ids))
+        self.assertFalse(MIGRATION.game_template_known('game.unknown.', ids))
+        self.assertFalse(MIGRATION.game_template_known('game.dir', ids))
+        self.assertFalse(MIGRATION.game_template_known('game.dir.state.invalid', ids))
+
+    def test_authoring_gate_recognizes_the_game_overlay(self):
+        subprocess.run([sys.executable, str(ROOT / 'scripts/migrate_messages.py'), '--check', '--surface', 'game'], cwd=ROOT, check=True, capture_output=True)
 
     def test_generated_types_match_shared_contract(self):
         manifest = json.loads((ROOT / 'locales/messages.json').read_text())
@@ -124,6 +136,8 @@ class Languages(unittest.TestCase):
 
     def test_display_and_host_producer_literals_are_ids(self):
         contracts = json.loads((ROOT / 'locales/messages.json').read_text())
+        # Game-only IDs live in the Minecraft adapters' overlay, not in the Web catalog.
+        contracts.update(json.loads((ROOT / 'plugins/common/src/main/resources/locales/game.en.json').read_text()))
         sources = [*ROOT.glob('web/src/*.ts'), *ROOT.glob('web/src/*.tsx'), *ROOT.glob('plugins/**/src/main/java/**/*.java'), *ROOT.glob('crates/agent/src/**/*.rs')]
         for source in sources:
             if source.name in {'i18n.ts', 'Messages.java'}: continue
@@ -139,6 +153,19 @@ class Languages(unittest.TestCase):
                 if literal:
                     key = json.loads(literal.group())
                     self.assertTrue(key in contracts, f'{source.relative_to(ROOT)}: {key}')
+
+    def test_game_overlay_languages_match_and_keep_shared_parameters(self):
+        base = ROOT / 'plugins/common/src/main/resources/locales'
+        english = json.loads((base / 'game.en.json').read_text())
+        japanese = json.loads((base / 'game.ja.json').read_text())
+        shared = json.loads((ROOT / 'locales/messages.json').read_text())
+        self.assertEqual(set(english), set(japanese))
+        for key in english:
+            self.assertEqual(sorted(set(SLOT.findall(english[key]))), sorted(set(SLOT.findall(japanese[key]))), key)
+            if key in shared:
+                self.assertEqual(sorted(set(SLOT.findall(english[key]))), shared[key]['params'], key)
+            else:
+                self.assertTrue(key.startswith('game.'), key)
 
     def test_runtime_does_not_reverse_lookup_prose(self):
         for path in ['web/src/i18n.ts', 'plugins/common/src/main/java/com/lkjsxc/lkjmc/common/Messages.java']:

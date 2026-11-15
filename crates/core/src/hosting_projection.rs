@@ -9,13 +9,13 @@ pub async fn for_account(app: &App, account: Uuid) -> Result<Value> {
     // file guests reserve resources even though Minecraft is stopped.
     let row = sqlx::query(
         "SELECT r.server_count::bigint AS server_limit,r.concurrent_servers::bigint AS concurrent_limit,
-                r.memory_mib::bigint AS memory_limit,r.cpu_millis::bigint AS cpu_limit,r.storage_mib AS storage_limit,
-                (SELECT count(*) FROM servers WHERE owner=$1) AS owned_count,
-                (SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE owner=$1) AS owned_storage,
-                (SELECT count(*) FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_count,
-                (SELECT coalesce(sum(memory_mib),0)::bigint FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_memory,
-                (SELECT coalesce(sum(cpu_millis),0)::bigint FROM servers WHERE owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_cpu
-         FROM accounts a JOIN trust_ranks r ON r.id=a.trust_rank WHERE a.id=$1",
+                r.memory_mib::bigint AS memory_limit,r.cpu_millis::bigint AS cpu_limit,r.storage_mib AS storage_limit,r.backup_mib,
+                (SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1) AS owned_count,
+                (SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1) AS owned_storage,
+                (SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_count,
+                (SELECT coalesce(sum(memory_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_memory,
+                (SELECT coalesce(sum(cpu_millis),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1 AND (desired='running' OR inspection IS NOT NULL)) AS reserved_cpu
+         FROM effective_hosting_allowances r WHERE r.account_id=$1",
     ).bind(account).fetch_one(&app.db).await?;
     let server_limit: i64 = row.get("server_limit");
     let concurrent_limit: i64 = row.get("concurrent_limit");
@@ -43,7 +43,7 @@ pub async fn for_account(app: &App, account: Uuid) -> Result<Value> {
         None
     };
     Ok(json!({
-        "limits":{"server_count":server_limit,"concurrent_servers":concurrent_limit,"memory_mib":memory_limit,"cpu_millis":cpu_limit,"storage_mib":storage_limit},
+        "limits":{"server_count":server_limit,"concurrent_servers":concurrent_limit,"memory_mib":memory_limit,"cpu_millis":cpu_limit,"storage_mib":storage_limit,"backup_mib":row.get::<i64,_>("backup_mib")},
         "owned":{"server_count":owned_count,"storage_mib":owned_storage},
         "reserved":{"server_count":reserved_count,"memory_mib":reserved_memory,"cpu_millis":reserved_cpu},
         "remaining":{"server_count":(server_limit-owned_count).max(0),"storage_mib":remaining_storage,"concurrent_servers":(concurrent_limit-reserved_count).max(0),"memory_mib":(memory_limit-reserved_memory).max(0),"cpu_millis":(cpu_limit-reserved_cpu).max(0)},

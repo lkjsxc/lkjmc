@@ -80,6 +80,13 @@ async fn output(binary: &str, args: &[&str]) -> Result<String> {
     Ok(String::from_utf8(out.stdout)?.trim().to_owned())
 }
 
+fn configuration_matches(config: &Config, approved: &Value) -> Result<bool> {
+    // Receipts can omit optional fields. Compare their interpreted values,
+    // retaining Config's rejection of unknown fields and invalid types.
+    let approved: Config = serde_json::from_value(approved.clone())?;
+    Ok(serde_json::to_value(config)? == serde_json::to_value(approved)?)
+}
+
 pub async fn guard(config: &Config) -> Result<Value> {
     if config.development {
         return Ok(json!({"development":true}));
@@ -113,7 +120,7 @@ pub async fn guard(config: &Config) -> Result<Value> {
         "Unknown management receipt"
     );
     ensure!(
-        serde_json::to_value(config)? == evidence.configuration,
+        configuration_matches(config, &evidence.configuration)?,
         "Runtime configuration differs from the approved deployment"
     );
     let git = [
@@ -197,9 +204,95 @@ pub async fn guard(config: &Config) -> Result<Value> {
     Ok(serde_json::to_value(evidence)?)
 }
 
+pub struct Attempt {
+    id: Uuid,
+    hash: String,
+}
+impl Attempt {
+    pub async fn prepare(
+        store: &Store,
+        evidence: Value,
+        job: &Value,
+        server: &Value,
+        before: Value,
+    ) -> Result<Self> {
+        let id = Uuid::new_v4();
+        let payload = json!({"schema":1,"id":id,"management":evidence,
+            "created_unix":SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs(),
+            "job_id":job["id"],"kind":job["kind"],"server_id":server["id"],
+            "requested_effect":job["payload"],"server":server,"before":before});
+        // Never overwrite an earlier attempt or take a user's path as a plan path.
+        store.write("operations", id, &payload)?;
+        let path = store.root.join("operations").join(format!("{id}.json"));
+        let hash = file_hash(&path).await?;
+        ensure!(
+            store.read::<Value>("operations", id)? == Some(payload),
+            "Saved runtime plan changed"
+        );
+        store.write(
+            "jobs",
+            job["id"].as_str().context("Missing job ID")?.parse()?,
+            &json!({"phase":"applying","attempt_id":id,"plan_sha256":hash}),
+        )?;
+        Ok(Self { id, hash })
+    }
+    pub async fn finish(&self, store: &Store, result: &Value) -> Result<()> {
+        let path = store
+            .root
+            .join("operations")
+            .join(format!("{}.json", self.id));
+        ensure!(
+            file_hash(&path).await? == self.hash,
+            "Runtime saved plan hash changed"
+        );
+        let output = store
+            .root
+            .join("operations")
+            .join(format!("{}.receipt.json", self.id));
+        crate::state::atomic(
+            &output,
+            &serde_json::to_vec(&json!({"plan_sha256":self.hash,"result":result}))?,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn receipt_comparison_normalizes_optional_limits_but_rejects_configuration_changes() {
+        let mut approved = json!({
+            "core_url":"https://core.example/","core_address":null,
+            "credential_file":"/agent/credential","state_dir":"/agent/state",
+            "operations_lock":"/agent/operations.lock","management_manifest":"/agent/receipt.json",
+            "incus":"/usr/bin/incus","tenant_project":"lkjmc-tenants","tenant_profile":"tenant",
+            "tenant_network":"tenant","tenant_acl":"tenant","tenant_gateway":"10.0.0.1",
+            "proxy_addresses":["10.1.0.2"],"monitor_addresses":["10.1.0.3"],
+            "storage_pool":"default","storage_pool_path":"/var/lib/incus/storage-pools/default",
+            "image_fingerprint":"a".repeat(64),"forwarding_secret_file":"/agent/forwarding",
+            "addresses":["10.0.0.2","10.0.0.3"],"max_tenant_memory_mib":4096,
+            "max_tenant_cpu":2,"max_tenant_storage_mib":8192,"host_memory_reserve_mib":1024,
+            "pool_free_reserve_mib":163840,"max_archive_mib":1024,"presets":[],
+            "trusted_servers":{},"development":false
+        });
+        let mut config: Config = serde_json::from_value(approved.clone()).unwrap();
+        config.validate().unwrap();
+        assert!(configuration_matches(&config, &approved).unwrap());
+        approved["max_tenant_vms"] = Value::Null;
+        assert!(configuration_matches(&config, &approved).unwrap());
+        config.max_tenant_vms = Some(2);
+        assert!(!configuration_matches(&config, &approved).unwrap());
+        approved["max_tenant_vms"] = json!(2);
+        assert!(configuration_matches(&config, &approved).unwrap());
+        approved["max_tenant_vms"] = json!(1);
+        assert!(!configuration_matches(&config, &approved).unwrap());
+        approved["max_tenant_vms"] = json!(2);
+        approved["max_tenant_memory_mib"] = json!(8192);
+        assert!(!configuration_matches(&config, &approved).unwrap());
+        approved["unrecognized_setting"] = json!(true);
+        assert!(configuration_matches(&config, &approved).is_err());
+    }
 
     #[test]
     fn shares_the_python_management_lock_and_rejects_indirections() {
@@ -284,57 +377,5 @@ mod tests {
         );
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-}
-
-pub struct Attempt {
-    id: Uuid,
-    hash: String,
-}
-impl Attempt {
-    pub async fn prepare(
-        store: &Store,
-        evidence: Value,
-        job: &Value,
-        server: &Value,
-        before: Value,
-    ) -> Result<Self> {
-        let id = Uuid::new_v4();
-        let payload = json!({"schema":1,"id":id,"management":evidence,
-            "created_unix":SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs(),
-            "job_id":job["id"],"kind":job["kind"],"server_id":server["id"],
-            "requested_effect":job["payload"],"server":server,"before":before});
-        // Never overwrite an earlier attempt or take a user's path as a plan path.
-        store.write("operations", id, &payload)?;
-        let path = store.root.join("operations").join(format!("{id}.json"));
-        let hash = file_hash(&path).await?;
-        ensure!(
-            store.read::<Value>("operations", id)? == Some(payload),
-            "Saved runtime plan changed"
-        );
-        store.write(
-            "jobs",
-            job["id"].as_str().context("Missing job ID")?.parse()?,
-            &json!({"phase":"applying","attempt_id":id,"plan_sha256":hash}),
-        )?;
-        Ok(Self { id, hash })
-    }
-    pub async fn finish(&self, store: &Store, result: &Value) -> Result<()> {
-        let path = store
-            .root
-            .join("operations")
-            .join(format!("{}.json", self.id));
-        ensure!(
-            file_hash(&path).await? == self.hash,
-            "Runtime saved plan hash changed"
-        );
-        let output = store
-            .root
-            .join("operations")
-            .join(format!("{}.receipt.json", self.id));
-        crate::state::atomic(
-            &output,
-            &serde_json::to_vec(&json!({"plan_sha256":self.hash,"result":result}))?,
-        )
     }
 }

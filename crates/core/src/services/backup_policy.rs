@@ -83,12 +83,11 @@ pub async fn maintenance(app: &App, now: DateTime<Utc>) -> Result<()> {
     let date = (now - Duration::hours(i64::from(app.config.backup_hour_utc))).date_naive();
     let due: bool = sqlx::query_scalar("SELECT NOT EXISTS(SELECT 1 FROM backups WHERE server_id=$1 AND scheduled_for=$2) AND NOT EXISTS(SELECT 1 FROM backups WHERE kind='official' AND state IN ('queued','freezing','saving','verifying','restoring'))")
         .bind(server).bind(date).fetch_one(&mut *tx).await?;
-    if due {
-        if let Some(actor) = sqlx::query_scalar::<_,Uuid>("SELECT id FROM accounts WHERE administrator AND merged_into IS NULL AND (banned_until IS NULL OR banned_until<now()) ORDER BY created_at LIMIT 1")
+    if due
+        && let Some(actor) = sqlx::query_scalar::<_,Uuid>("SELECT id FROM accounts WHERE administrator AND merged_into IS NULL AND (banned_until IS NULL OR banned_until<now()) ORDER BY created_at LIMIT 1")
             .fetch_optional(&mut *tx).await? {
             queue(&mut tx, actor, server, Some(date)).await?;
         }
-    }
     // Keep successful backups for seven distinct UTC dates and four distinct
     // ISO weeks, even across outages. A failed/unfinished backup displaces none.
     // Manual and pinned backups are retained independently of these generations.

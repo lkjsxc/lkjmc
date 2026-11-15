@@ -506,7 +506,7 @@ test("Logs uses an explicit UTC date, preserves history and never submits live r
       .filter((c: any) => c.type === "server_logs")
       .every((c: any) => c.date),
   ).toBeTruthy();
-  await page.getByRole("button", { name: "2026-10-02", exact: true }).click();
+  await page.getByRole("button", { name: "2026/10/02", exact: true }).click();
   await tick(page, 4);
   await expect(page.getByLabel("Server output")).toContainText(
     "Historical October 2",
@@ -635,6 +635,8 @@ for (const language of ["en", "ja"])
       page,
     }, testInfo) => {
       await page.setViewportSize({ width, height: 900 });
+      // Japanese runs in the dark theme so both themes stay covered.
+      if (language === "ja") await page.emulateMedia({ colorScheme: "dark" });
       const state = await setup(context, page, { language });
       const expeditions = `/worlds/${sid}/expeditions`;
       const expeditionId = "00000000-0000-0000-0000-000000000042";
@@ -730,9 +732,15 @@ for (const language of ["en", "ja"])
               .map((n) => ({
                 bg: getComputedStyle(n).backgroundColor,
                 fg: getComputedStyle(n).color,
+                radius: getComputedStyle(n).borderTopLeftRadius,
               })),
           );
-        for (const c of controls) expect(c.bg).not.toBe("rgb(255, 255, 255)");
+        // Controls use the shared design tokens in both themes, never the
+        // unstyled native look.
+        for (const c of controls) {
+          expect(c.radius).not.toBe("0px");
+          expect(c.fg).not.toBe(c.bg);
+        }
         if ([390, 1440].includes(width))
           await page.screenshot({
             path: testInfo.outputPath(path.replaceAll("/", "_") + ".png"),

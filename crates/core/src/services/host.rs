@@ -84,34 +84,32 @@ pub async fn context(
         };
     // Once an operation has crossed this durable authorization boundary, recovery
     // must finish even if its submitter is subsequently removed or banned.
-    if job["host_authorized_at"].is_null()
+    if (job["host_authorized_at"].is_null()
         || crate::server_tools::passive(job["kind"].as_str().unwrap_or(""))
         || job["kind"] == "server.operator"
-        || inspecting
+        || inspecting)
+        && job["kind"] != "server.inspection"
+        && let Err(e) = authorize(&mut tx, &job, &data).await
     {
-        if job["kind"] != "server.inspection" {
-            if let Err(e) = authorize(&mut tx, &job, &data).await {
-                if e.status.is_server_error() {
-                    return Err(e);
-                }
-                if !job["host_authorized_at"].is_null()
-                    && matches!(
-                        job["kind"].as_str(),
-                        Some(
-                            "server.install"
-                                | "server.file.write"
-                                | "server.file.delete"
-                                | "server.directory.create"
-                        )
-                    )
-                {
-                    data["reconcile_only"] = json!(true);
-                } else {
-                    return Ok(Json(
-                        json!({"rejected":e.message,"effect":rejection_effect}),
-                    ));
-                }
-            }
+        if e.status.is_server_error() {
+            return Err(e);
+        }
+        if !job["host_authorized_at"].is_null()
+            && matches!(
+                job["kind"].as_str(),
+                Some(
+                    "server.install"
+                        | "server.file.write"
+                        | "server.file.delete"
+                        | "server.directory.create"
+                )
+            )
+        {
+            data["reconcile_only"] = json!(true);
+        } else {
+            return Ok(Json(
+                json!({"rejected":e.message,"effect":rejection_effect}),
+            ));
         }
     }
     if inspecting && !inspection_valid {
@@ -161,6 +159,16 @@ pub async fn context(
             ));
         }
     }
+    if let Some(owner) = data["owner"].as_str().and_then(|s| s.parse::<Uuid>().ok()) {
+        data["backup_limit_mib"] = json!(
+            sqlx::query_scalar::<_, i64>(
+                "SELECT backup_mib FROM effective_hosting_allowances WHERE account_id=$1"
+            )
+            .bind(owner)
+            .fetch_one(&mut *tx)
+            .await?
+        );
+    }
     let mut result = json!({"server":data,"job":job});
     if let Some(id) = job["payload"].get("artifact_id") {
         let artifact = Uuid::parse_str(id.as_str().unwrap_or(""))
@@ -174,14 +182,19 @@ pub async fn context(
         .await?
         .ok_or_else(Error::missing)?;
     }
-    if let Some(id) = job["payload"].get("backup_id") {
+    if let Some(id) = job["payload"].get("backup_id").filter(|id| !id.is_null()) {
         let backup = Uuid::parse_str(id.as_str().unwrap_or(""))
             .map_err(|_| Error::invalid("text.the_backup_id_is_invalid"))?;
+        let source = if job["kind"] == "server.restore" {
+            uuid(&job["payload"], "source_server_id")?
+        } else {
+            server
+        };
         result["backup"] = sqlx::query_scalar::<_, Value>(
             "SELECT to_jsonb(b) FROM backups b WHERE id=$1 AND server_id=$2",
         )
         .bind(backup)
-        .bind(server)
+        .bind(source)
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(Error::missing)?;
@@ -211,11 +224,46 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
         "server.logs" | "server.stop" => {
             crate::hosting::server_permission(db, actor, id, false).await?
         }
+        "server.restore" => {
+            crate::hosting::server_permission(db, actor, id, true).await?;
+            let source = uuid(&job["payload"], "source_server_id")?;
+            let allowed:bool=sqlx::query_scalar("SELECT owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) FROM servers WHERE id=$1").bind(source).bind(actor).fetch_one(&mut *db).await?;
+            if !allowed
+                || server["desired"] != "stopped"
+                || server["restored_from_backup"] != job["payload"]["backup_id"]
+            {
+                return Err(Error::forbidden());
+            }
+        }
+        "server.delete" => {
+            let owner: Option<Uuid> = sqlx::query_scalar("SELECT owner FROM servers WHERE id=$1")
+                .bind(id)
+                .fetch_one(&mut *db)
+                .await?;
+            let admin: bool = sqlx::query_scalar("SELECT administrator FROM accounts WHERE id=$1")
+                .bind(actor)
+                .fetch_one(&mut *db)
+                .await?;
+            if owner != Some(actor) && !admin {
+                return Err(Error::forbidden());
+            }
+            if server["delete_job_id"] != job["id"] || server["desired"] != "stopped" {
+                return Err(Error::forbidden());
+            }
+        }
+        "server.import" => {
+            let admin: bool = sqlx::query_scalar("SELECT administrator FROM accounts WHERE id=$1")
+                .bind(actor)
+                .fetch_one(&mut *db)
+                .await?;
+            if !admin {
+                return Err(Error::forbidden());
+            }
+        }
         "server.create"
         | "server.console"
         | "server.install"
         | "server.backup"
-        | "server.restore"
         | "official.backup"
         | "server.files"
         | "server.file.read"
@@ -230,8 +278,8 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
     if matches!(
         job["kind"].as_str(),
         Some(
-            "server.install"
-                | "server.restore"
+            "server.import"
+                | "server.install"
                 | "server.file.write"
                 | "server.file.delete"
                 | "server.directory.create"

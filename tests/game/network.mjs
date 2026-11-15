@@ -12,6 +12,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import mineflayer from "mineflayer";
 import minecraftProtocol from "minecraft-protocol";
 import { protocolDatabase, protocolSql } from "./scope.mjs";
+import { msg } from "./messages.mjs";
 import { playerMenuChecks, smpMenuChecks, launcherChecks, sleepingJoinChecks, failedJoinChecks, timeoutJoinChecks, sameWorldPlayerChecks } from "./menu-join.mjs";
 import { teamMenuChecks } from "./teams.mjs";
 import { teleportChecks } from "./teleports.mjs";
@@ -209,6 +210,14 @@ try {
   initialOfficial.stdin.write("stop\n");
   await until(() => initialOfficial.exitCode !== null, "initial Paper saved and stopped");
   const lobby = await start("lobby");
+  const manifest = JSON.parse(await fs.readFile(path.join(root, "worlds/lobby/manifest.json"), "utf8"));
+  const [x, y, z] = manifest.structure.origin;
+  const [sx, , sz] = manifest.structure.size;
+  await consoleCommand(lobby, `forceload add ${x} ${z} ${x + sx - 1} ${z + sz - 1}`);
+  await sleep(4000);
+  const placedAfter = lobby.lines.length;
+  await consoleCommand(lobby, `place template lkjmc:lobby ${x} ${y} ${z}`);
+  await until(() => lobby.lines.slice(placedAfter).some(line => line.includes('Loaded template "lkjmc:lobby" at')), "generated lobby template placed");
   const proxy = await start("proxy");
   const ping = await new Promise((resolve,reject) => minecraftProtocol.ping({host:"127.0.0.1",port:25693},(error,result) => error ? reject(error) : resolve(result)));
   assert.equal(typeof ping.description === "string" ? ping.description : ping.description.text, "A Minecraft Server");
@@ -349,16 +358,13 @@ try {
     "en",
     "player menu must restore the selected English language",
   );
-  const catalog = JSON.parse(
-    await fs.readFile(path.join(root, "locales/en.json"), "utf8"),
-  );
-  assert.equal(typeof catalog[combatMessageId], "string");
+  const combatNotice = msg(combatMessageId);
   try {
     await until(
       () =>
         a.messages
           .slice(combatMessageStart)
-          .some((m) => m.includes(catalog[combatMessageId])),
+          .some((m) => m.includes(combatNotice)),
       "localized native combat departure rejection notice",
       15000,
     );

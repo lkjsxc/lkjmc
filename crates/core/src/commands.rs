@@ -157,15 +157,49 @@ pub enum Command {
         id: Uuid,
         selected_profile: Uuid,
     },
+    HostingAllowance {
+        target: Uuid,
+        server_count: i32,
+        concurrent_servers: i32,
+        memory_mib: i32,
+        cpu_millis: i32,
+        storage_mib: i64,
+        backup_mib: i64,
+    },
+    ServerDelete {
+        id: Uuid,
+        #[serde(default)]
+        skip_backup: bool,
+    },
+    ServerSettings {
+        id: Uuid,
+        expected_revision: i64,
+        settings: Value,
+    },
+    ServerImport {
+        id: Uuid,
+        bundle: Uuid,
+        manifest_sha256: String,
+        runtime_ref: String,
+    },
     ServerCreate {
         name: String,
         software: String,
         version: String,
+        #[serde(default)]
+        loader_version: Option<String>,
         memory_mib: i32,
         cpu_millis: i32,
         storage_mib: i64,
         visibility: String,
         community: Option<Uuid>,
+    },
+    ServerRuntimeMetadata {
+        id: Uuid,
+        description: String,
+        category: String,
+        modpack: Option<crate::server_runtime::Modpack>,
+        idle_seconds: u32,
     },
     ServerStart {
         id: Uuid,
@@ -334,13 +368,12 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
     // Linking and transfers lock every participating account in the same order. A stale
     // HTTP/game authorization must not allow writes after a merge, ban, or demotion.
     let mut accounts = vec![actor.id];
-    if let Command::LinkConfirm { id, .. } = &request.command {
-        if let Some(other) = sqlx::query_scalar::<_, Uuid>(
+    if let Command::LinkConfirm { id, .. } = &request.command
+        && let Some(other) = sqlx::query_scalar::<_, Uuid>(
             "SELECT candidate FROM link_requests WHERE id=$1 AND initiator=$2 AND candidate IS NOT NULL",
         ).bind(id).bind(actor.id).fetch_optional(&mut *tx).await? {
             accounts.push(other);
         }
-    }
     if let Command::WalletTransfer { target, .. } = &request.command {
         accounts.push(*target);
     }
@@ -381,7 +414,7 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         request.command,
         Command::ServerLogs { .. } | Command::ServerFiles { .. } | Command::ServerFileRead { .. }
     ) {
-        let result = crate::hosting::command(&mut tx, actor, &request.command).await?;
+        let result = crate::hosting::command(app, &mut tx, actor, &request.command).await?;
         tx.commit().await?;
         return Ok(json!({"request_id": request.request_id, "result": result}));
     }
@@ -403,11 +436,22 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
     if let ServerCreate {
         software,
         version,
+        loader_version,
+        memory_mib,
+        cpu_millis,
         storage_mib,
         ..
     } = &request.command
     {
         crate::presets::validate(app, software, version, *storage_mib)?;
+        if let Some(runtime) =
+            crate::presets::select(app, software, version, loader_version.as_deref())?
+            && (!app.config.development || runtime.required_client_mods)
+            && (*memory_mib < runtime.memory_profile.memory_mib() as i32
+                || *cpu_millis < runtime.memory_profile.cpu_millis() as i32)
+        {
+            return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
+        }
     }
     if let ServerStop { id } = &request.command {
         let inspection: bool =
@@ -434,10 +478,20 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         }
     }
     let result = match &request.command {
+        ServerDelete { .. } => {
+            crate::server_lifecycle::delete(&mut tx, actor, &request.command).await?
+        }
+        ServerSettings { .. } => {
+            crate::server_settings::command(&mut tx, actor, &request.command).await?
+        }
+        HostingAllowance { .. } | ServerImport { .. } => {
+            crate::imports::command(&mut tx, actor, &request.command).await?
+        }
         ServerInspection { .. } => {
             crate::server_tools::command(&mut tx, actor, &request.command).await?
         }
         ServerCreate { .. }
+        | ServerRuntimeMetadata { .. }
         | ServerStart { .. }
         | ServerStop { .. }
         | ServerJoin { .. }
@@ -455,7 +509,9 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
         | ServerBackup { .. }
         | ServerRestore { .. }
         | OfficialBackup
-        | BackupPin { .. } => crate::hosting::command(&mut tx, actor, &request.command).await?,
+        | BackupPin { .. } => {
+            crate::hosting::command(app, &mut tx, actor, &request.command).await?
+        }
         ClaimCreate { .. }
         | ClaimRelease { .. }
         | HomeSet { .. }

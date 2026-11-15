@@ -7,5 +7,6 @@ val checkMessages = tasks.register<JavaExec>("checkMessages") {
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.lkjsxc.lkjmc.common.MessagesTest")
+    systemProperty("listingContract", rootProject.file("../tests/contracts/server-listing.json").absolutePath)
 }
 tasks.check { dependsOn(checkMessages) }

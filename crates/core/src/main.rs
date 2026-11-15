@@ -110,11 +110,14 @@ async fn main() -> anyhow::Result<()> {
             output,
         } => {
             anyhow::ensure!(
-                matches!(role.as_str(), "host" | "proxy" | "official" | "lobby"),
+                matches!(
+                    role.as_str(),
+                    "host" | "proxy" | "official" | "lobby" | "direct"
+                ),
                 "invalid service role"
             );
             anyhow::ensure!(
-                !matches!(role.as_str(), "official" | "lobby") || server.is_some(),
+                !matches!(role.as_str(), "official" | "lobby" | "direct") || server.is_some(),
                 "game adapter credentials require a server ID"
             );
             if matches!(role.as_str(), "official" | "lobby") {

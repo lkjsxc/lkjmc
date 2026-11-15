@@ -179,7 +179,7 @@ async fn unavailable_presets_leave_no_server_or_job_and_pinned_presets_create(po
         .await
         .unwrap();
     let create = |software: &str, version: &str| {
-        serde_json::from_value::<Command>(json!({"type":"server_create","name":"Test","software":software,"version":version,"memory_mib":2048,"cpu_millis":1000,"storage_mib":16384,"visibility":"private","community":null})).unwrap()
+        serde_json::from_value::<Command>(json!({"type":"server_create","name":"Test","software":software,"version":version,"memory_mib":4096,"cpu_millis":2000,"storage_mib":16384,"visibility":"private","community":null})).unwrap()
     };
     let unavailable = commands::execute(
         &app,

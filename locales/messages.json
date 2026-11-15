@@ -1164,7 +1164,7 @@
     "params": []
   },
   "text.restoring_replaces_the_current_world_with_the_backup_st_ccb17e658d": {
-    "source": "Restoring replaces the current world with the backup. Stop the server first.",
+    "source": "Restoring replaces the current world with the saved copy.",
     "params": []
   },
   "text.create_backup": {
@@ -4551,7 +4551,7 @@
     "params": []
   },
   "text.power_target": {
-    "source": "Power target",
+    "source": "Requested state",
     "params": []
   },
   "text.preview_confirmation": {
@@ -5532,7 +5532,7 @@
     "params": []
   },
   "text.a_current_minecraft_observation_is_needed_before_power_can_change": {
-    "source": "A current Minecraft observation is needed before power can change.",
+    "source": "The server has not reported its status yet. Start and stop become available once it does.",
     "params": []
   },
   "text.a_lasting_home_for_your_creations_your_team_and_your_ne_70d36513a4": {
@@ -5858,7 +5858,7 @@
     "params": []
   },
   "text.power_controls_will_be_available_after_the_server_is_checked": {
-    "source": "Power controls will be available after the server is checked.",
+    "source": "Start and stop become available once the server has been checked.",
     "params": []
   },
   "text.prepare_an_end_expedition": {
@@ -5909,7 +5909,7 @@
     "params": []
   },
   "text.review_the_server_error_and_current_operation_before_trying_again": {
-    "source": "Review the server error and current operation before trying again.",
+    "source": "Something went wrong the last time this server ran. Try starting it again, or open the logs to see why.",
     "params": []
   },
   "text.select_a_conversation_to_write_a_message": {
@@ -5963,7 +5963,7 @@
     "params": []
   },
   "text.this_operation_is_in_progress_power_controls_follow_the_d9d53a51cf": {
-    "source": "This operation is in progress. Power controls follow the confirmed server state.",
+    "source": "This is still running. You can leave this page; it continues in the background.",
     "params": []
   },
   "text.this_world_is_unavailable": {
@@ -6029,7 +6029,7 @@
     "params": []
   },
   "text.your_power_request_is_being_processed": {
-    "source": "Your power request is being processed.",
+    "source": "Request received. Working on it…",
     "params": []
   },
   "text.your_server_needs_attention": {
@@ -6898,11 +6898,11 @@
     "params": []
   },
   "hosting.inventory_empty_title": {
-    "source": "No servers to manage",
+    "source": "You have no servers yet",
     "params": []
   },
   "hosting.inventory_empty_detail": {
-    "source": "Create a server or ask an administrator to invite you to an existing one.",
+    "source": "Create a server for you and your friends, or ask an administrator to invite you to an existing one.",
     "params": []
   },
   "hosting.create_identity": {
@@ -6922,7 +6922,7 @@
     "params": []
   },
   "hosting.create_summary": {
-    "source": "Configuration summary",
+    "source": "Summary",
     "params": []
   },
   "hosting.memory_gib": {
@@ -6930,7 +6930,7 @@
     "params": []
   },
   "hosting.cpu_vcpu": {
-    "source": "CPU (vCPU)",
+    "source": "CPU cores",
     "params": []
   },
   "hosting.storage_gib": {
@@ -7410,5 +7410,1251 @@
     "params": [
       "0"
     ]
+  },
+  "text.manage": {
+    "source": "Manage",
+    "params": []
+  },
+  "text.copy_server_address_0": {
+    "source": "Copy server address {0}",
+    "params": [
+      "0"
+    ]
+  },
+  "text.plugins": {
+    "source": "Plugins",
+    "params": []
+  },
+  "text.modded": {
+    "source": "Modded",
+    "params": []
+  },
+  "text.vanilla": {
+    "source": "Vanilla",
+    "params": []
+  },
+  "text.modpack_0": {
+    "source": "Modpack: {0}",
+    "params": [
+      "0"
+    ]
+  },
+  "text.mods_required": {
+    "source": "Mods required",
+    "params": []
+  },
+  "text.how_to_join": {
+    "source": "How to join",
+    "params": []
+  },
+  "text.you_are_in_minecraft_now_choose_a_world_to_travel_there": {
+    "source": "You are in Minecraft now. Choose a world to travel there.",
+    "params": []
+  },
+  "text.in_minecraft_add_a_server_with_this_address_and_join_it": {
+    "source": "In Minecraft, add a server with this address and join it.",
+    "params": []
+  },
+  "text.once_you_are_in_you_can_travel_between_worlds_from_here": {
+    "source": "Once you are in, you can travel between worlds from here.",
+    "params": []
+  },
+  "text.link_your_game_account_to_travel_between_worlds_from_here": {
+    "source": "Link your game account to travel between worlds from here.",
+    "params": []
+  },
+  "text.0_online_now": {
+    "source": "{0} running now",
+    "params": [
+      "0"
+    ]
+  },
+  "text.modpack": {
+    "source": "Modpack",
+    "params": []
+  },
+  "text.you_are_in_minecraft_now_use_the_button_above_to_travel_here": {
+    "source": "You are in Minecraft now. Use the button above to travel here.",
+    "params": []
+  },
+  "text.back_to_conversations": {
+    "source": "Back to conversations",
+    "params": []
+  },
+  "text.add_a_member": {
+    "source": "Add a member",
+    "params": []
+  },
+  "text.mod_loader": {
+    "source": "Mod loader",
+    "params": []
+  },
+  "text.get_the_modpack": {
+    "source": "Get the modpack",
+    "params": []
+  },
+  "text.install_0_for_minecraft_1": {
+    "source": "Install {0} for Minecraft {1}.",
+    "params": [
+      "0",
+      "1"
+    ]
+  },
+  "text.this_world_needs_a_modded_minecraft_client": {
+    "source": "This world needs a modded Minecraft client.",
+    "params": []
+  },
+  "text.install_the_modpack": {
+    "source": "Install the modpack.",
+    "params": []
+  },
+  "text.install_the_mods_this_world_uses_ask_the_owner_if_you_are_unsure": {
+    "source": "Install the mods this world uses. Ask the owner if you are unsure.",
+    "params": []
+  },
+  "text.add_this_address_in_multiplayer_and_join": {
+    "source": "Add this address in Multiplayer and join.",
+    "params": []
+  },
+  "text.starting_for_0": {
+    "source": "Starting for {0}.",
+    "params": [
+      "0"
+    ]
+  },
+  "text.modded_worlds_often_take_several_minutes_to_start_this_1e9b9ad319": {
+    "source": "Modded worlds often take several minutes to start. This page updates on its own.",
+    "params": []
+  },
+  "text.large_worlds_can_take_a_few_minutes_to_start_this_page_b3590c2514": {
+    "source": "Large worlds can take a few minutes to start. This page updates on its own.",
+    "params": []
+  },
+  "text.less_than_a_minute": {
+    "source": "less than a minute",
+    "params": []
+  },
+  "text.0_min": {
+    "source": "{0} min",
+    "params": [
+      "0"
+    ]
+  },
+  "text.automatic": {
+    "source": "Automatic",
+    "params": []
+  },
+  "text.manual": {
+    "source": "Manual",
+    "params": []
+  },
+  "text.kept_until_removed": {
+    "source": "Kept until removed",
+    "params": []
+  },
+  "text.last_saved_copy_0": {
+    "source": "Last saved copy: {0}",
+    "params": [
+      "0"
+    ]
+  },
+  "text.open_backups_to_see_saved_copies_of_this_world": {
+    "source": "Open Backups to see saved copies of this world.",
+    "params": []
+  },
+  "text.back_up_now": {
+    "source": "Back up now",
+    "params": []
+  },
+  "text.saved_copies_of_this_world": {
+    "source": "Saved copies of this world",
+    "params": []
+  },
+  "text.large_worlds_take_longer_to_save_and_restore_progress_c_8ac3def036": {
+    "source": "Large worlds take longer to save and restore; progress continues if you leave this page.",
+    "params": []
+  },
+  "text.stop_minecraft_before_restoring_a_backup": {
+    "source": "Stop Minecraft before restoring a backup.",
+    "params": []
+  },
+  "text.players_will_need_the_same_loader_and_mods_after_creati_6421c7d9f2": {
+    "source": "Players will need the same loader and mods. After creating the server, upload the mods in Files and tell players where to get the modpack.",
+    "params": []
+  },
+  "text.modded_loaders_such_as_neoforge_forge_and_fabric_appear_6891a7a9bf": {
+    "source": "Modded loaders such as NeoForge, Forge and Fabric appear here when this host offers them. Until then, choose Custom JAR and upload the loader yourself.",
+    "params": []
+  },
+  "text.memory_profile": {
+    "source": "Memory profile",
+    "params": []
+  },
+  "text.small_group": {
+    "source": "Small group",
+    "params": []
+  },
+  "text.most_modpacks": {
+    "source": "Most modpacks",
+    "params": []
+  },
+  "text.large_modpacks": {
+    "source": "Large modpacks",
+    "params": []
+  },
+  "text.start_with_a_new_world": {
+    "source": "Start with a new world",
+    "params": []
+  },
+  "text.minecraft_generates_a_fresh_world_on_first_start": {
+    "source": "Minecraft generates a fresh world on first start.",
+    "params": []
+  },
+  "text.import_an_existing_world": {
+    "source": "Import an existing world",
+    "params": []
+  },
+  "text.upload_a_world_archive_after_the_server_is_created": {
+    "source": "Upload a world archive after the server is created.",
+    "params": []
+  },
+  "text.not_available_yet_importing_worlds_from_other_servers_is_planned": {
+    "source": "Not available yet. Importing worlds from other servers is planned.",
+    "params": []
+  },
+  "text.how_players_join": {
+    "source": "How players join",
+    "params": []
+  },
+  "text.players_see_these_details_on_the_world_page_and_in_game": {
+    "source": "Players see these details on the world page and in game.",
+    "params": []
+  },
+  "text.editing_the_description_modpack_link_and_loader_details_7d8c49c960": {
+    "source": "Editing the description, modpack link and loader details here is not available yet. An administrator can set them for now.",
+    "params": []
+  },
+  "text.match_device": {
+    "source": "Match device",
+    "params": []
+  },
+  "text.light": {
+    "source": "Light",
+    "params": []
+  },
+  "text.dark": {
+    "source": "Dark",
+    "params": []
+  },
+  "text.appearance": {
+    "source": "Appearance",
+    "params": []
+  },
+  "text.saved_on_this_device_only": {
+    "source": "Saved on this device only.",
+    "params": []
+  },
+  "text.signed_in_as_0": {
+    "source": "Signed in as {0}",
+    "params": [
+      "0"
+    ]
+  },
+  "text.you_are_not_in_a_party_a_party_keeps_friends_together_w_6aa049f18a": {
+    "source": "You are not in a party. A party keeps friends together when travelling between worlds and preparing expeditions.",
+    "params": []
+  },
+  "text.connection_details_unavailable": {
+    "params": [],
+    "source": "Connection details are not available yet."
+  },
+  "text.join_modded_proxy": {
+    "params": [],
+    "source": "Start Minecraft with that modpack, open Multiplayer, add this address and join."
+  },
+  "text.join_modded_direct": {
+    "params": [],
+    "source": "Start Minecraft with that modpack, open Multiplayer, add this address and join."
+  },
+  "world.category.survival": {
+    "source": "Survival",
+    "params": []
+  },
+  "world.category.creative": {
+    "source": "Creative",
+    "params": []
+  },
+  "world.category.minigames": {
+    "source": "Minigames",
+    "params": []
+  },
+  "world.category.modded": {
+    "source": "Modded",
+    "params": []
+  },
+  "world.category.community": {
+    "source": "Community",
+    "params": []
+  },
+  "world.category.other": {
+    "source": "Other worlds",
+    "params": []
+  },
+  "hosting.import_title": {
+    "source": "Import an existing server",
+    "params": []
+  },
+  "hosting.import_prepare": {
+    "source": "Pick the same software and build as your current server. An administrator copies it across after you create this one.",
+    "params": []
+  },
+  "hosting.import_transport": {
+    "source": "An administrator copies your worlds, plugins, mods and settings here directly on the host, so nothing uploads through your browser. Keep the old server's files until the import is verified.",
+    "params": []
+  },
+  "hosting.import_admin": {
+    "source": "Only an administrator can start an import. Send them these two values.",
+    "params": []
+  },
+  "hosting.import_bundle": {
+    "source": "Bundle ID",
+    "params": []
+  },
+  "hosting.import_hash": {
+    "source": "Manifest SHA-256",
+    "params": []
+  },
+  "hosting.import_runtime": {
+    "source": "Exact runtime",
+    "params": []
+  },
+  "hosting.import_submit": {
+    "source": "Verify and import",
+    "params": []
+  },
+  "hosting.import_stopped": {
+    "source": "Stop the target and finish other operations before importing. Imported files overlay the target; destination-only files remain.",
+    "params": []
+  },
+  "hosting.import_none": {
+    "source": "No import has been submitted for this server.",
+    "params": []
+  },
+  "hosting.import_verified": {
+    "source": "Import complete and verified. Check the player list below, then start Minecraft from Overview and try it yourself before inviting anyone.",
+    "params": []
+  },
+  "hosting.import_transfer": {
+    "source": "{done} GiB of {total} GiB · {phase}",
+    "params": [
+      "done",
+      "phase",
+      "total"
+    ]
+  },
+  "hosting.import_receiving": {
+    "source": "Receiving files",
+    "params": []
+  },
+  "hosting.import_committing": {
+    "source": "Verifying and installing files",
+    "params": []
+  },
+  "hosting.import_identities": {
+    "source": "Players from the imported server",
+    "params": []
+  },
+  "hosting.import_pack": {
+    "source": "Friends need the same mods to join; add the modpack link in Settings afterwards.",
+    "params": []
+  },
+  "hosting.import_server_side": {
+    "source": "These mods run on the server only. Friends join with the normal game.",
+    "params": []
+  },
+  "hosting.import_prepare_command": {
+    "source": "Prepare a bundle from a read-only, cleanly stopped server snapshot, then transfer it to the host agent’s private imports directory.",
+    "params": []
+  },
+  "hosting.standard_worlds": {
+    "source": "Standard worlds",
+    "params": []
+  },
+  "hosting.large_worlds": {
+    "source": "Large worlds",
+    "params": []
+  },
+  "hosting.client_modpacks": {
+    "source": "Modpacks",
+    "params": []
+  },
+  "hosting.metadata_save": {
+    "source": "Save join details",
+    "params": []
+  },
+  "hosting.metadata_description": {
+    "source": "World description",
+    "params": []
+  },
+  "hosting.metadata_category": {
+    "source": "Directory category",
+    "params": []
+  },
+  "hosting.metadata_pack_name": {
+    "source": "Modpack name",
+    "params": []
+  },
+  "hosting.metadata_pack_version": {
+    "source": "Exact modpack version",
+    "params": []
+  },
+  "hosting.metadata_pack_link": {
+    "source": "Modpack link (HTTPS)",
+    "params": []
+  },
+  "hosting.metadata_idle": {
+    "source": "Sleep after inactivity (seconds)",
+    "params": []
+  },
+  "hosting.metadata_pack_hint": {
+    "source": "For a client modpack, provide its name and exact version. Leave all pack fields empty to clear it.",
+    "params": []
+  },
+  "join.copied": {
+    "source": "Copied",
+    "params": []
+  },
+  "join.mods": {
+    "source": "Mods",
+    "params": []
+  },
+  "join.no_mods": {
+    "source": "Not needed — the normal game works",
+    "params": []
+  },
+  "join.mods_help": {
+    "source": "Players install this world's mods before they can join.",
+    "params": []
+  },
+  "join.java_title": {
+    "source": "Java (computer)",
+    "params": []
+  },
+  "join.bedrock_title": {
+    "source": "Bedrock (phone, tablet)",
+    "params": []
+  },
+  "join.java_step_open": {
+    "source": "Open Minecraft: Java Edition {version}.",
+    "params": [
+      "version"
+    ]
+  },
+  "join.java_step_open_any": {
+    "source": "Open Minecraft: Java Edition.",
+    "params": []
+  },
+  "join.java_step_add": {
+    "source": "Choose Multiplayer, then Add Server.",
+    "params": []
+  },
+  "join.java_step_paste": {
+    "source": "Paste the address into Server Address and join.",
+    "params": []
+  },
+  "join.bedrock_step_add": {
+    "source": "Open Play, go to the Servers tab and choose Add Server.",
+    "params": []
+  },
+  "join.bedrock_step_address": {
+    "source": "Enter {host} as the server address and keep the default port.",
+    "params": [
+      "host"
+    ]
+  },
+  "join.bedrock_step_join": {
+    "source": "Save, then choose the server from the list to join.",
+    "params": []
+  },
+  "join.lobby_step": {
+    "source": "You arrive in the lobby. Type /worlds in chat and choose {name}.",
+    "params": [
+      "name"
+    ]
+  },
+  "join.asleep_note": {
+    "source": "This world is asleep. It wakes up when you travel to it, which can take a few minutes.",
+    "params": []
+  },
+  "join.mods_lead": {
+    "source": "This world uses mods. The normal game cannot join it, so set up the modpack first.",
+    "params": []
+  },
+  "join.mods_launcher": {
+    "source": "A launcher app such as Prism Launcher, CurseForge or Modrinth can install {loader} and the modpack for you.",
+    "params": [
+      "loader"
+    ]
+  },
+  "join.mods_launcher_any": {
+    "source": "A launcher app such as Prism Launcher, CurseForge or Modrinth can install the mods for you.",
+    "params": []
+  },
+  "hosting.list_count": {
+    "source": "{count} of {limit} servers",
+    "params": [
+      "count",
+      "limit"
+    ]
+  },
+  "hosting.allowance_title": {
+    "source": "Your allowance",
+    "params": []
+  },
+  "hosting.players_now": {
+    "source": "{count} playing now.",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.nobody_playing": {
+    "source": "Nobody is playing right now.",
+    "params": []
+  },
+  "hosting.storage": {
+    "source": "Storage",
+    "params": []
+  },
+  "hosting.status_details": {
+    "source": "Status details",
+    "params": []
+  },
+  "hosting.error_next": {
+    "source": "The last start did not finish. Start it again; if that fails too, open the logs or ask an administrator.",
+    "params": []
+  },
+  "hosting.build": {
+    "source": "build {version}",
+    "params": [
+      "version"
+    ]
+  },
+  "hosting.loader_version": {
+    "source": "loader {version}",
+    "params": [
+      "version"
+    ]
+  },
+  "hosting.group_plugins": {
+    "source": "Plugins — friends join with the normal game",
+    "params": []
+  },
+  "hosting.group_modded": {
+    "source": "Mods — friends may need to install mods",
+    "params": []
+  },
+  "hosting.software_help.paper": {
+    "source": "The usual choice. It supports plugins, and friends join with the normal game.",
+    "params": []
+  },
+  "hosting.software_help.purpur": {
+    "source": "Paper with extra gameplay settings. Friends join with the normal game.",
+    "params": []
+  },
+  "hosting.software_help.folia": {
+    "source": "For very busy servers. Many plugins do not work on Folia, so choose it only if you know you need it.",
+    "params": []
+  },
+  "hosting.software_help.fabric": {
+    "source": "A lightweight way to run mods.",
+    "params": []
+  },
+  "hosting.software_help.forge": {
+    "source": "For large modpacks. Everyone who joins installs the same modpack.",
+    "params": []
+  },
+  "hosting.import_storage_hint": {
+    "source": "Set Storage to about one and a half times the size of the server you are importing. For example, a 55 GiB server needs at least 80 GiB.",
+    "params": []
+  },
+  "hosting.import_tab": {
+    "source": "Import",
+    "params": []
+  },
+  "hosting.import_stage_prepare": {
+    "source": "Prepare",
+    "params": []
+  },
+  "hosting.import_stage_copy": {
+    "source": "Copy and verify",
+    "params": []
+  },
+  "hosting.import_stage_review": {
+    "source": "Review and start",
+    "params": []
+  },
+  "hosting.import_percent": {
+    "source": "{percent}% copied",
+    "params": [
+      "percent"
+    ]
+  },
+  "hosting.import_eta": {
+    "source": "about {minutes} min left",
+    "params": [
+      "minutes"
+    ]
+  },
+  "hosting.import_eta_hours": {
+    "source": "about {hours} h {minutes} min left",
+    "params": [
+      "hours",
+      "minutes"
+    ]
+  },
+  "hosting.import_background": {
+    "source": "You can close this page; the import keeps going. The server stays locked until it finishes.",
+    "params": []
+  },
+  "hosting.import_ready_title": {
+    "source": "Before importing",
+    "params": []
+  },
+  "hosting.import_check_stopped": {
+    "source": "This server is stopped",
+    "params": []
+  },
+  "hosting.import_check_idle": {
+    "source": "No other task is running on it",
+    "params": []
+  },
+  "hosting.import_check_files": {
+    "source": "Its files are closed",
+    "params": []
+  },
+  "hosting.check_met": {
+    "source": "done",
+    "params": []
+  },
+  "hosting.check_unmet": {
+    "source": "not yet",
+    "params": []
+  },
+  "hosting.import_check_space": {
+    "source": "Storage is {storage} GiB; the imported server must fit with room to spare.",
+    "params": [
+      "storage"
+    ]
+  },
+  "hosting.import_admin_needed": {
+    "source": "Ask an administrator to start the import",
+    "params": []
+  },
+  "hosting.import_admin_title": {
+    "source": "Start the import",
+    "params": []
+  },
+  "hosting.server_id": {
+    "source": "Server ID",
+    "params": []
+  },
+  "hosting.import_bundle_hint": {
+    "source": "The UUID you used as the bundle directory name.",
+    "params": []
+  },
+  "hosting.import_hash_hint": {
+    "source": "Printed by the packer when it finishes.",
+    "params": []
+  },
+  "hosting.import_blocked": {
+    "source": "Not ready yet. Finish the checklist above first.",
+    "params": []
+  },
+  "hosting.import_go_overview": {
+    "source": "Open Overview",
+    "params": []
+  },
+  "hosting.import_failed": {
+    "source": "The last import did not finish, and the server was left stopped. Check the details, fix the cause and start it again.",
+    "params": []
+  },
+  "hosting.import_source_ops": {
+    "source": "Operator",
+    "params": []
+  },
+  "hosting.import_source_whitelist": {
+    "source": "Whitelist",
+    "params": []
+  },
+  "hosting.import_source_banned": {
+    "source": "Banned",
+    "params": []
+  },
+  "hosting.import_identity_mapped": {
+    "source": "Linked to an account here",
+    "params": []
+  },
+  "hosting.import_identity_pending": {
+    "source": "Linked when they first join",
+    "params": []
+  },
+  "join.address": {
+    "source": "Server address",
+    "params": []
+  },
+  "hosting.join_preview": {
+    "source": "Preview what players see",
+    "params": []
+  },
+  "world.players_online": {
+    "source": "{count} players online",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.restore_job": {
+    "source": "Restore as a new server",
+    "params": []
+  },
+  "hosting.delete_job": {
+    "source": "Delete server",
+    "params": []
+  },
+  "hosting.undo": {
+    "source": "Undo",
+    "params": []
+  },
+  "hosting.dismiss": {
+    "source": "Dismiss",
+    "params": []
+  },
+  "hosting.settings_general": {
+    "source": "General",
+    "params": []
+  },
+  "hosting.settings_game": {
+    "source": "Game",
+    "params": []
+  },
+  "hosting.settings_startup": {
+    "source": "Startup",
+    "params": []
+  },
+  "hosting.settings_files": {
+    "source": "Config files",
+    "params": []
+  },
+  "hosting.settings_managed": {
+    "source": "Managed",
+    "params": []
+  },
+  "hosting.settings_server": {
+    "source": "Server",
+    "params": []
+  },
+  "hosting.settings_not_set": {
+    "source": "not set",
+    "params": []
+  },
+  "hosting.settings_too_long": {
+    "source": "Too long.",
+    "params": []
+  },
+  "hosting.settings_range": {
+    "source": "Enter a whole number from {min} to {max}.",
+    "params": [
+      "max",
+      "min"
+    ]
+  },
+  "hosting.settings_choice": {
+    "source": "Use one of: {options}.",
+    "params": [
+      "options"
+    ]
+  },
+  "hosting.settings_level_name": {
+    "source": "Use a folder name inside the server, such as world.",
+    "params": []
+  },
+  "hosting.settings_whole_number": {
+    "source": "Enter a whole number above 0.",
+    "params": []
+  },
+  "hosting.settings_heap_limit": {
+    "source": "At most {limit} MiB fits this server.",
+    "params": [
+      "limit"
+    ]
+  },
+  "hosting.settings_heap_order": {
+    "source": "Initial memory cannot exceed the maximum.",
+    "params": []
+  },
+  "hosting.settings_heap_once": {
+    "source": "Set memory with the two fields above, not here.",
+    "params": []
+  },
+  "hosting.settings_flag_dash": {
+    "source": "Each line is one flag starting with “-”: {flag}",
+    "params": [
+      "flag"
+    ]
+  },
+  "hosting.settings_flag_managed": {
+    "source": "{flag} is set by lkjmc and cannot be used here.",
+    "params": [
+      "flag"
+    ]
+  },
+  "hosting.settings_name_invalid": {
+    "source": "Enter a property name without spaces or “=”.",
+    "params": []
+  },
+  "hosting.settings_name_managed": {
+    "source": "lkjmc sets this property; it cannot be changed here.",
+    "params": []
+  },
+  "hosting.settings_name_exists": {
+    "source": "This property is already listed.",
+    "params": []
+  },
+  "hosting.restart_stopped": {
+    "source": "Saved settings take effect when Minecraft starts.",
+    "params": []
+  },
+  "hosting.restart_running": {
+    "source": "Saved settings take effect after a restart: stop Minecraft, then start it.",
+    "params": []
+  },
+  "hosting.restart_revisions": {
+    "source": "Saved revision {saved} · in use {applied}",
+    "params": [
+      "applied",
+      "saved"
+    ]
+  },
+  "hosting.delete_open": {
+    "source": "Delete this server",
+    "params": []
+  },
+  "hosting.delete_close_files": {
+    "source": "Close Files before deleting.",
+    "params": []
+  },
+  "hosting.delete_creating": {
+    "source": "Wait until the server has been created.",
+    "params": []
+  },
+  "hosting.delete_busy": {
+    "source": "The server is busy with another task. Try again when it finishes.",
+    "params": []
+  },
+  "hosting.delete_title": {
+    "source": "Delete {name}?",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_effect": {
+    "source": "The server, its files and its address are removed.",
+    "params": []
+  },
+  "hosting.delete_effect_running": {
+    "source": "Players are disconnected, then the server, its files and its address are removed.",
+    "params": []
+  },
+  "hosting.delete_backup": {
+    "source": "Keep a final backup",
+    "params": []
+  },
+  "hosting.delete_backup_hint": {
+    "source": "It can be restored later as a new server.",
+    "params": []
+  },
+  "hosting.delete_type_name": {
+    "source": "Type {name} to delete without a backup",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_loss": {
+    "source": "Without a backup the world cannot be recovered.",
+    "params": []
+  },
+  "hosting.delete_submit": {
+    "source": "Delete server",
+    "params": []
+  },
+  "hosting.delete_forever": {
+    "source": "Delete without a backup",
+    "params": []
+  },
+  "hosting.settings_unrecorded": {
+    "source": "This server's game settings are not recorded yet. They appear here after an import; until then, edit server.properties in Files.",
+    "params": []
+  },
+  "hosting.settings_close_files": {
+    "source": "Close Files to save.",
+    "params": []
+  },
+  "hosting.settings_wait": {
+    "source": "Saving is available when the current task finishes.",
+    "params": []
+  },
+  "hosting.settings_merged_overlap": {
+    "source": "Someone else saved settings while you were editing. Their changes are included; where you both changed a setting, yours is kept:",
+    "params": []
+  },
+  "hosting.settings_merged": {
+    "source": "Someone else saved settings while you were editing. Their changes are included with yours; review and save again.",
+    "params": []
+  },
+  "hosting.settings_theirs_mine": {
+    "source": "theirs {theirs} · yours {mine}",
+    "params": [
+      "mine",
+      "theirs"
+    ]
+  },
+  "hosting.settings_use_theirs": {
+    "source": "Use theirs",
+    "params": []
+  },
+  "hosting.settings_invalid_count": {
+    "source": "{count} to fix before saving",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_unsaved": {
+    "source": "{count} unsaved",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_saved": {
+    "source": "Saved",
+    "params": []
+  },
+  "hosting.settings_discarded": {
+    "source": "Changes discarded",
+    "params": []
+  },
+  "hosting.settings_busy": {
+    "source": "Not saved: the server is busy with another task or its files are open. Your edits are kept; try again shortly.",
+    "params": []
+  },
+  "hosting.settings_refused": {
+    "source": "Not saved: a value is outside what this server accepts. Check the values you changed.",
+    "params": []
+  },
+  "hosting.settings_discard": {
+    "source": "Discard",
+    "params": []
+  },
+  "hosting.settings_save": {
+    "source": "Save settings",
+    "params": []
+  },
+  "hosting.settings_removed": {
+    "source": "Removed",
+    "params": []
+  },
+  "hosting.settings_remove": {
+    "source": "Remove {name}",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.settings_all": {
+    "source": "Other properties ({count})",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.settings_filter": {
+    "source": "Filter settings",
+    "params": []
+  },
+  "hosting.settings_no_match": {
+    "source": "No setting matches.",
+    "params": []
+  },
+  "hosting.settings_add_name": {
+    "source": "New property",
+    "params": []
+  },
+  "hosting.settings_add_value": {
+    "source": "Value",
+    "params": []
+  },
+  "hosting.settings_add": {
+    "source": "Add",
+    "params": []
+  },
+  "hosting.settings_unit": {
+    "source": "{name} unit",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.settings_jvm_unrecorded": {
+    "source": "The startup arguments are not recorded; Minecraft keeps using its current ones.",
+    "params": []
+  },
+  "hosting.settings_jvm_set": {
+    "source": "Set startup arguments",
+    "params": []
+  },
+  "hosting.settings_heap_initial": {
+    "source": "Initial memory (-Xms)",
+    "params": []
+  },
+  "hosting.settings_heap_maximum": {
+    "source": "Maximum memory (-Xmx)",
+    "params": []
+  },
+  "hosting.settings_heap_help": {
+    "source": "Up to {limit} MiB of this server's {memory} MiB can go to Minecraft.",
+    "params": [
+      "limit",
+      "memory"
+    ]
+  },
+  "hosting.settings_flags": {
+    "source": "Other JVM flags",
+    "params": []
+  },
+  "hosting.settings_flags_hint": {
+    "source": "One flag per line.",
+    "params": []
+  },
+  "hosting.settings_number": {
+    "source": "Enter a number.",
+    "params": []
+  },
+  "hosting.settings_json": {
+    "source": "Enter a valid JSON value.",
+    "params": []
+  },
+  "hosting.settings_no_files": {
+    "source": "No configuration files are recorded for this server.",
+    "params": []
+  },
+  "hosting.settings_empty_file": {
+    "source": "This file has no settings.",
+    "params": []
+  },
+  "hosting.override_hidden": {
+    "source": "hidden",
+    "params": []
+  },
+  "hosting.override_setting": {
+    "source": "Setting",
+    "params": []
+  },
+  "hosting.override_imported": {
+    "source": "Imported",
+    "params": []
+  },
+  "hosting.override_in_use": {
+    "source": "In use",
+    "params": []
+  },
+  "hosting.override_lead": {
+    "source": "lkjmc sets the address, ports, RCON, sign-in and proxy forwarding itself.",
+    "params": []
+  },
+  "hosting.override_no_import": {
+    "source": "No import has been verified here, so nothing was replaced.",
+    "params": []
+  },
+  "hosting.override_none": {
+    "source": "The import needed no replacements.",
+    "params": []
+  },
+  "hosting.override_title": {
+    "source": "Settings replaced by lkjmc",
+    "params": []
+  },
+  "hosting.property_motd": {
+    "source": "Server list message",
+    "params": []
+  },
+  "hosting.property_difficulty": {
+    "source": "Difficulty",
+    "params": []
+  },
+  "hosting.property_gamemode": {
+    "source": "Game mode",
+    "params": []
+  },
+  "hosting.property_max_players": {
+    "source": "Maximum players",
+    "params": []
+  },
+  "hosting.property_pvp": {
+    "source": "Player combat",
+    "params": []
+  },
+  "hosting.property_hardcore": {
+    "source": "Hardcore",
+    "params": []
+  },
+  "hosting.property_whitelist": {
+    "source": "Whitelist only",
+    "params": []
+  },
+  "hosting.property_view_distance": {
+    "source": "View distance (chunks)",
+    "params": []
+  },
+  "hosting.property_simulation_distance": {
+    "source": "Simulation distance (chunks)",
+    "params": []
+  },
+  "hosting.property_spawn_protection": {
+    "source": "Spawn protection (blocks)",
+    "params": []
+  },
+  "hosting.choice_peaceful": {
+    "source": "Peaceful",
+    "params": []
+  },
+  "hosting.choice_easy": {
+    "source": "Easy",
+    "params": []
+  },
+  "hosting.choice_normal": {
+    "source": "Normal",
+    "params": []
+  },
+  "hosting.choice_hard": {
+    "source": "Hard",
+    "params": []
+  },
+  "hosting.choice_survival": {
+    "source": "Survival",
+    "params": []
+  },
+  "hosting.choice_creative": {
+    "source": "Creative",
+    "params": []
+  },
+  "hosting.choice_adventure": {
+    "source": "Adventure",
+    "params": []
+  },
+  "hosting.choice_spectator": {
+    "source": "Spectator",
+    "params": []
+  },
+  "hosting.restore_open": {
+    "source": "Open the new server",
+    "params": []
+  },
+  "hosting.restore_as_new": {
+    "source": "Restore as a new server",
+    "params": []
+  },
+  "hosting.restore_unavailable": {
+    "source": "Saved without its settings, so it cannot become a server",
+    "params": []
+  },
+  "hosting.restore_started": {
+    "source": "A private server is being created from this backup.",
+    "params": []
+  },
+  "hosting.restore_confirm": {
+    "source": "Creates a private server from {date}. This server is not changed.",
+    "params": [
+      "date"
+    ]
+  },
+  "hosting.restore_confirm_deleted": {
+    "source": "Creates a private server from {date}.",
+    "params": [
+      "date"
+    ]
+  },
+  "hosting.restore_submit": {
+    "source": "Create server",
+    "params": []
+  },
+  "hosting.backup_count": {
+    "source": "{count} backups",
+    "params": [
+      "count"
+    ]
+  },
+  "hosting.retained_title": {
+    "source": "Deleted servers",
+    "params": []
+  },
+  "hosting.retained_unnamed": {
+    "source": "Deleted server",
+    "params": []
+  },
+  "hosting.retained_meta": {
+    "source": "Deleted {date} · {backups}",
+    "params": [
+      "backups",
+      "date"
+    ]
+  },
+  "hosting.deleting": {
+    "source": "Deleting",
+    "params": []
+  },
+  "hosting.delete_queued": {
+    "source": "Waiting for the host to begin.",
+    "params": []
+  },
+  "hosting.delete_running": {
+    "source": "Stopping Minecraft, saving the final backup, then removing the server.",
+    "params": []
+  },
+  "hosting.delete_running_no_backup": {
+    "source": "Stopping Minecraft, then removing the server.",
+    "params": []
+  },
+  "hosting.deleted_with_backup": {
+    "source": "{name} was deleted. Its final backup is kept below.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.deleted_without_backup": {
+    "source": "{name} was deleted.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.delete_failed": {
+    "source": "{name} was not deleted.",
+    "params": [
+      "name"
+    ]
+  },
+  "hosting.deleted_result_backup": {
+    "source": "The server was deleted. Its final backup is kept.",
+    "params": []
+  },
+  "hosting.deleted_result": {
+    "source": "The server was deleted.",
+    "params": []
+  },
+  "hosting.restored_result": {
+    "source": "The backup was restored as a new server. Start it when you are ready.",
+    "params": []
+  },
+  "hosting.console_needs_running": {
+    "source": "Commands can be sent while Minecraft is running.",
+    "params": []
+  },
+  "hosting.backup_count_one": {
+    "source": "1 backup",
+    "params": []
   }
 }

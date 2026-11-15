@@ -3,7 +3,14 @@ import { useApp } from "./App";
 import { date, money, type Data } from "./api";
 import { t, message } from "./i18n";
 import { hostingActionReasons } from "./hostingStatus";
-import { Card, Empty, Icon, Status } from "./ui";
+import { Card, CopyAddress, Empty, Icon, ModsTag, Status } from "./ui";
+import {
+  addressHost,
+  categoryLabel,
+  familyLabel,
+  joinProfile,
+  versionRange,
+} from "./serverProfile";
 
 function JoinWorld({
   server,
@@ -20,14 +27,10 @@ function JoinWorld({
       ["java", "bedrock"].includes(identity.issuer),
     );
   const session = server.play_session ?? server.play?.game_session;
-  const blocked = projection?.actions?.join?.allowed !== true;
+  const proxyTravel = joinProfile(server).connectionMode === "proxy";
+  const blocked = !proxyTravel || projection?.actions?.join?.allowed !== true;
   const pending = isWorking("server_join", { id: server.id });
-  if (!identityReady)
-    return (
-      <a className="button primary" href="#/account/linking">
-        {t("text.link_a_game_account")}
-      </a>
-    );
+  if (!identityReady) return null;
   if (!session) return null;
   return (
     <button
@@ -39,7 +42,8 @@ function JoinWorld({
         ? t("text.joining")
         : blocked
           ? t(
-              hostingActionReasons[projection?.actions?.join?.reason] ??
+              (proxyTravel &&
+                hostingActionReasons[projection?.actions?.join?.reason]) ||
                 "text.connection_unavailable",
             )
           : projection?.game_state === "running"
@@ -50,11 +54,323 @@ function JoinWorld({
     </button>
   );
 }
+/** What a player needs to know about a world's state. A world that failed to
+ * start is its owner's problem; to a player it is simply unavailable. */
+function WorldStatus({ world }: { world: Data }) {
+  const state = world.status?.game_state ?? "unknown";
+  return state === "error" && !world.can_manage ? (
+    <span className="status status-unavailable">{t("text.unavailable")}</span>
+  ) : (
+    <Status value={state} />
+  );
+}
+function playerCount(world: Data) {
+  return world.status?.observation_fresh ? money(world.players) : "—";
+}
+function WorldTags({ world }: { world: Data }) {
+  const profile = joinProfile(world);
+  const range = versionRange(profile);
+  const kind = familyLabel(profile.family);
+  return (
+    <div className="world-tags">
+      <span className="tag">{profile.editions}</span>
+      {range && <span className="tag">{range}</span>}
+      {profile.family === "modded" && profile.loader ? (
+        <span className="tag">{profile.loader}</span>
+      ) : (
+        kind && <span className="tag">{kind}</span>
+      )}
+      {/* "Modded" beside "Needs mods" says the same thing twice. */}
+      {profile.category &&
+        profile.category !== "other" &&
+        !(profile.category === "modded" && profile.needsMods) && (
+          <span className="tag">{categoryLabel(profile.category)}</span>
+        )}
+      {profile.needsMods && <ModsTag />}
+    </div>
+  );
+}
+/** Numbered steps for each edition that can join with this address. */
+function JoinSteps({
+  address,
+  version,
+  bedrock,
+  lobbyWorld,
+}: {
+  address: string;
+  version: string | null;
+  bedrock: boolean;
+  lobbyWorld?: string;
+}) {
+  return (
+    <>
+      <div className={bedrock ? "join-editions two" : "join-editions"}>
+        <section>
+          <h3>{t("join.java_title")}</h3>
+          <ol className="join-steps">
+            <li>
+              {version
+                ? t("join.java_step_open", { version })
+                : t("join.java_step_open_any")}
+            </li>
+            <li>{t("join.java_step_add")}</li>
+            <li>{t("join.java_step_paste")}</li>
+          </ol>
+        </section>
+        {bedrock && (
+          <section>
+            <h3>{t("join.bedrock_title")}</h3>
+            <ol className="join-steps">
+              <li>{t("join.bedrock_step_add")}</li>
+              <li>
+                {t("join.bedrock_step_address", {
+                  host: addressHost(address),
+                })}
+              </li>
+              <li>{t("join.bedrock_step_join")}</li>
+            </ol>
+          </section>
+        )}
+      </div>
+      {lobbyWorld && (
+        <p className="join-hint">
+          {t("join.lobby_step", { name: lobbyWorld })}
+        </p>
+      )}
+    </>
+  );
+}
+/** Exactly what a player needs to reach this world from Minecraft. */
+export function JoinDetails({
+  world,
+  inGame,
+}: {
+  world: Data;
+  inGame?: boolean;
+}) {
+  const { me, showToast } = useApp();
+  const profile = joinProfile(world, me.game_address);
+  const range = versionRange(profile);
+  const loader = [profile.loader, profile.loaderVersion]
+    .filter(Boolean)
+    .join(" ");
+  const pack =
+    profile.modpack &&
+    [profile.modpack.name, profile.modpack.version].filter(Boolean).join(" ");
+  const asleep =
+    world.status?.game_state === "stopped" &&
+    profile.connectionMode === "proxy";
+  return (
+    <div className="join-details">
+      {profile.address ? (
+        <div className="join-address">
+          <small>{t("join.address")}</small>
+          <CopyAddress
+            value={profile.address}
+            size="large"
+            primary
+            label={t("text.copy_minecraft_address")}
+            onCopied={() => showToast(message("text.server_address_copied"))}
+          />
+        </div>
+      ) : (
+        <p className="notice">{t("text.connection_details_unavailable")}</p>
+      )}
+      {profile.description && (
+        <p className="world-description">{profile.description}</p>
+      )}
+      <dl className="details-list">
+        <div>
+          <dt>{t("text.edition")}</dt>
+          <dd>{profile.bedrock ? "Java / Bedrock" : "Java"}</dd>
+        </div>
+        <div>
+          <dt>{t("text.minecraft_version")}</dt>
+          <dd>{range ?? "—"}</dd>
+        </div>
+        {profile.needsMods || profile.family === "modded" ? (
+          <div>
+            <dt>{t("text.mod_loader")}</dt>
+            <dd>{loader || "—"}</dd>
+          </div>
+        ) : (
+          <div>
+            <dt>{t("join.mods")}</dt>
+            <dd>{t("join.no_mods")}</dd>
+          </div>
+        )}
+        {profile.modpack && (
+          <div>
+            <dt>{t("text.modpack")}</dt>
+            <dd>
+              {profile.modpack.link ? (
+                <a
+                  href={profile.modpack.link}
+                  rel="noreferrer noopener"
+                  target="_blank"
+                >
+                  {pack || t("text.get_the_modpack")}
+                </a>
+              ) : (
+                pack
+              )}
+            </dd>
+          </div>
+        )}
+      </dl>
+      {!profile.address ? null : profile.needsMods ? (
+        <>
+          <p className="join-hint">{t("join.mods_lead")}</p>
+          <ol className="join-steps">
+            <li>
+              {profile.loader && range
+                ? t("text.install_0_for_minecraft_1", loader, range)
+                : t("text.this_world_needs_a_modded_minecraft_client")}
+            </li>
+            <li>
+              {profile.modpack ? (
+                <>
+                  {t("text.install_the_modpack")}{" "}
+                  {profile.modpack.link && (
+                    <a
+                      href={profile.modpack.link}
+                      rel="noreferrer noopener"
+                      target="_blank"
+                    >
+                      {t("text.get_the_modpack")}
+                    </a>
+                  )}
+                </>
+              ) : (
+                t(
+                  "text.install_the_mods_this_world_uses_ask_the_owner_if_you_are_unsure",
+                )
+              )}
+            </li>
+            <li>
+              {t(
+                profile.connectionMode === "proxy"
+                  ? "text.join_modded_proxy"
+                  : "text.join_modded_direct",
+              )}
+            </li>
+          </ol>
+          <p className="join-hint">
+            {profile.loader
+              ? t("join.mods_launcher", { loader: profile.loader })
+              : t("join.mods_launcher_any")}
+          </p>
+        </>
+      ) : inGame && !profile.direct ? (
+        <p className="join-hint">
+          {t(
+            "text.you_are_in_minecraft_now_use_the_button_above_to_travel_here",
+          )}
+        </p>
+      ) : (
+        <JoinSteps
+          address={profile.address}
+          version={range}
+          bedrock={profile.bedrock}
+          lobbyWorld={
+            profile.connectionMode === "proxy" && world.kind !== "lobby"
+              ? world.name
+              : undefined
+          }
+        />
+      )}
+      {asleep && profile.address && (
+        <p className="join-hint">{t("join.asleep_note")}</p>
+      )}
+    </div>
+  );
+}
+/** How to reach the community from Minecraft; the address is the same for
+ * every world because travel between worlds happens in game. */
+function ConnectPanel({ play, worlds }: { play?: Data; worlds: Data[] }) {
+  const { me, showToast } = useApp();
+  const inGame = !!play?.game_session;
+  const identityReady =
+    play?.identity_ready ??
+    me.account.identities?.some((identity: Data) =>
+      ["java", "bedrock"].includes(identity.issuer),
+    );
+  const bedrock = worlds.some((world) => joinProfile(world).bedrock);
+  return (
+    <section className="connect-panel" aria-labelledby="connect-title">
+      <div className="connect-head">
+        <h2 id="connect-title">{t("text.how_to_join")}</h2>
+        <span className="tag">{bedrock ? "Java · Bedrock" : "Java"}</span>
+      </div>
+      {me.game_address ? (
+        <div className="join-address">
+          <small>{t("join.address")}</small>
+          <CopyAddress
+            value={me.game_address}
+            size="large"
+            primary
+            label={t("text.copy_minecraft_address")}
+            onCopied={() => showToast(message("text.server_address_copied"))}
+          />
+        </div>
+      ) : (
+        <p className="notice">{t("text.connection_unavailable")}</p>
+      )}
+      {inGame ? (
+        <p>
+          {t("text.you_are_in_minecraft_now_choose_a_world_to_travel_there")}
+        </p>
+      ) : (
+        <>
+          {me.game_address && (
+            <JoinSteps
+              address={me.game_address}
+              version={null}
+              bedrock={bedrock}
+            />
+          )}
+          <p className="link-hint">
+            {identityReady ? (
+              t("text.once_you_are_in_you_can_travel_between_worlds_from_here")
+            ) : (
+              <>
+                {t(
+                  "text.link_your_game_account_to_travel_between_worlds_from_here",
+                )}{" "}
+                <a href="#/account/linking">{t("text.link_a_game_account")}</a>
+              </>
+            )}
+          </p>
+        </>
+      )}
+    </section>
+  );
+}
 export function PlayHub({ data }: { data: Data }) {
   const { act } = useApp();
+  const worlds: Data[] = data.servers ?? [];
   return (
     <div className="play-layout">
-      <Worlds data={data} />
+      <div className="play-main">
+        <ConnectPanel play={data.play} worlds={worlds} />
+        <section aria-labelledby="play-worlds-title">
+          <div className="section-title">
+            <h2 id="play-worlds-title">{t("text.worlds")}</h2>
+            {worlds.length > 0 && (
+              <small>
+                {t(
+                  "text.0_online_now",
+                  money(
+                    worlds.filter((w) => w.status?.game_state === "running")
+                      .length,
+                  ),
+                )}
+              </small>
+            )}
+          </div>
+          <Worlds data={data} />
+        </section>
+      </div>
       <div className="play-secondary">
         <Card
           title={t("text.friends")}
@@ -146,18 +462,25 @@ export function Worlds({ data }: { data: Data }) {
             <div className="world-card-body">
               <div className="card-head">
                 <h2>{world.name}</h2>
-                <Status value={world.status?.game_state ?? "unknown"} />
+                <WorldStatus world={world} />
               </div>
-              <div className="world-meta">
-                <span>
-                  {world.status?.observation_fresh ? money(world.players) : "—"}{" "}
-                  {t("text.players_online_ac36de3e")}
-                </span>
-                <span>
-                  {world.capabilities?.bedrock ? "Java · Bedrock" : "Java"}
-                </span>
-                <Icon name="arrow" />
-              </div>
+              {/* A count only when it says something: not for a world
+                  that is asleep, starting or unavailable. */}
+              {["running", "unknown"].includes(
+                world.status?.game_state ?? "unknown",
+              ) && (
+                <div className="world-meta">
+                  <span>
+                    {t("world.players_online", { count: playerCount(world) })}
+                  </span>
+                </div>
+              )}
+              {joinProfile(world).description && (
+                <p className="world-card-description">
+                  {joinProfile(world).description}
+                </p>
+              )}
+              <WorldTags world={world} />
             </div>
           </a>
         ))}
@@ -170,41 +493,53 @@ export function WorldOverview({ data }: { data: Data }) {
   const { me } = useApp();
   const world = data.server;
   if (!world) return <Empty>{t("text.this_world_is_unavailable")}</Empty>;
+  const inGame = !!data.play?.game_session;
+  const travel = joinProfile(world).connectionMode === "proxy";
+  const identityReady =
+    data.play?.identity_ready ??
+    me.account.identities?.some((identity: Data) =>
+      ["java", "bedrock"].includes(identity.issuer),
+    );
+  const counted = !["stopped", "error"].includes(world.status?.game_state);
   return (
     <>
-      <div className="world-actions actions">
-        <JoinWorld server={{ ...world, play: data.play }} primary />
-        {world.can_manage && (
-          <a className="button quiet" href={"#/hosting/servers/" + world.id}>
-            {t("text.hosting")}
-          </a>
-        )}
-      </div>
+      {((inGame && identityReady) || world.can_manage) && (
+        <div className="world-actions actions">
+          <JoinWorld server={{ ...world, play: data.play }} primary />
+          {world.can_manage && (
+            <a className="button quiet" href={"#/hosting/servers/" + world.id}>
+              {t("text.hosting")}
+            </a>
+          )}
+        </div>
+      )}
       <div className="world-overview-grid">
+        <Card title={t("text.how_to_join")}>
+          <JoinDetails world={world} inGame={inGame} />
+        </Card>
         <Card title={t("text.at_a_glance")}>
           <dl className="details-list">
             <div>
               <dt>{t("text.world_status")}</dt>
               <dd>
-                <Status value={world.status?.game_state ?? "unknown"} />
+                <WorldStatus world={world} />
               </dd>
             </div>
-            <div>
-              <dt>{t("text.players_online_ae9bb529")}</dt>
-              <dd>
-                {world.status?.observation_fresh ? money(world.players) : "—"}
-              </dd>
-            </div>
-            <div>
-              <dt>{t("text.edition")}</dt>
-              <dd>{world.capabilities?.bedrock ? "Java / Bedrock" : "Java"}</dd>
-            </div>
+            {counted && (
+              <div>
+                <dt>{t("text.players_online_ae9bb529")}</dt>
+                <dd>{playerCount(world)}</dd>
+              </div>
+            )}
+            {world.can_manage && (
+              <div>
+                <dt>{t("text.last_checked")}</dt>
+                <dd>
+                  {date(world.last_observed_at) || t("text.not_observed_yet")}
+                </dd>
+              </div>
+            )}
           </dl>
-          {world.capabilities?.client_mods && (
-            <p className="notice">
-              {t("text.the_specified_client_mods_are_required")}
-            </p>
-          )}
         </Card>
         {world.kind === "official" && (
           <Card title={t("text.make_this_world_yours")}>
@@ -234,29 +569,13 @@ export function WorldOverview({ data }: { data: Data }) {
           </Card>
         )}
       </div>
-      <details className="technical-details">
-        <summary>{t("text.connection_and_software")}</summary>
-        <dl className="details-list">
-          <div>
-            <dt>{t("text.address")}</dt>
-            <dd>
-              <code>{me.game_address}</code>
-            </dd>
-          </div>
-          <div>
-            <dt>{t("text.server_software")}</dt>
-            <dd>
-              {world.software} {world.version}
-            </dd>
-          </div>
-          <div>
-            <dt>{t("text.last_checked")}</dt>
-            <dd>
-              {date(world.last_observed_at) || t("text.not_observed_yet")}
-            </dd>
-          </div>
-        </dl>
-      </details>
+      {/* Travelling from this page is an extra; the address works without it. */}
+      {travel && !identityReady && (
+        <p className="link-hint">
+          {t("text.link_your_game_account_to_travel_between_worlds_from_here")}{" "}
+          <a href="#/account/linking">{t("text.link_a_game_account")}</a>
+        </p>
+      )}
     </>
   );
 }

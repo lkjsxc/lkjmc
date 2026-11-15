@@ -11,7 +11,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.*;
 import org.bukkit.command.*;
@@ -21,14 +20,14 @@ import org.bukkit.event.inventory.*;
 import org.bukkit.inventory.*;
 
 /** Inventory menus and private chat input work in both Java and Geyser clients. */
-public final class GameMenus implements Listener, CommandExecutor {
+public final class GameMenus implements Listener {
   private final PaperContext ctx;
   private final ClaimProtection claims;
   private final Map<UUID, Deque<Menu>> history = new HashMap<>();
   private final Map<UUID, Menu> current = new HashMap<>();
   private final Map<UUID, Long> launcherOpens = new HashMap<>();
   private final Map<UUID, UUID> launcherPending = new HashMap<>();
-  private final Map<UUID, Long> requests = new ConcurrentHashMap<>();
+  final Map<UUID, Long> requests = new ConcurrentHashMap<>();
   private final Map<UUID, String> selectedLanguages = new ConcurrentHashMap<>();
 
   private String language(Player p) {
@@ -39,11 +38,11 @@ public final class GameMenus implements Listener, CommandExecutor {
     }
   }
 
-  private String effectiveLanguage(Player p) {
+  String effectiveLanguage(Player p) {
     return selectedLanguages.getOrDefault(p.getUniqueId(), language(p));
   }
 
-  private String tr(Player p, String key, Object... values) {
+  String tr(Player p, String key, Object... values) {
     return Messages.text(effectiveLanguage(p), key, values);
   }
 
@@ -54,11 +53,16 @@ public final class GameMenus implements Listener, CommandExecutor {
         : CoreClient.string(record, field, "");
   }
 
-  private record Entry(Material icon, String title, String description, Runnable action) {}
+  private record Entry(
+      Material icon, String title, String description, Runnable action, String hint) {
+    Entry(Material icon, String title, String description, Runnable action) {
+      this(icon, title, description, action, null);
+    }
+  }
 
   private record Input(long expires, UUID sessionId, long navigation, Consumer<String> action) {}
 
-  private final Map<UUID, Input> inputs = new ConcurrentHashMap<>();
+  final Map<UUID, Input> inputs = new ConcurrentHashMap<>();
 
   private record PlacementPreview(JsonObject asset, JsonObject placement, JsonObject result) {}
 
@@ -88,6 +92,11 @@ public final class GameMenus implements Listener, CommandExecutor {
 
   private Entry entry(Material icon, String title, String description, Runnable action) {
     return new Entry(icon, title, description, action);
+  }
+
+  /** An empty list says what is missing and how to get the first item. */
+  private Entry nothing(Player p, String titleId, String hintId) {
+    return entry(Material.GRAY_DYE, tr(p, titleId), tr(p, hintId), null);
   }
 
   private JsonObject command(String kind, Object... fields) {
@@ -120,7 +129,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     holder.entries = entries;
     holder.loading = loading;
     holder.page = Math.max(0, Math.min(page, Math.max(0, (entries.size() - 1) / 28)));
-    holder.inventory = Bukkit.createInventory(holder, 54, Component.text(title));
+    holder.inventory = Bukkit.createInventory(holder, 54, MenuStyle.title(title));
     int offset = holder.page * 28;
     for (int i = 0; i < 28 && offset + i < entries.size(); i++)
       put(holder, 10 + (i / 7) * 9 + i % 7, entries.get(offset + i));
@@ -140,7 +149,7 @@ public final class GameMenus implements Listener, CommandExecutor {
           entry(
               Material.ARROW,
               tr(p, "text.back"),
-              "",
+              tr(p, "game.menu.back_hint"),
               () -> {
                 requests.merge(p.getUniqueId(), 1L, Long::sum);
                 Menu back = trail.removeLast();
@@ -155,7 +164,14 @@ public final class GameMenus implements Listener, CommandExecutor {
               tr(p, "text.previous_page"),
               "",
               () -> render(p, title, entries, holder.page - 1, false)));
-    put(holder, 49, entry(Material.NETHER_STAR, tr(p, "text.main_menu"), "", () -> root(p)));
+    put(
+        holder,
+        49,
+        entry(
+            Material.NETHER_STAR,
+            tr(p, "text.main_menu"),
+            tr(p, "game.menu.main_hint"),
+            () -> root(p)));
     if (offset + 28 < entries.size())
       put(
           holder,
@@ -173,52 +189,60 @@ public final class GameMenus implements Listener, CommandExecutor {
             tr(p, "text.page_0_of_1", holder.page + 1, Math.max(1, (entries.size() + 27) / 28)),
             "",
             null));
-    put(holder, 53, entry(Material.BARRIER, tr(p, "text.close"), "", p::closeInventory));
+    put(
+        holder,
+        53,
+        entry(
+            Material.BARRIER,
+            tr(p, "text.close"),
+            tr(p, "game.menu.close_hint"),
+            p::closeInventory));
+    for (int slot = 0; slot < 54; slot++)
+      if (!contentSlot(slot) && holder.inventory.getItem(slot) == null)
+        holder.inventory.setItem(slot, MenuStyle.filler());
     current.put(p.getUniqueId(), holder);
     p.openInventory(holder.inventory);
+    if (previous == null) cue(p, "ui.button.click", 1.3f);
   }
 
   private void put(Menu holder, int slot, Entry entry) {
+    MenuStyle.Kind kind = MenuStyle.kind(entry.icon, entry.action != null);
+    String hint = entry.hint;
+    if (hint == null && kind == MenuStyle.Kind.DISABLED && entry.description.isBlank())
+      hint = tr(holder.player, "game.dir.disabled");
+    String shownHint = hint;
     ItemStack stack = new ItemStack(entry.icon);
     stack.editMeta(
         meta -> {
-          meta.displayName(
-              Component.text(
-                      entry.title,
-                      entry.action == null ? NamedTextColor.WHITE : NamedTextColor.AQUA)
-                  .decoration(net.kyori.adventure.text.format.TextDecoration.ITALIC, false));
-          meta.lore(
-              wrap(entry.description).stream()
-                  .filter(s -> !s.isBlank())
-                  .map(
-                      s ->
-                          Component.text(s, NamedTextColor.GRAY)
-                              .decoration(
-                                  net.kyori.adventure.text.format.TextDecoration.ITALIC, false))
-                  .toList());
+          meta.displayName(MenuStyle.name(entry.title, kind));
+          meta.lore(MenuStyle.lore(entry.description, kind, shownHint));
         });
     holder.inventory.setItem(slot, stack);
     if (entry.action != null) holder.actions.put(slot, entry.action);
   }
 
-  private static List<String> wrap(String text) {
-    List<String> result = new ArrayList<>();
-    for (String line : text.split("\n")) {
-      String remaining = line;
-      while (remaining.codePointCount(0, remaining.length()) > 38) {
-        int end = remaining.offsetByCodePoints(0, 38);
-        int space = remaining.lastIndexOf(' ', end);
-        if (space > end / 2) end = space;
-        result.add(remaining.substring(0, end));
-        remaining = remaining.substring(end).stripLeading();
-      }
-      if (!remaining.isBlank()) result.add(remaining);
-    }
-    return result;
+  private static boolean contentSlot(int slot) {
+    int row = slot / 9;
+    int column = slot % 9;
+    return row >= 1 && row <= 4 && column >= 1 && column <= 7;
   }
 
-  private void inform(Player p, String text) {
-    p.sendMessage(Component.text(text));
+  void inform(Player p, String text) {
+    p.sendMessage(Chat.line(Tone.INFO, text));
+  }
+
+  /** Something did not work; the text says what to do next. */
+  void warn(Player p, String text) {
+    p.sendMessage(Chat.line(Tone.WARN, text));
+  }
+
+  private void cue(Player p, String sound, float pitch) {
+    p.playSound(
+        net.kyori.adventure.sound.Sound.sound(
+            net.kyori.adventure.key.Key.key(sound),
+            net.kyori.adventure.sound.Sound.Source.UI,
+            0.5f,
+            pitch));
   }
 
   private void input(Player p, String question, Consumer<String> action) {
@@ -284,6 +308,7 @@ public final class GameMenus implements Listener, CommandExecutor {
         true);
     long request = requests.merge(p.getUniqueId(), 1L, Long::sum);
     Inventory expectedView = p.getOpenInventory().getTopInventory();
+    Menu placeholder = current.get(p.getUniqueId());
     ctx.async(
         () -> {
           try {
@@ -292,8 +317,13 @@ public final class GameMenus implements Listener, CommandExecutor {
                 () -> {
                   if (validPlayer(p, expectedSession)
                       && p.getOpenInventory().getTopInventory() == expectedView
-                      && Objects.equals(requests.get(p.getUniqueId()), request))
+                      && Objects.equals(requests.get(p.getUniqueId()), request)) {
                     render.accept(data);
+                    // A result that only wrote to chat must not leave "Loading" on screen.
+                    if (current.get(p.getUniqueId()) == placeholder
+                        && p.getOpenInventory().getTopInventory() == expectedView)
+                      p.closeInventory();
+                  }
                   return null;
                 });
           } catch (Exception e) {
@@ -303,10 +333,35 @@ public final class GameMenus implements Listener, CommandExecutor {
                     () -> {
                       if (validPlayer(p, expectedSession)
                           && p.getOpenInventory().getTopInventory() == expectedView
-                          && Objects.equals(requests.get(p.getUniqueId()), request)) error(p, e);
+                          && Objects.equals(requests.get(p.getUniqueId()), request))
+                        failed(p, name, query, render, e);
                     });
           }
         });
+  }
+
+  /** Loading failed: say so in the menu itself and offer one click to try again. */
+  private void failed(
+      Player p, String name, JsonObject query, Consumer<JsonObject> render, Exception e) {
+    selectedLanguages.remove(p.getUniqueId());
+    render(
+        p,
+        tr(p, "game.dir.failed"),
+        List.of(
+            entry(
+                Material.PAPER,
+                tr(p, "game.dir.failed"),
+                Messages.error(effectiveLanguage(p), e) + "\n" + tr(p, "game.dir.failed_hint"),
+                null),
+            new Entry(
+                Material.CLOCK,
+                tr(p, "game.dir.retry"),
+                "",
+                () -> fetch(p, name, query, render),
+                tr(p, "game.dir.retry_hint"))),
+        0,
+        false,
+        true);
   }
 
   private void back(Player p) {
@@ -360,13 +415,14 @@ public final class GameMenus implements Listener, CommandExecutor {
                   if (!validPlayer(p, CoreClient.uuid(submittedSession, "session_id"))) return null;
                   teleportReceipt(p, command, result);
                   if (join) {
-                    inform(
-                        p,
-                        tr(
-                            p,
-                            "text.travel_to_0_is_queued_stay_connected_progress_will_appe_d7984d2d4f",
-                            CoreClient.string(
-                                result, "server_name", command.get("id").getAsString())));
+                    p.sendMessage(
+                        Chat.line(
+                            Tone.WAIT,
+                            tr(
+                                p,
+                                "text.travel_to_0_is_queued_stay_connected_progress_will_appe_d7984d2d4f",
+                                CoreClient.string(
+                                    result, "server_name", command.get("id").getAsString()))));
                     return null;
                   }
                   if (!command.get("type").getAsString().equals("teleport_request")
@@ -534,14 +590,8 @@ public final class GameMenus implements Listener, CommandExecutor {
       entries.add(
           entry(
               Material.COMPASS,
-              tr(p, "text.play"),
-              tr(p, "text.choose_a_world_and_start_playing"),
-              () -> servers(p)));
-      entries.add(
-          entry(
-              Material.GRASS_BLOCK,
               tr(p, "text.worlds"),
-              tr(p, "text.explore_available_worlds_and_their_people"),
+              tr(p, "game.dir.hint"),
               () -> servers(p)));
       entries.add(
           entry(
@@ -572,7 +622,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     menu(p, "lkjmc", entries, 0);
   }
 
-  private void people(Player p) {
+  void people(Player p) {
     menu(
         p,
         tr(p, "text.people_7db20897"),
@@ -595,7 +645,7 @@ public final class GameMenus implements Listener, CommandExecutor {
         0);
   }
 
-  private void timeline(Player p) {
+  void timeline(Player p) {
     menu(
         p,
         tr(p, "text.timeline"),
@@ -637,7 +687,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     menu(p, tr(p, "text.account"), entries, 0);
   }
 
-  private void languages(Player p) {
+  void languages(Player p) {
     List<Entry> entries = new ArrayList<>();
     String active = language(p);
     for (JsonElement value : Messages.languages()) {
@@ -694,10 +744,12 @@ public final class GameMenus implements Listener, CommandExecutor {
   }
 
   private boolean joinAvailable(Player p, JsonObject server) {
-    JsonObject status = server.getAsJsonObject("status");
-    JsonObject actions = status == null ? null : status.getAsJsonObject("actions");
-    JsonObject join = actions == null ? null : actions.getAsJsonObject("join");
-    return proxyCompatible(p, server) && join != null && flag(join, "allowed");
+    try {
+      String client = CoreClient.string(ctx.session(p.getUniqueId()), "client", "java");
+      return Directory.parse(server, client, null, null).joinable();
+    } catch (Exception e) {
+      return false;
+    }
   }
 
   private void smp(Player p, JsonObject server) {
@@ -790,7 +842,7 @@ public final class GameMenus implements Listener, CommandExecutor {
           try {
             account = ctx.session(p.getUniqueId()).get("account_id").getAsString();
           } catch (Exception e) {
-            inform(p, Messages.error(effectiveLanguage(p), e));
+            warn(p, Messages.error(effectiveLanguage(p), e));
             return;
           }
           for (JsonElement element : data.getAsJsonArray("links")) {
@@ -841,54 +893,73 @@ public final class GameMenus implements Listener, CommandExecutor {
         });
   }
 
-  private boolean proxyCompatible(Player p, JsonObject server) {
-    JsonObject capabilities = server.getAsJsonObject("capabilities");
-    if (capabilities == null
-        || !capabilities.has("proxy_join")
-        || !capabilities.get("proxy_join").getAsBoolean()) return false;
+  /** The server directory: every world this player may see, with status and how to join. */
+  void servers(Player p) { servers(p, null); }
+
+  void servers(Player p, String district) {
+    // Bedrock: the proxy shows the same list as a button form (no tooltips, no chat clicks).
+    if (bedrock(p) && ctx.proxyDirectory(p, district)) return;
+    fetch(
+        p,
+        "play",
+        data -> {
+          String client = bedrock(p) ? "bedrock" : "java";
+          String here = ctx.serverId() == null ? null : ctx.serverId().toString();
+          List<Directory.Entry> worlds = new ArrayList<>();
+          for (JsonElement value : data.getAsJsonArray("servers")) {
+            JsonObject server = value.getAsJsonObject();
+            if (CoreClient.string(server, "kind", "").equals("lobby")) continue;
+            Directory.Entry entry = Directory.parse(server, client, null, here);
+            if (LobbyManifest.includes(district, entry.category(), entry.modded())) worlds.add(entry);
+          }
+          Map<String, Directory.Entry> byId = new HashMap<>();
+          worlds.forEach(w -> byId.put(w.id(), w));
+          List<Entry> list = new ArrayList<>();
+          for (DirectoryRows.Row row :
+              DirectoryRows.rows(effectiveLanguage(p), worlds, district == null)) {
+            Directory.Entry world = byId.get(row.id());
+            Runnable action =
+                switch (row.action()) {
+                  case JOIN -> () -> submit(p, command("server_join", "id", row.id()));
+                  case INFO -> () -> showCard(p, world);
+                  case NONE -> null;
+                };
+            list.add(
+                new Entry(
+                    Material.valueOf(row.icon()), row.title(), row.description(), action, row.hint()));
+          }
+          if (list.isEmpty())
+            list.add(
+                entry(
+                    Material.GRAY_DYE,
+                    tr(p, "game.dir.empty"),
+                    tr(p, district == null ? "game.dir.failed_hint" : "game.dir.empty_hint"),
+                    null));
+          menu(p, DirectoryForm.title(effectiveLanguage(p), district), list, 0);
+        });
+  }
+
+  private boolean bedrock(Player p) {
     try {
-      return !CoreClient.string(ctx.session(p.getUniqueId()), "client", "java").equals("bedrock")
-          || capabilities.has("bedrock") && capabilities.get("bedrock").getAsBoolean();
+      return CoreClient.string(ctx.session(p.getUniqueId()), "client", "java").equals("bedrock");
     } catch (Exception e) {
       return false;
     }
   }
 
-  private void servers(Player p) {
-    fetch(
-        p,
-        "play",
-        data -> {
-          List<Entry> list = new ArrayList<>();
-          for (JsonElement value : data.getAsJsonArray("servers")) {
-            JsonObject s = value.getAsJsonObject();
-            list.add(
-                entry(
-                    Material.GRASS_BLOCK,
-                    s.get("name").getAsString(),
-                    serverState(p, s)
-                        + "\n"
-                        + s.get("players").getAsInt()
-                        + tr(p, "text.players")
-                        + s.get("version").getAsString()
-                        + (proxyCompatible(p, s)
-                            ? ""
-                            : "\n"
-                                + tr(
-                                    p,
-                                    "text.joining_this_server_through_the_lobby_is_not_available_c8c4ad4528")),
-                    s.get("kind").getAsString().equals("official")
-                        ? () -> smp(p, s)
-                        : joinAvailable(p, s)
-                            ? () ->
-                                submit(p, command("server_join", "id", s.get("id").getAsString()))
-                            : null));
-          }
-          menu(p, tr(p, "text.worlds"), list, 0);
-        });
+  /** How to reach a modded world: the menu closes and the steps stay in chat to follow. */
+  private void showCard(Player p, Directory.Entry world) {
+    p.closeInventory();
+    if (bedrock(p)) {
+      warn(p, tr(p, "game.modded.bedrock", world.name()));
+      return;
+    }
+    for (Component line :
+        Chat.card(ModdedCard.lines(effectiveLanguage(p), world, lobbyLauncher())))
+      p.sendMessage(line);
   }
 
-  private void life(Player p, String section) {
+  void life(Player p, String section) {
     fetch(
         p,
         "life",
@@ -905,12 +976,7 @@ public final class GameMenus implements Listener, CommandExecutor {
                   entry(
                       Material.GOLD_INGOT,
                       owner.get("name").getAsString(),
-                      tr(p, "text.balance")
-                          + owner.getAsJsonObject("wallet").get("balance").getAsLong()
-                          + tr(p, "text.coins_land")
-                          + owner.get("used_chunks")
-                          + " / "
-                          + owner.getAsJsonObject("land").get("chunks"),
+                      ownerSummary(p, owner),
                       null));
             }
           if (section.equals("homes"))
@@ -986,7 +1052,7 @@ public final class GameMenus implements Listener, CommandExecutor {
               JsonObject c = value.getAsJsonObject();
               JsonObject owner = owner(data, c.get("owner").getAsString());
               list.add(
-                  entry(
+                  new Entry(
                       Material.MAP,
                       c.get("name").getAsString(),
                       tr(
@@ -1008,7 +1074,8 @@ public final class GameMenus implements Listener, CommandExecutor {
                                           p,
                                           command(
                                               "claim_release", "id", c.get("id").getAsString())))
-                          : null));
+                          : null,
+                      tr(p, "game.land.release_hint")));
             }
           menu(
               p,
@@ -1030,12 +1097,12 @@ public final class GameMenus implements Listener, CommandExecutor {
   }
 
   private String ownerSummary(Player p, JsonObject owner) {
-    return tr(p, "text.balance")
-        + owner.getAsJsonObject("wallet").get("balance").getAsLong()
-        + tr(p, "text.coins_land")
-        + owner.get("used_chunks")
-        + " / "
-        + owner.getAsJsonObject("land").get("chunks");
+    return tr(
+        p,
+        "game.land.summary",
+        owner.getAsJsonObject("wallet").get("balance").getAsLong(),
+        owner.get("used_chunks").getAsLong(),
+        owner.getAsJsonObject("land").get("chunks").getAsLong());
   }
 
   private String claimState(Player p, JsonObject claim) {
@@ -1064,7 +1131,9 @@ public final class GameMenus implements Listener, CommandExecutor {
                         ? Material.WHITE_BANNER
                         : Material.PLAYER_HEAD,
                     owner.get("name").getAsString(),
-                    ownerSummary(p, owner) + "\n" + tr(p, "game.land.owner_hint"),
+                    ownerSummary(p, owner)
+                        + "\n"
+                        + tr(p, capacity ? "game.land.owner_hint" : "game.land.owner_full"),
                     capacity
                         ? () ->
                             input(
@@ -1369,6 +1438,8 @@ public final class GameMenus implements Listener, CommandExecutor {
                     ownerSummary(p, owner) + "\n" + tr(p, hint),
                     () -> chosen.accept(owner)));
           }
+          if (choices.isEmpty() && listing != null)
+            choices.add(nothing(p, "game.market.no_buyer", "game.market.no_buyer_hint"));
           menu(p, tr(p, title), choices, 0);
         });
   }
@@ -1463,7 +1534,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     menu(p, systemText(p, listing, "title"), actions, 0);
   }
 
-  private void selectPoint(Player p, boolean second) {
+  void selectPoint(Player p, boolean second) {
     if (!ctx.official())
       throw new IllegalArgumentException(tr(p, "text.select_the_area_in_the_official_smp"));
     org.bukkit.block.Block target = p.getTargetBlockExact(8);
@@ -2039,18 +2110,17 @@ public final class GameMenus implements Listener, CommandExecutor {
       boolean editable =
           !permission.field().equals("can_administer") || TeamMenuPolicy.leader(team, accountId(p));
       permissions.add(
-          entry(
+          new Entry(
               allowed ? Material.LIME_DYE : Material.GRAY_DYE,
               tr(p, permission.titleId()),
-              tr(p, allowed ? "game.teams.permission_allowed" : "game.teams.permission_denied")
-                  + "\n"
-                  + tr(p, "game.teams.permissions_scope"),
+              tr(p, allowed ? "game.teams.permission_allowed" : "game.teams.permission_denied"),
               editable
                   ? () -> {
                     draft.addProperty(permission.field(), !allowed);
                     teamPermissions(p, team, member, draft, false);
                   }
-                  : null));
+                  : null,
+              editable ? tr(p, "game.teams.permission_toggle") : null));
     }
     permissions.add(
         entry(
@@ -2119,6 +2189,8 @@ public final class GameMenus implements Listener, CommandExecutor {
                       "team",
                       CoreClient.object("id", team.get("id"), "after", next),
                       data -> transferTeamLeader(p, data.getAsJsonObject("team")))));
+    if (members.isEmpty())
+      members.add(nothing(p, "game.teams.no_other_members", "game.teams.no_other_members_hint"));
     menu(p, tr(p, "text.transfer_leadership") + " · " + team.get("name").getAsString(), members, 0);
   }
 
@@ -2293,6 +2365,7 @@ public final class GameMenus implements Listener, CommandExecutor {
                       tr(p, "text.unread_f551d88e") + room.get("unread"),
                       () -> chat(p, room)));
             }
+            if (list.isEmpty()) list.add(nothing(p, "game.chat.empty", "game.chat.empty_hint"));
           }
           menu(
               p,
@@ -2503,7 +2576,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     return tr(p, "text.keep_the_items_you_carry_placed_blocks_containers_and_d_76fc5d269b");
   }
 
-  private void expeditions(Player p) {
+  void expeditions(Player p) {
     fetch(
         p,
         "expedition",
@@ -2728,7 +2801,7 @@ public final class GameMenus implements Listener, CommandExecutor {
     menu(p, expeditionTitle(p, expedition), entries, 0);
   }
 
-  private void returns(Player p) {
+  void returns(Player p) {
     fetch(
         p,
         "expedition",
@@ -2784,7 +2857,7 @@ public final class GameMenus implements Listener, CommandExecutor {
         0);
   }
 
-  private void requestTeleport(Player p, boolean here, String query) {
+  void requestTeleport(Player p, boolean here, String query) {
     if (!ctx.official()) {
       inform(p, tr(p, "text.use_this_while_playing_in_the_official_smp"));
       return;
@@ -2853,7 +2926,7 @@ public final class GameMenus implements Listener, CommandExecutor {
         0);
   }
 
-  private void teleportRequests(Player p, String requested, String action) {
+  void teleportRequests(Player p, String requested, String action) {
     if (!ctx.official()) {
       inform(p, tr(p, "text.use_this_while_playing_in_the_official_smp"));
       return;
@@ -2920,7 +2993,8 @@ public final class GameMenus implements Listener, CommandExecutor {
     String type = submitted.get("type").getAsString();
     if (type.equals("teleport_request")) {
       Component sent =
-          Component.text(tr(p, "teleport.sent", CoreClient.string(result, "target_name", "")));
+          Chat.line(
+              Tone.SUCCESS, tr(p, "teleport.sent", CoreClient.string(result, "target_name", "")));
       p.sendMessage(sent);
       p.sendActionBar(sent);
       for (Player recipient : Bukkit.getOnlinePlayers()) {
@@ -2931,8 +3005,12 @@ public final class GameMenus implements Listener, CommandExecutor {
                 flag(submitted, "here") ? "teleport.here_note" : "teleport.to_note",
                 p.getName(),
                 date(recipient, result.get("expires_at")));
+        cue(recipient, "block.note_block.pling", 1.4f);
         recipient.sendMessage(
-            Component.text(note)
+            Chat.line(Tone.INFO, note)
+                .hoverEvent(
+                    net.kyori.adventure.text.event.HoverEvent.showText(
+                        Component.text(tr(recipient, "game.teleport.click"))))
                 .clickEvent(
                     net.kyori.adventure.text.event.ClickEvent.runCommand(
                         "/lkjmc tp-request " + result.get("id").getAsString())));
@@ -2940,14 +3018,16 @@ public final class GameMenus implements Listener, CommandExecutor {
       }
     } else if (flag(result, "teleport")) {
       Component own =
-          Component.text(
+          Chat.line(
+              flag(result, "accepted") ? Tone.SUCCESS : Tone.INFO,
               tr(p, flag(result, "accepted") ? "teleport.accepted" : "teleport.declined"));
       p.sendMessage(own);
       p.sendActionBar(own);
       for (Player requester : Bukkit.getOnlinePlayers()) {
         if (!accountId(requester).equals(result.get("requester").getAsString())) continue;
         Component text =
-            Component.text(
+            Chat.line(
+                flag(result, "accepted") ? Tone.SUCCESS : Tone.INFO,
                 tr(
                     requester,
                     flag(result, "accepted") ? "teleport.accepted" : "teleport.declined"));
@@ -3020,10 +3100,11 @@ public final class GameMenus implements Listener, CommandExecutor {
                     operationTitle(p, CoreClient.string(job, "kind", "")),
                     operationState(p, CoreClient.string(job, "state", ""))
                         + (job.has("error") && !job.get("error").isJsonNull()
-                            ? "\n" + tr(p, "text.check_notifications_for_details")
+                            ? "\n" + Messages.render(effectiveLanguage(p), job.get("error"))
                             : ""),
                     null));
           }
+          if (list.isEmpty()) list.add(nothing(p, "game.notices.empty", "game.notices.empty_hint"));
           menu(p, tr(p, "text.invitations_activity"), list, 0);
         });
   }
@@ -3126,14 +3207,14 @@ public final class GameMenus implements Listener, CommandExecutor {
     ItemStack item = new ItemStack(Material.NETHER_STAR);
     item.editMeta(
         meta -> {
-          meta.displayName(Component.text(tr(player, "text.game_menu"), NamedTextColor.AQUA));
+          meta.displayName(MenuStyle.name(tr(player, "text.game_menu"), MenuStyle.Kind.ACTION));
           meta.lore(
-              List.of(
-                  Component.text(
-                      tr(
-                          player,
-                          "text.left_right_click_or_click_this_item_in_your_inventory_t_d462da7e22"),
-                      NamedTextColor.GRAY)));
+              MenuStyle.lore(
+                  "",
+                  MenuStyle.Kind.ACTION,
+                  tr(
+                      player,
+                      "text.left_right_click_or_click_this_item_in_your_inventory_t_d462da7e22")));
           meta.getPersistentDataContainer()
               .set(launcherKey(), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
         });
@@ -3284,6 +3365,7 @@ public final class GameMenus implements Listener, CommandExecutor {
           && (event.getClick() == ClickType.LEFT || event.getClick() == ClickType.RIGHT)
           && menu.actions.containsKey(event.getRawSlot())) {
         menu.consumed = true;
+        cue(menu.player, "ui.button.click", 1.0f);
         Runnable action = menu.actions.get(event.getRawSlot());
         Bukkit.getScheduler()
             .runTask(
@@ -3293,7 +3375,17 @@ public final class GameMenus implements Listener, CommandExecutor {
                       && menu.player.getOpenInventory().getTopInventory().getHolder() == menu
                       && !ctx.departing(menu.player.getUniqueId())
                       && !ctx.mustIsolate(menu.player.getUniqueId())) action.run();
+                  // Every action that changes something closes or replaces the menu. One that
+                  // only wrote to chat leaves it open, so Back and Close must keep working.
+                  if (menu.player.getOpenInventory().getTopInventory().getHolder() == menu)
+                    menu.consumed = false;
                 });
+      } else if (event.getWhoClicked() == menu.player
+          && event.getRawSlot() >= 0
+          && event.getRawSlot() < 54
+          && event.getCurrentItem() != null
+          && event.getCurrentItem().getType() == Material.GRAY_DYE) {
+        cue(menu.player, "block.note_block.bass", 0.7f); // A dimmed item: heard, not just ignored.
       }
       return;
     }
@@ -3375,6 +3467,8 @@ public final class GameMenus implements Listener, CommandExecutor {
               }
               try {
                 input.action.accept(text);
+              } catch (NumberFormatException error) {
+                warn(e.getPlayer(), tr(e.getPlayer(), "game.input.number"));
               } catch (Exception error) {
                 inform(
                     e.getPlayer(),
@@ -3395,68 +3489,5 @@ public final class GameMenus implements Listener, CommandExecutor {
     current.remove(id);
     requests.remove(id);
     selectedLanguages.remove(id);
-  }
-
-  @Override
-  public boolean onCommand(CommandSender sender, Command command, String label, String[] args) {
-    if (!(sender instanceof Player p)) {
-      sender.sendMessage("Use this command in-game.");
-      return true;
-    }
-    if (args.length > 0 && args[0].equalsIgnoreCase("cancel")) {
-      inputs.remove(p.getUniqueId());
-      requests.merge(p.getUniqueId(), 1L, Long::sum);
-      inform(p, tr(p, "text.input_cancelled"));
-      return true;
-    }
-    if (args.length > 0 && Set.of("pos1", "pos2").contains(args[0])) {
-      try {
-        selectPoint(p, args[0].equals("pos2"));
-      } catch (Exception e) {
-        inform(p, Messages.error(effectiveLanguage(p), e));
-      }
-      return true;
-    }
-    if (command.getName().equals("lkjmc") && args.length > 0) {
-      switch (args[0].toLowerCase(Locale.ROOT)) {
-        case "language" -> languages(p);
-        case "people" -> people(p);
-        case "worlds", "play" -> servers(p);
-        case "timeline" -> timeline(p);
-        case "tp-request" -> {
-          if (args.length == 2) {
-            try {
-              teleportRequests(p, UUID.fromString(args[1]).toString(), "review");
-            } catch (IllegalArgumentException e) {
-              inform(p, tr(p, "teleport.none"));
-            }
-          } else teleportRequests(p, null, "review");
-        }
-        default -> root(p);
-      }
-      return true;
-    }
-    switch (command.getName()) {
-      case "home", "claim" -> {
-        if (ctx.official()) life(p, command.getName().equals("home") ? "homes" : "land");
-        else {
-          inform(p, tr(p, "text.join_smp_to_use_homes_or_land"));
-          servers(p);
-        }
-      }
-      case "expedition" -> {
-        if (!ctx.official()) {
-          inform(p, tr(p, "text.join_smp_to_begin_or_return_from_an_expedition"));
-          servers(p);
-        } else if (args.length > 0 && args[0].equalsIgnoreCase("return")) returns(p);
-        else expeditions(p);
-      }
-      case "tpa", "tpahere" ->
-          requestTeleport(p, command.getName().equals("tpahere"), String.join(" ", args));
-      case "tpaccept" -> teleportRequests(p, null, "accept");
-      case "tpdeny" -> teleportRequests(p, null, "decline");
-      default -> root(p);
-    }
-    return true;
   }
 }

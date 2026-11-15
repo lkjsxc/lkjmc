@@ -7,19 +7,26 @@ depend: [WorldEdit, WorldGuard]
 description: Official lkjmc world adapter
 commands:
   lkjmc:
-    description: Open the lkjmc player menu
+    description: Open your menu, or type /lkjmc help for all commands
+    usage: /<command> [help|worlds|people|timeline|language]
     aliases: [lkj, menu]
+  worlds:
+    description: Browse the worlds you can join
+    aliases: [servers, play]
   home:
     description: Travel home or save your current place
   claim:
     description: Protect builds and manage land
   tpa:
-    description: Ask another player to meet up
+    description: Ask to teleport to another player
+    usage: /<command> <player>
   tpahere:
-    description: Ask a player to come to your location
+    description: Ask a player to teleport to you
+    usage: /<command> <player>
   tpaccept:
     description: Accept a pending teleport request
   tpdeny:
     description: Decline a pending teleport request
   expedition:
-    description: Explore a temporary world or return to SMP
+    description: Explore a temporary world, or come back
+    usage: /<command> [return]

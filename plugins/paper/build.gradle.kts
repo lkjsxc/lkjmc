@@ -22,4 +22,28 @@ val checkTeamMenus = tasks.register<JavaExec>("checkTeamMenus") {
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.lkjsxc.lkjmc.paper.TeamMenuPolicyTest")
 }
-tasks.check { dependsOn(checkTeamMenus) }
+val checkDirectory = tasks.register<JavaExec>("checkDirectory") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.lkjsxc.lkjmc.paper.DirectoryRowsTest")
+}
+tasks.check { dependsOn(checkTeamMenus, checkDirectory) }
+
+sourceSets.test { compileClasspath += configurations.compileClasspath.get() }
+val checkJoinAvailable = tasks.register<JavaExec>("checkJoinAvailable") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.paper.JoinAvailableTest")
+}
+tasks.check { dependsOn(checkJoinAvailable) }
+
+tasks.processResources {
+    from(rootProject.file("../worlds/lobby/manifest.json")) { rename { "lobby-manifest.json" } }
+}
+val checkLobby = tasks.register<JavaExec>("checkLobby") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.lkjsxc.lkjmc.paper.LobbyManifestTest")
+    workingDir(rootProject.projectDir.parentFile)
+}
+tasks.check { dependsOn(checkLobby) }

@@ -115,6 +115,7 @@ pub async fn game_connect(
             "text.this_account_is_already_connected_to_the_game_wait_for_d39031ffb4",
         ));
     }
+    crate::imports::resolve(&mut tx, request.native_uuid).await?;
     let language: String = sqlx::query_scalar("SELECT language FROM accounts WHERE id=$1")
         .bind(account)
         .fetch_one(&mut *tx)
@@ -260,12 +261,16 @@ pub async fn game_route(
         crate::world::not_in_combat(&mut tx, request.account_id).await?;
     }
     let capabilities: Value = server.get("capabilities");
-    if capabilities["proxy_join"] != true {
+    if !crate::server_listing::supports_proxy(&capabilities) {
         return Err(Error::conflict(
             "text.joining_this_server_through_the_lobby_has_not_been_verified_yet",
         ));
     }
-    if session.get::<String, _>("client") == "bedrock" && capabilities["bedrock"] != true {
+    if session.get::<String, _>("client") == "bedrock"
+        && !crate::server_listing::supports_bedrock(
+            &json!({"software":server.get::<String, _>("software"),"capabilities":capabilities}),
+        )
+    {
         return Err(Error::conflict(
             "text.this_server_does_not_support_bedrock_players",
         ));
@@ -416,8 +421,11 @@ async fn join_route(app: &App, service: &Service, request: Heartbeat) -> Result<
         .fetch_one(&mut *tx)
         .await?;
     let capabilities: Value = server.get("capabilities");
-    if capabilities["proxy_join"] != true
-        || session.get::<String, _>("client") == "bedrock" && capabilities["bedrock"] != true
+    if !crate::server_listing::supports_proxy(&capabilities)
+        || session.get::<String, _>("client") == "bedrock"
+            && !crate::server_listing::supports_bedrock(
+                &json!({"software":server.get::<String, _>("software"),"capabilities":capabilities}),
+            )
     {
         return Err(Error::conflict(
             "text.this_server_does_not_support_this_game_client_through_the_lobby",

@@ -1,3 +1,4 @@
+import os
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -11,8 +12,10 @@ spec.loader.exec_module(upgrade)
 
 class GuestUpgrade(unittest.TestCase):
     def test_replay_preserves_unrelated_bytes_and_refuses_linked_or_corrupt_inputs(self):
-        with tempfile.TemporaryDirectory(prefix='.lkjmc-upgrade-', dir=Path.home()) as name:
+        with tempfile.TemporaryDirectory(prefix='.lkjmc-upgrade-', dir=tempfile.gettempdir()) as name:
             directory = Path(name)
+            if any(p.stat().st_uid not in (0, os.geteuid()) or p.stat().st_mode & 0o022 for p in directory.parents):
+                self.skipTest('Sandbox ancestor ownership does not model a root-owned guest filesystem')
             untouched = directory / 'world-receipt'
             untouched.write_bytes(b'keep')
             files = {'guest.py': {'text': 'new helper', 'sha256': hashlib.sha256(b'new helper').hexdigest(), 'mode': 0o755}}

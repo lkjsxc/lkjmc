@@ -99,14 +99,20 @@ def server_stopped():
   events=Path('/sys/fs/cgroup'+group)/'cgroup.events'
   if events.exists() and 'populated 0' not in events.read_text().splitlines():raise ValueError('Game processes are still running; wait for a complete stop')
 
-def runtime_configuration(java,memory,software):
+def runtime_configuration(java,memory,software,runtime=None):
  # The service runs as lkjmc-game, while bootstrap runs as root with umask 077.
  # This file contains only public launch settings. Credentials retain their
  # own private modes; changing the directory never changes those files.
  CONFIG.parent.mkdir(parents=True,exist_ok=True)
  if CONFIG.parent.is_symlink() or CONFIG.is_symlink():raise ValueError('Linked runtime configuration is forbidden')
  os.chmod(CONFIG.parent,0o755)
- if not CONFIG.exists():atomic(CONFIG,{'java':java,'heap_mib':max(256,memory-512),'software':software})
+ value={'java':java,'heap_mib':max(256,memory-max(1024,(memory*15+99)//100)),'software':software}
+ if runtime is not None:
+  value['runtime']=runtime
+  launch_command(value) # Reject malformed launch contracts before persisting them.
+ if CONFIG.exists():
+  if runtime is not None and json.loads(CONFIG.read_text())!=value:raise ValueError('Runtime changed; reconcile the existing server before provisioning')
+ else:atomic(CONFIG,value)
  os.chmod(CONFIG,0o644)
 
 def bootstrap(request):
@@ -120,15 +126,24 @@ def bootstrap(request):
  ROOT.mkdir(parents=True,exist_ok=True);CONTROL.mkdir(parents=True,exist_ok=True)
  for folder in ['incoming','receipts']: (CONTROL/folder).mkdir(exist_ok=True)
  os.chmod(CONTROL,0o700);Path(__file__).parent.chmod(0o755);Path(__file__).chmod(0o755)
- runtime_configuration(java,memory,request['software'])
+ runtime=request.get('runtime')
+ # Queued pre-descriptor Paper creates replay the original bootstrap/install
+ # contract, including an existing configuration's heap and mutation receipts.
+ proxy=not runtime['required_client_mods'] if runtime is not None else request['software']=='paper'
+ runtime_configuration(java,memory,request['software'],runtime)
  (ROOT/'eula.txt').write_text('eula=true\n')
  if not (ROOT/'server.properties').exists():
-  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if request['software']=='paper' else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\nmax-players=40\nview-distance=8\nsimulation-distance=6\n')
- if request['software']=='paper':
+  # Direct clients arrive via Java's transfer handshake. Older runtimes ignore
+  # this property; modern ones require it even with online authentication.
+  transfers='accepts-transfers=true\n' if runtime is not None and not proxy else ''
+  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\n'+transfers+'max-players=40\nview-distance=8\nsimulation-distance=6\n')
+ if proxy and request['software'] in ('paper','purpur','folia','fabric'):
   (ROOT/'config').mkdir(exist_ok=True)
   secret=request['forwarding_secret']
   if len(secret)<32 or not all(c in '0123456789abcdef' for c in secret):raise ValueError('Invalid forwarding key')
-  (ROOT/'config/paper-global.yml').write_text(f'proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: "{secret}"\n')
+  if request['software']=='fabric':
+   (ROOT/'config/FabricProxy-Lite.toml').write_text('hackOnlineMode = true\nhackEarlySend = false\nhackMessageChain = true\nsecret = "'+secret+'"\n')
+  else:(ROOT/'config/paper-global.yml').write_text(f'proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: "{secret}"\n')
  owner(ROOT)
  Path('/etc/systemd/system/lkjmc-game.service').write_text('''[Unit]
 Description=lkjmc Minecraft instance
@@ -173,7 +188,12 @@ PASSIVE=('logs','files','file_read')
 MANAGED_PATHS=json.loads(Path(__file__).with_name('managed-paths.json').read_text())
 def protected(value):
  value=value.lower()
- return any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS)
+ if any(value==p or value.startswith(p+'/') for p in MANAGED_PATHS):return True
+ # Root jars are pinned for managed runtimes, including Fabric's game jar.
+ # Custom/legacy servers without a descriptor retain manual jar installation.
+ if (value=='server.jar' or value.startswith('server.jar/')) and CONFIG.is_file():
+  return json.loads(CONFIG.read_text()).get('runtime') is not None
+ return False
 
 def validate_path(value,root=False,internal=False):
  if root and value=='':return value
@@ -442,41 +462,12 @@ def incoming(source):
 def install(request):return mutation(request,'install')
 
 def verify_managed_auth(properties,paper):
- # Interpret only a deliberately small, unambiguous subset of Java properties
- # and YAML mappings. Complex/aliased auth configuration requires reconciliation.
- props={}
- for line in properties.splitlines():
-  line=line.strip()
-  if not line or line.startswith(('#','!')):continue
-  if line.endswith('\\'):raise ValueError('Continued authentication properties are not supported for OP verification')
-  pair=re.split(r'\s*[:=]\s*|\s+',line,maxsplit=1);key=pair[0];value=pair[1] if len(pair)>1 else ''
-  if '\\' in key:raise ValueError('Escaped authentication property keys are not supported')
-  if key in ('online-mode','enable-rcon'):
-   if key in props:raise ValueError('Duplicate authentication properties require reconciliation')
-   props[key]=value
- if props!={'online-mode':'false','enable-rcon':'false'}:raise ValueError('Managed authentication properties changed; reconcile them before OP')
- stack=[];seen=set();values={}
- for line in paper.splitlines():
-  if not line.strip() or line.lstrip().startswith('#'):continue
-  if '\t' in line:raise ValueError('Ambiguous proxy YAML indentation')
-  match=re.fullmatch(r'( *)([A-Za-z0-9_-]+):(?: +(.*))?',line)
-  if not match:
-   if line.lstrip().startswith('<<:'):raise ValueError('Inherited proxy YAML is not supported')
-   if not line.startswith(' ') or (stack and stack[0][1]=='proxies'):raise ValueError('Complex proxy YAML requires reconciliation')
-   continue
-  indent=len(match[1]);key=match[2];value=(match[3] or '').strip()
-  while stack and stack[-1][0]>=indent:stack.pop()
-  path=tuple(v[1] for v in stack)+(key,)
-  if path[0]=='proxies':
-   if path in seen:raise ValueError('Duplicate proxy YAML keys require reconciliation')
-   seen.add(path)
-   if path in (('proxies',),('proxies','velocity')) and value and not value.startswith('#'):raise ValueError('Proxy YAML must use explicit mappings')
-   if len(path)==3 and path[:2]==('proxies','velocity'):
-    scalar=value.split(' #',1)[0].strip()
-    if key=='secret' and len(scalar)>=2 and scalar[0]==scalar[-1] and scalar[0] in ('"',"'"):scalar=scalar[1:-1]
-    values[key]=scalar
-  stack.append((indent,key))
- if values.get('enabled')!='true' or values.get('online-mode')!='true' or not re.fullmatch('[0-9a-f]{32,}',values.get('secret','')):raise ValueError('Proxy UUID ownership is not proven by the managed configuration')
+ # Use the same unambiguous parsers as import/settings; canonical JSON is YAML.
+ props,unused=import_properties(properties.encode())
+ if props.get('online-mode')!='false' or props.get('enable-rcon')!='false':raise ValueError('Managed authentication properties changed; reconcile them before OP')
+ value=import_yaml(paper.encode())
+ present,velocity=import_nested_get(value,'proxies.velocity')
+ if not present or not isinstance(velocity,dict) or velocity.get('enabled') is not True or velocity.get('online-mode') is not True or not isinstance(velocity.get('secret'),str) or not re.fullmatch('[0-9a-f]{32,}',velocity['secret']):raise ValueError('Proxy UUID ownership is not proven by the managed configuration')
 
 def native_operator(request):
  server_stopped()
@@ -601,12 +592,202 @@ def inspection(request,opening):
   marker.unlink(missing_ok=True);os.sync()
  return {'guest_ready':True,'game_stopped':True}
 
+def launch_command(config):
+ java=int(config['java']);heap=int(config['heap_mib'])
+ if java not in (8,17,21,25) or heap<256:raise ValueError('Invalid launch resource settings')
+ runtime=config.get('runtime')
+ launch=runtime['launch'] if runtime else {'kind':'jar'}
+ args=config.get('jvm_args')
+ if args is not None:validate_jvm_args(args,heap)
+ command=[f'/opt/lkjmc/java/{java}/bin/java','-Duser.timezone=UTC']+(args if args is not None else ['-Xms'+('1024M' if heap>=1024 else '256M'),f'-Xmx{heap}M'])
+ if launch['kind']=='argfile':
+  kind=runtime['software'];loader=runtime['loader_version'];mc=runtime['version']
+  if not all(isinstance(v,str) and re.fullmatch(r'[A-Za-z0-9._+-]{1,64}',v) for v in (loader,mc)):raise ValueError('Invalid pinned loader version')
+  if kind=='forge':expected=f'libraries/net/minecraftforge/forge/{mc}-{loader}/unix_args.txt'
+  elif kind=='neoforge':expected=f'libraries/net/neoforged/neoforge/{loader}/unix_args.txt'
+  else:raise ValueError('Argfiles require a Forge-family runtime')
+  if launch['path']!=expected:raise ValueError('Argfile differs from the pinned loader coordinate')
+  command.append('@'+expected)
+ elif launch['kind']=='fabric':
+  if runtime['software']!='fabric':raise ValueError('Fabric launch requires Fabric')
+  command+=['-jar','fabric-server-launch.jar']
+ elif launch['kind']=='jar':
+  if runtime and runtime['software'] not in ('paper','purpur','folia'):raise ValueError('Jar launch requires a Paper-family runtime')
+  command+=['-jar','server.jar']
+ else:raise ValueError('Unknown launch template')
+ return command+['nogui']
+
+def file_sha(path):
+ if path.is_symlink() or not path.is_file() or path.stat().st_nlink!=1:raise ValueError('Runtime files must be regular single-link files')
+ with path.open('rb') as source:return hashlib.file_digest(source,'sha256').hexdigest()
+
+def fsync_path(path):
+ fd=os.open(path,os.O_RDONLY|os.O_NOFOLLOW)
+ try:os.fsync(fd)
+ finally:os.close(fd)
+
+def flush_runtime_files(base,names):
+ # Persist file contents/metadata before directory entries, including newly
+ # created build/server ancestors. A receipt must never get ahead of these.
+ directories={base,ROOT.parent}
+ for name in names:
+  path=base/name;fsync_path(path)
+  directories.update(parent for parent in path.parents if parent.is_relative_to(ROOT.parent))
+ for path in sorted(directories,key=lambda p:len(p.parts),reverse=True):fsync_path(path)
+
+def verify_runtime():
+ manifest=CONFIG.parent/'runtime-files.json'
+ # Custom servers retain the manual jar path; managed runtimes require a build receipt.
+ config=json.loads(CONFIG.read_text())
+ if config.get('runtime') is None:
+  file_sha(ROOT/'server.jar');return
+ if not manifest.is_file():raise ValueError('Pinned runtime build has not completed')
+ receipt=json.loads(manifest.read_text())
+ if receipt['runtime']!=config['runtime']:raise ValueError('Runtime receipt does not match the selected descriptor')
+ for name,digest in receipt['files'].items():
+  if file_sha(ROOT/name)!=digest:raise ValueError('Runtime file differs from its build receipt: '+name)
+ for component in config['runtime'].get('components',[]):
+  if file_sha(ROOT/component['path'])!=component['sha256']:raise ValueError('Runtime component is missing or changed')
+
+def build_command(runtime,installer):
+ java=f'/opt/lkjmc/java/{runtime["java"]}/bin/java'
+ if runtime['software']=='fabric':
+  return [java,'-XX:ActiveProcessorCount=4','-jar',str(installer),'server','-mcversion',runtime['version'],'-loader',runtime['loader_version'],'-downloadMinecraft']
+ if runtime['software'] in ('forge','neoforge'):return [java,'-XX:ActiveProcessorCount=4','-jar',str(installer),'--installServer']
+ raise ValueError('Runtime does not use an installer')
+
+def runtime_build(request):
+ """Isolated provisioning build inside the tenant VM; never executed by the host.
+
+ Only a private scratch tree is writable to the unprivileged installer. It sees
+ neither live world data nor forwarding/control credentials. The generated
+ library/argfile manifest is durable before any runtime file is installed.
+ """
+ server_stopped();job=str(uuid.UUID(request['job_id']));receipt=receipt_path(job)
+ runtime=request['runtime'];config=json.loads(CONFIG.read_text())
+ if config.get('runtime')!=runtime or runtime['sha256']!=request['sha256']:raise ValueError('Build descriptor changed')
+ launch_command(config)
+ source=CONTROL/'incoming'/str(uuid.UUID(request['artifact_id']))
+ if file_sha(source)!=runtime['sha256']:raise ValueError('Installer checksum mismatch')
+ if receipt.exists():
+  saved=json.loads(receipt.read_text())
+  if saved['runtime']!=runtime:raise ValueError('Build receipt changed')
+  if saved['phase']=='committed':
+   for name,digest in saved['files'].items():
+    if file_sha(ROOT/name)!=digest:raise ValueError('Installed runtime changed; reconcile before rebuilding')
+   return {'effect':'committed','files':len(saved['files']),'installer_sha256':runtime['sha256']}
+ else:
+  base=ROOT.parent/'lkjmc-build'
+  if base.is_symlink():raise ValueError('Linked build directory')
+  base.mkdir(mode=0o755,exist_ok=True)
+  os.chmod(base,0o755) # mkdir's mode is masked by the root helper's private umask.
+  stage=base/job
+  if stage.exists():discard(stage)
+  stage.mkdir(mode=0o700);owner(stage)
+  if runtime['launch']['kind']=='jar':shutil.copyfile(source,stage/'server.jar')
+  else:
+   installer=stage/'installer.jar';shutil.copyfile(source,installer);owner(installer)
+   # systemd creates the build sandbox INSIDE this already isolated VM. No host
+   # paths, sockets, credentials, world files or imported mods are mounted here.
+   command=['systemd-run','--quiet','--wait','--pipe','--collect',
+    '--unit=lkjmc-build-'+job,'--uid=lkjmc-game',
+    '--property=NoNewPrivileges=yes','--property=PrivateTmp=yes',
+    '--property=ProtectSystem=strict','--property=ProtectHome=yes',
+    '--property=ReadWritePaths='+str(stage),
+    '--property=InaccessiblePaths='+str(ROOT)+' '+str(CONTROL)+' '+str(CONFIG.parent),
+    '--property=WorkingDirectory='+str(stage),'--property=RuntimeMaxSec=600',
+    '--property=MemoryMax='+str(max(2048,config['heap_mib']))+'M',
+    '--property=CPUQuota=400%',*build_command(runtime,installer)]
+   # Installer diagnostics stay in the guest. Never return arbitrary installer output.
+   with (stage/'build.log').open('wb') as log:
+    subprocess.run(command,check=True,stdout=log,stderr=subprocess.STDOUT,timeout=660)
+   installer.unlink();(stage/'build.log').unlink()
+  expected=runtime['launch'].get('path') if runtime['launch']['kind']=='argfile' else ('fabric-server-launch.jar' if runtime['launch']['kind']=='fabric' else 'server.jar')
+  file_sha(stage/expected)
+  files={}
+  for path in sorted(stage.rglob('*')):
+   if path.is_symlink():raise ValueError('Installer generated a link')
+   if path.is_dir():continue
+   name=path.relative_to(stage).as_posix()
+   if name.split('/')[0] not in ('libraries','server.jar','fabric-server-launch.jar','fabric-server-launcher.properties','run.sh','run.bat','user_jvm_args.txt'):
+    # Installer logs are diagnostic only and cannot become executable runtime inputs.
+    if name.endswith('.log'):continue
+    raise ValueError('Unexpected installer output: '+name)
+   files[name]=file_sha(path)
+  flush_runtime_files(stage,files)
+  saved={'phase':'prepared','runtime':runtime,'files':files,'stage':str(stage)}
+  atomic(receipt,saved)
+ # Replays finish the same manifest; they never run an installer over live data.
+ stage=Path(saved['stage'])
+ for name,digest in saved['files'].items():
+  target=ROOT/name
+  if target.exists():
+   if file_sha(target)!=digest:raise ValueError('Existing runtime conflicts with pinned build: '+name)
+  else:
+   if file_sha(stage/name)!=digest:raise ValueError('Staged runtime changed')
+   target.parent.mkdir(parents=True,exist_ok=True)
+   for parent in target.parents:
+    if parent==ROOT:break
+    os.chmod(parent,0o755)
+   if not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Runtime target escapes server root')
+   os.replace(stage/name,target)
+  os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,saved['files'])
+ atomic(CONFIG.parent/'runtime-files.json',{'runtime':runtime,'files':saved['files']});os.chmod(CONFIG.parent/'runtime-files.json',0o644)
+ fsync_path(CONFIG.parent/'runtime-files.json')
+ saved['phase']='committed';atomic(receipt,saved)
+ discard(stage);os.sync()
+ return {'effect':'committed','files':len(saved['files']),'installer_sha256':runtime['sha256']}
+
+def runtime_component(request):
+ server_stopped();config=json.loads(CONFIG.read_text())
+ component={'path':request['path'],'sha256':request['sha256']}
+ if not any(all(c[k]==v for k,v in component.items()) for c in config['runtime']['components']):raise ValueError('Component is not pinned in the runtime descriptor')
+ source=CONTROL/'incoming'/str(uuid.UUID(request['artifact_id']))
+ if file_sha(source)!=request['sha256']:raise ValueError('Component checksum mismatch')
+ target=ROOT/request['path'];target.parent.mkdir(parents=True,exist_ok=True);os.chmod(target.parent,0o755)
+ if target.is_symlink() or not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Linked component path')
+ if target.exists() and file_sha(target)!=request['sha256']:raise ValueError('Existing component differs')
+ if not target.exists():
+  temporary=target.with_name('.lkjmc-component-'+target.name)
+  try:
+   # The guest lock serializes provisioning. An interrupted pre-publication
+   # copy is disposable; it must never become an authoritative destination.
+   temporary.unlink(missing_ok=True)
+   with temporary.open('xb') as output,source.open('rb') as stream:
+    shutil.copyfileobj(stream,output);output.flush()
+   if file_sha(temporary)!=request['sha256']:raise ValueError('Staged component checksum mismatch')
+   os.chown(temporary,0,0);os.chmod(temporary,0o644);fsync_path(temporary)
+   os.replace(temporary,target)
+  finally:temporary.unlink(missing_ok=True)
+ os.chown(target,0,0);os.chmod(target,0o644)
+ flush_runtime_files(ROOT,[request['path']])
+ return {'effect':'committed','sha256':request['sha256']}
+
+def game_status():
+ # Upgrading this script leaves an existing runner alive. Only new runners write
+ # startup.json, so null explicitly preserves legacy ping-based readiness until restart.
+ status=systemctl('show','lkjmc-game','--property=ActiveState,Result').stdout
+ values=dict(line.split('=',1) for line in status.splitlines() if '=' in line)
+ marker=FIFO.parent/'startup.json'
+ elapsed=max(0,int(time.monotonic()-json.loads(marker.read_text())['monotonic'])) if marker.is_file() else None
+ return {'elapsed_seconds':elapsed,'ready':(FIFO.parent/'ready').is_file() if marker.is_file() else None,'active':values.get('ActiveState') in ('active','activating'),'failed':values.get('ActiveState')=='failed' or values.get('Result') not in (None,'success')}
+
 def run():
- config=json.loads(CONFIG.read_text());java=f'/opt/lkjmc/java/{config["java"]}/bin/java'
- if not (ROOT/'server.jar').is_file():raise ValueError('server.jar is not installed')
+ # Privileged dispatch('start') checks barriers in root-private CONTROL.
+ # This launcher runs as lkjmc-game and cannot traverse that directory.
+ config=json.loads(CONFIG.read_text());command=launch_command(config)
+ verify_runtime()
+ ready=FIFO.parent/'ready';ready.unlink(missing_ok=True)
+ atomic(FIFO.parent/'startup.json',{'monotonic':time.monotonic()})
  if FIFO.exists():FIFO.unlink()
  os.mkfifo(FIFO,0o600);fd=os.open(FIFO,os.O_RDWR)
- child=subprocess.Popen([java,'-Duser.timezone=UTC',f'-Xms256M',f'-Xmx{config["heap_mib"]}M','-jar','server.jar','nogui'],cwd=ROOT,stdin=subprocess.PIPE,text=True,bufsize=1)
+ child=subprocess.Popen(command,cwd=ROOT,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,bufsize=1)
+ def output():
+  for line in child.stdout:
+   sys.stdout.write(line);sys.stdout.flush()
+   if re.search(r'Done \(.*\)! For help, type',line):ready.touch(mode=0o600)
+ output_thread=threading.Thread(target=output,daemon=True);output_thread.start()
  lock=threading.Lock()
  def send(line):
   with lock:
@@ -619,7 +800,7 @@ def run():
  threading.Thread(target=reader,daemon=True).start()
  signal.signal(signal.SIGTERM,lambda *_:send('stop'))
  signal.signal(signal.SIGINT,lambda *_:send('stop'))
- code=child.wait();FIFO.unlink(missing_ok=True);return code
+ code=child.wait();output_thread.join();FIFO.unlink(missing_ok=True);return code
 
 @contextlib.contextmanager
 def guest_lock():
@@ -632,6 +813,517 @@ def guest_lock():
   yield
  finally:os.close(fd)
 
+# Administrator imports use bounded chunks, independent of the browser upload limit.
+IMPORT_CHUNK=8*1024*1024
+IMPORT_MANIFEST_MAX=32*1024*1024
+IMPORT_REPORT_MAX=1024*1024
+IMPORT_FILES_MAX=200000
+IMPORT_IDENTITY_FILES=('ops.json','whitelist.json','banned-players.json','banned-ips.json')
+IMPORT_PROPERTIES={
+ 'difficulty':('enum',('peaceful','easy','normal','hard')),
+ 'gamemode':('enum',('survival','creative','adventure','spectator')),
+ 'view-distance':('int',(2,32)), 'simulation-distance':('int',(2,32)),
+ 'max-players':('int',(1,1000)), 'spawn-protection':('int',(0,100000)),
+ 'max-world-size':('int',(1,29999984)),
+ 'pvp':('bool',()), 'allow-flight':('bool',()), 'allow-nether':('bool',()),
+ 'hardcore':('bool',()), 'force-gamemode':('bool',()),
+ 'generate-structures':('bool',()), 'spawn-monsters':('bool',()),
+ 'white-list':('bool',()), 'enforce-whitelist':('bool',()),
+ 'level-name':('path',()), 'level-seed':('text',()), 'level-type':('text',()),
+ 'motd':('text',())}
+
+IMPORT_CONFIG_FILES=('commands.yml','help.yml','permissions.yml','purpur.yml','config/paper-global.yml','config/paper-world-defaults.yml','paper.yml','bukkit.yml','spigot.yml')
+IMPORT_MANAGED_PROPERTIES={'server-ip':'','server-port':'25565','query.port':'25565','enable-query':'false','enable-rcon':'false','rcon.port':'25575','rcon.password':'','management-server-enabled':'false','management-server-secret':'','management-server-port':'0','management-server-host':'localhost','management-server-tls-enabled':'true','online-mode':'true','prevent-proxy-connections':'false','enforce-secure-profile':'false','accepts-transfers':'true'}
+
+def import_config_file(path):
+ return path in IMPORT_CONFIG_FILES or (path.endswith('/paper-world.yml') and not protected(path))
+
+def import_excluded(path):
+ # Authentication files are data for this administrator path, unlike owner uploads.
+ if path in IMPORT_IDENTITY_FILES or path in IMPORT_CONFIG_FILES or path in ('server.properties','user_jvm_args.txt'):return False
+ return protected(path) or path.split('/')[0] in ('server.jar','libraries','versions','cache') or any(p.startswith('.') for p in path.split('/'))
+
+def import_hash(path):
+ with open(path,'rb') as stream:return hashlib.file_digest(stream,'sha256').hexdigest()
+
+def import_manifest(value,storage_mib,runtime_ref):
+ if value.get('schema')!=2 or value.get('runtime_ref')!=runtime_ref or not isinstance(runtime_ref,str) or not runtime_ref or len(runtime_ref)>240:raise ValueError('Import runtime/manifest mismatch')
+ validate_jvm_args(value.get('jvm_args'),2**31-1)
+ files=value.get('files');directories=value.get('directories');excluded=value.get('excluded')
+ if not isinstance(files,list) or not files or not isinstance(directories,list) or not isinstance(excluded,list) or len(files)+len(directories)+len(excluded)>IMPORT_FILES_MAX:raise ValueError('Invalid import inventory')
+ paths=set();total=0
+ def checksum(s):
+  if not isinstance(s,str) or len(s)!=64 or any(c not in '0123456789abcdef' for c in s):raise ValueError('Invalid import checksum')
+ for path in directories:
+  validate_path(path,internal=True)
+  if path in paths or import_excluded(path):raise ValueError('Duplicate or managed import path')
+  paths.add(path)
+ for file in files:
+  path=validate_path(file['path'],internal=True)
+  if path in paths or import_excluded(path):raise ValueError('Duplicate or managed import path')
+  paths.add(path);checksum(file['sha256'])
+  size=file['bytes'];chunks=file['chunks']
+  if type(size)!=int or size<0 or not isinstance(chunks,list):raise ValueError('Invalid import size')
+  for i,chunk in enumerate(chunks):
+   checksum(chunk['sha256'])
+   if type(chunk['bytes'])!=int or not 0<chunk['bytes']<=IMPORT_CHUNK or (i<len(chunks)-1 and chunk['bytes']!=IMPORT_CHUNK):raise ValueError('Invalid import chunk size')
+  if sum(c['bytes'] for c in chunks)!=size:raise ValueError('Import chunk manifest size mismatch')
+  total+=size
+ if total!=value.get('bytes') or total>int(storage_mib)*1024*1024:raise ValueError('Import exceeds storage allowance or manifest size mismatch')
+ file_paths={f['path'] for f in files}
+ for path in paths:
+  if any('/'.join(path.split('/')[:i]) in file_paths for i in range(1,len(path.split('/')))):raise ValueError('File/directory collision in import manifest')
+ if not any(p=='level.dat' or p.endswith('/level.dat') for p in file_paths):raise ValueError('No level.dat in server import')
+ return value
+
+def import_dataversion(path):
+ # Parse the full bounded NBT tree; reading a magic prefix alone is not verification.
+ import io
+ with gzip.open(path,'rb') as stream:data=stream.read(32*1024*1024+1)
+ if len(data)>32*1024*1024:raise ValueError('level.dat NBT exceeds verification bound')
+ stream=io.BytesIO(data);version=None;nodes=0
+ def read(n):
+  if n<0 or n>len(data):raise ValueError('Invalid NBT size')
+  b=stream.read(n)
+  if len(b)!=n:raise ValueError('Truncated level.dat NBT')
+  return b
+ def number(fmt):return struct.unpack(fmt,read(struct.calcsize(fmt)))[0]
+ def string():return read(number('>H')).replace(b'\xc0\x80',b'\x00').decode('utf-8',errors='surrogatepass')
+ def tag(kind,depth=0,name='',in_data=False):
+  nonlocal version,nodes
+  nodes+=1
+  if depth>64 or nodes>1000000:raise ValueError('level.dat NBT complexity exceeds bound')
+  if kind in (1,2,3,4,5,6):
+   value=number({1:'>b',2:'>h',3:'>i',4:'>q',5:'>f',6:'>d'}[kind])
+   if depth==2 and in_data and name=='DataVersion' and kind==3:
+    if version is not None:raise ValueError('Duplicate level.dat DataVersion')
+    version=value
+  elif kind in (7,11,12):
+   length=number('>i')
+   if length<0:raise ValueError('Invalid NBT array length')
+   read(length*{7:1,11:4,12:8}[kind])
+  elif kind==8:string()
+  elif kind==9:
+   child=number('>B');length=number('>i')
+   if length<0 or length>1000000:raise ValueError('Invalid NBT list length')
+   for _ in range(length):tag(child,depth+1)
+  elif kind==10:
+   while True:
+    child=number('>B')
+    if child==0:break
+    label=string();tag(child,depth+1,label,in_data or depth==0 and label=='Data' and child==10)
+  else:raise ValueError('Invalid NBT tag')
+ if number('>B')!=10:raise ValueError('level.dat root must be a compound')
+ string();tag(10)
+ if stream.read(1) or version is None or version<0:raise ValueError('Unreadable level.dat DataVersion')
+ return version
+
+def validate_jvm_args(args,heap):
+ if not isinstance(args,list) or len(args)>256 or sum(len(a) for a in args if isinstance(a,str))>16384:raise ValueError('Invalid JVM arguments')
+ for arg in args:
+  if not isinstance(arg,str) or not arg.startswith('-') or arg in ('-jar','-cp','-classpath','--class-path','--module-path','-p','-m','--module') or arg.startswith(('--module=','--class-path=','--module-path=')) or any(ord(c)<32 for c in arg):raise ValueError('JVM arguments must be individual flags; launch templates are managed')
+ # Require explicit heap bounds. Never silently resize a source server.
+ sizes={}
+ for arg in args:
+  match=re.fullmatch(r'-Xm([sx])(\d+)([kKmMgG]?)',arg)
+  if match:
+   key,n,unit=match.groups()
+   if key in sizes:raise ValueError('Duplicate JVM memory setting')
+   sizes[key]=int(n)*{'':1,'k':1024,'m':1024**2,'g':1024**3}[unit.lower()]
+  elif arg.startswith(('-Xms','-Xmx','-XX:MaxRAM','-XX:InitialRAM','-XX:MinRAM','-XX:MaxHeapSize','-XX:InitialHeapSize','-XX:Flags=','-XX:VMOptionsFile=')):raise ValueError('Use explicit -Xms and -Xmx memory settings')
+ if set(sizes)!={'s','x'} or not 0<sizes['s']<=sizes['x']<=heap*1024**2:raise ValueError('Imported heap exceeds target allowance; allocate a larger target')
+
+def import_yaml(raw):
+ import yaml
+ class UniqueLoader(yaml.SafeLoader):
+  def compose_node(self,parent,index):
+   if self.check_event(yaml.AliasEvent):raise ValueError('YAML aliases are unsupported')
+   return super().compose_node(parent,index)
+  def construct_mapping(self,node,deep=False):
+   pairs=self.construct_pairs(node,deep)
+   result={}
+   for key,value in pairs:
+    if not isinstance(key,str) or key in result:raise ValueError('YAML configuration keys must be unique strings')
+    result[key]=value
+   return result
+ try:value=yaml.load(raw,Loader=UniqueLoader)
+ except (yaml.YAMLError,RecursionError):raise ValueError('Invalid YAML configuration') from None
+ if value is None:value={}
+ if not isinstance(value,dict):raise ValueError('Configuration must be a YAML mapping')
+ # Restrict to JSON data; reject dates, binary, non-finite numbers and deep trees.
+ def check(value,depth=0):
+  if depth>32:raise ValueError('Configuration nesting exceeds limit')
+  if isinstance(value,dict):
+   for key,item in value.items():
+    if not isinstance(key,str):raise ValueError('Invalid configuration key')
+    check(item,depth+1)
+  elif isinstance(value,list):
+   for item in value:check(item,depth+1)
+  elif type(value)==int and not -(2**63)<=value<2**64:raise ValueError('Configuration integer exceeds JSON range')
+  elif value is not None and type(value) not in (str,int,float,bool):raise ValueError('Unsupported configuration value')
+ check(value);json.dumps(value,allow_nan=False)
+ return value
+
+def import_nested_get(value,key):
+ for part in key.split('.'):
+  if not isinstance(value,dict) or part not in value:return False,None
+  value=value[part]
+ return True,value
+
+def import_nested_set(value,key,new):
+ parts=key.split('.')
+ for part in parts[:-1]:
+  if part not in value:value[part]={}
+  if not isinstance(value[part],dict):raise ValueError('Managed configuration parent must be a mapping')
+  value=value[part]
+ value[parts[-1]]=new
+
+def import_settings_request(root,job,name,text):
+ try:
+  existing=snapshot(root,name);expected=existing['sha256'] if existing else None
+ except FileNotFoundError:expected=None
+ return {'job_id':str(uuid.uuid5(uuid.UUID(job),name)),'path':name,'text':text,'expected_sha256':expected}
+
+def settings_apply(request):
+ settings=request['settings'];revision=request['revision']
+ if type(revision)!=int or revision<1:raise ValueError('Invalid settings revision')
+ marker=CONTROL/'settings-applied.json'
+ digest=hashlib.sha256(json.dumps(settings,sort_keys=True).encode()).hexdigest()
+ if marker.exists():
+  previous=json.loads(marker.read_text())
+  if previous['revision']>revision:raise ValueError('Stale settings revision')
+  if previous['revision']==revision:
+   if previous['sha256']!=digest:raise ValueError('Settings revision changed')
+   return {'applied_revision':revision}
+ server_stopped()
+ intent=CONTROL/'settings'/f'{revision}.json'
+ if intent.exists():
+  prepared=json.loads(intent.read_text())
+  if prepared['sha256']!=digest:raise ValueError('Settings revision changed')
+  return settings_commit(prepared,marker)
+ config=json.loads(CONFIG.read_text())
+ args=settings.get('jvm_args')
+ if args is not None:config['jvm_args']=args;launch_command(config)
+ changes=[]
+ with root_fd() as root:
+  properties,unused=import_properties(read_bytes(root,'server.properties',MAX_TEXT))
+  editable=settings.get('properties',{})
+  if any(k in IMPORT_MANAGED_PROPERTIES for k in editable):raise ValueError('Managed property cannot be edited')
+  validated,unused=import_properties(('\n'.join(import_property_encode(k)+'='+import_property_encode(v) for k,v in editable.items())+'\n').encode())
+  # Full replacement of editable properties; preserve the managed destination values.
+  properties={**{k:v for k,v in properties.items() if k in IMPORT_MANAGED_PROPERTIES},**validated}
+  text='\n'.join(import_property_encode(k)+'='+import_property_encode(v) for k,v in sorted(properties.items()))+'\n'
+  changes.append(('server.properties',text))
+  for name,value in settings.get('configs',{}).items():
+   if not import_config_file(name):raise ValueError('Unsupported configuration path')
+   value=import_yaml(json.dumps(value).encode())
+   locked=managed_yaml_keys(name)
+   try:current=import_yaml(read_bytes(root,name,MAX_TEXT))
+   except FileNotFoundError:current={}
+   for key in locked:
+    if import_nested_get(value,key)[0]:raise ValueError('Managed forwarding setting cannot be edited')
+    present,old=import_nested_get(current,key)
+    if present:import_nested_set(value,key,old)
+   changes.append((name,json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n'))
+  if any(len(text.encode())>MAX_TEXT for name,text in changes):raise ValueError('Settings file exceeds limit')
+  requests=[]
+  for name,text in changes:
+   mkdirs(root,name.rpartition('/')[0])
+   job=str(uuid.uuid5(uuid.NAMESPACE_URL,'lkjmc-settings:'+str(revision)+':'+digest+':'+name))
+   requests.append(import_settings_request(root,job,name,text))
+ prepared={'revision':revision,'sha256':digest,'config':config,'requests':requests}
+ atomic(intent,prepared)
+ return settings_commit(prepared,marker)
+
+def settings_commit(prepared,marker):
+ for request in prepared['requests']:mutation(request,'file_write',internal=True)
+ atomic(CONFIG,prepared['config']);os.chmod(CONFIG,0o644)
+ atomic(marker,{'revision':prepared['revision'],'sha256':prepared['sha256']})
+ return {'applied_revision':prepared['revision']}
+
+def managed_yaml_keys(name):
+ return {
+  'config/paper-global.yml':('proxies.velocity.enabled','proxies.velocity.online-mode','proxies.velocity.secret','proxies.bungee-cord.online-mode','proxies.proxy-protocol'),
+  'paper.yml':('settings.velocity-support.enabled','settings.velocity-support.online-mode','settings.velocity-support.secret'),
+  'spigot.yml':('settings.bungeecord',),'bukkit.yml':('settings.query-plugins',)
+ }.get(name,())
+
+def import_properties(data):
+ # java.util.Properties escaping/continuations, with duplicate keys rejected.
+ # Decode into typed values, then re-escape on output so a MOTD cannot add keys.
+ values={};ignored=[];logical=[];pending=''
+ for physical in re.split(r'\r\n|\r|\n',data.decode('utf-8')):
+  line=pending+physical.lstrip(' \t\f')
+  trailing=len(line)-len(line.rstrip('\\'))
+  if trailing%2:pending=line[:-1];continue
+  logical.append(line);pending=''
+ if pending:raise ValueError('Truncated Java properties continuation')
+ def unescape(text):
+  result=[];i=0
+  while i<len(text):
+   c=text[i];i+=1
+   if c=='\\':
+    if i==len(text):raise ValueError('Truncated Java properties escape')
+    c=text[i];i+=1
+    if c=='u':
+     digits=text[i:i+4]
+     if len(digits)!=4 or not re.fullmatch('[0-9A-Fa-f]{4}',digits):raise ValueError('Invalid Java properties Unicode escape')
+     c=chr(int(digits,16));i+=4
+    else:c={'n':'\n','r':'\r','t':'\t','f':'\f'}.get(c,c)
+   result.append(c)
+  # Java stores supplementary characters as UTF-16 surrogate pairs.
+  return ''.join(result).encode('utf-16','surrogatepass').decode('utf-16')
+ for line in logical:
+  if not line or line.startswith(('#','!')):continue
+  escaped=False;end=len(line)
+  for i,c in enumerate(line):
+   if not escaped and c in '=:\t\f ':end=i;break
+   if c=='\\' and not escaped:escaped=True
+   else:escaped=False
+  key=unescape(line[:end]);value=line[end:].lstrip(' \t\f')
+  if value.startswith(('=',':')):value=value[1:].lstrip(' \t\f')
+  if key in values or key in ignored:raise ValueError('Duplicate imported property')
+  value=unescape(value);kind,bounds=IMPORT_PROPERTIES.get(key,('text',()))
+  if not key or len(key)>1024 or any(ord(c)<32 for c in key):raise ValueError('Invalid property key')
+  if kind=='bool' and value not in ('true','false'):raise ValueError('Invalid boolean gameplay property')
+  if kind=='enum' and value not in bounds:raise ValueError('Invalid gameplay property choice')
+  if kind=='int' and (not value.isdecimal() or not bounds[0]<=int(value)<=bounds[1]):raise ValueError('Gameplay property outside allowed range')
+  if kind=='path':validate_path(value,internal=True)
+  if len(value)>1024 or any(ord(c)<32 and c not in '\n\r\t' for c in value):raise ValueError('Invalid gameplay property')
+  values[key]=value
+ return values,ignored
+
+def import_property_encode(value):
+ return ''.join({'\\':'\\\\','\n':'\\n','\r':'\\r','\t':'\\t','=':'\\=',':':'\\:',' ':'\\ ','#':'\\#','!':'\\!'}.get(c,c) for c in value)
+
+def mkdirs(root,path):
+ parent=''
+ for part in path.split('/') if path else []:
+  with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY) as fd:
+   try:
+    os.mkdir(part,0o755,dir_fd=fd)
+    account=pwd.getpwnam('lkjmc-game')
+    os.chown(part,account.pw_uid,account.pw_gid,dir_fd=fd,follow_symlinks=False)
+    os.fsync(fd)
+   except FileExistsError:pass
+  parent='/'.join(filter(None,(parent,part)))
+  with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY):pass
+
+def import_job(request):
+ job=str(uuid.UUID(request['job_id']));base=CONTROL/'imports'/job
+ base.mkdir(mode=0o700,parents=True,exist_ok=True)
+ return job,base
+
+def import_begin(request):
+ server_stopped();job,base=import_job(request)
+ source=CONTROL/'incoming'/f'{job}.manifest'
+ if source.stat().st_size>IMPORT_MANIFEST_MAX:raise ValueError('Import manifest exceeds metadata bound')
+ data=source.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=request['manifest_sha256']:raise ValueError('Import manifest checksum mismatch')
+ value=import_manifest(json.loads(data),request['storage_mib'],request['runtime_ref'])
+ receipt=base/'receipt.json'
+ if receipt.exists():
+  saved=json.loads(receipt.read_bytes())
+  if saved['manifest_sha256']!=request['manifest_sha256'] or saved['runtime_ref']!=request['runtime_ref']:raise ValueError('Cannot resume with a changed manifest')
+ else:
+  # Keep all staging and the old destination until verification succeeds.
+  if shutil.disk_usage(ROOT).free<value['bytes']+64*1024*1024:raise ValueError('Guest has insufficient space to stage the import')
+  atomic(base/'manifest.json',value)
+  atomic(receipt,{'phase':'receiving','manifest_sha256':request['manifest_sha256'],'runtime_ref':request['runtime_ref']})
+ (base/'tree').mkdir(mode=0o700,exist_ok=True)
+ atomic(CONTROL/'import-block.json',{'job_id':job})
+ phase=json.loads(receipt.read_bytes())['phase'];remaining=0
+ if phase=='receiving':
+  # Re-measure verified bytes instead of reserving the whole tree again on
+  # resume. File lengths alone cannot prove completion (sparse/corrupt chunks).
+  for file in value['files']:
+   target=base/'tree'/file['path']
+   if not target.exists():remaining+=file['bytes'];continue
+   with open(target,'rb') as stream:
+    for index,chunk in enumerate(file['chunks']):
+     stream.seek(index*IMPORT_CHUNK);data=stream.read(chunk['bytes'])
+     if len(data)!=chunk['bytes'] or hashlib.sha256(data).hexdigest()!=chunk['sha256']:remaining+=chunk['bytes']
+ return {'ready':True,'phase':phase,'remaining_bytes':remaining}
+
+def import_chunk(request):
+ server_stopped();job,base=import_job(request)
+ manifest=json.loads((base/'manifest.json').read_bytes());saved=json.loads((base/'receipt.json').read_bytes())
+ if saved['phase']!='receiving':return {'present':True}
+ file=manifest['files'][request['file']];index=request.get('chunk',0)
+ target=base/'tree'/file['path'];target.parent.mkdir(mode=0o700,parents=True,exist_ok=True)
+ if not file['chunks']:
+  with open(target,'ab'):pass
+  return {'present':True}
+ chunk=file['chunks'][index];offset=index*IMPORT_CHUNK
+ if target.exists():
+  with open(target,'rb') as stream:stream.seek(offset);data=stream.read(chunk['bytes'])
+  if len(data)==chunk['bytes'] and hashlib.sha256(data).hexdigest()==chunk['sha256']:return {'present':True}
+ if request.get('probe'):return {'present':False}
+ incoming=CONTROL/'incoming'/f'{job}.chunk'
+ if incoming.stat().st_size!=chunk['bytes']:raise ValueError('Corrupted import chunk size')
+ data=incoming.read_bytes()
+ if hashlib.sha256(data).hexdigest()!=chunk['sha256']:raise ValueError('Corrupted import chunk checksum')
+ fd=os.open(target,os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW,0o600)
+ try:
+  written=0
+  while written<len(data):written+=os.pwrite(fd,data[written:],offset+written)
+  os.fsync(fd)
+ finally:os.close(fd)
+ incoming.unlink();return {'present':True}
+
+def import_verify_tree(tree,manifest,properties=False):
+ worlds=[]
+ descriptor=os.open(tree,os.O_RDONLY|os.O_DIRECTORY|os.O_NOFOLLOW)
+ try:
+  for file in manifest['files']:
+   if properties and (file['path']=='server.properties' or import_config_file(file['path'])):continue
+   with opened(descriptor,file['path']) as fd:
+    info=regular(fd,2**63-1)
+    with os.fdopen(os.dup(fd),'rb') as stream:checksum=hashlib.file_digest(stream,'sha256').hexdigest()
+    if info.st_size!=file['bytes'] or checksum!=file['sha256']:raise ValueError('Import file hash/size mismatch')
+    if Path(file['path']).name=='level.dat':worlds.append({'path':file['path'],'data_version':import_dataversion('/proc/self/fd/'+str(fd)),'sha256':file['sha256']})
+ finally:os.close(descriptor)
+ return worlds
+
+def import_result(manifest,saved):
+ return {'effect':'committed','verified':True,'observed':'stopped','game_stopped':True,
+  'manifest_sha256':saved['manifest_sha256'],'runtime_ref':saved['runtime_ref'],
+  'file_count':len(manifest['files']),'bytes':manifest['bytes'],'worlds':saved['worlds'],
+  'identities':saved['identities'],'excluded':manifest['excluded'],
+  'overrides':saved['overrides'],'settings':saved['settings'],
+  'ignored_properties':[],'properties':{k:v for k,v in saved['properties'].items() if k in IMPORT_PROPERTIES}}
+
+def import_finish(request):
+ server_stopped();job,base=import_job(request)
+ manifest=json.loads((base/'manifest.json').read_bytes());saved=json.loads((base/'receipt.json').read_bytes());tree=base/'tree'
+ receiving=saved['phase']=='receiving'
+ if receiving:
+  for path in manifest['directories']:(tree/path).mkdir(mode=0o700,parents=True,exist_ok=True)
+  worlds=import_verify_tree(tree,manifest)
+  identities=[]
+  for name in IMPORT_IDENTITY_FILES:
+   path=tree/name
+   if not path.exists():continue
+   if path.stat().st_size>2*1024*1024:raise ValueError('Import identity file exceeds metadata bound')
+   entries=json.loads(path.read_bytes())
+   if not isinstance(entries,list) or len(entries)>10000:raise ValueError('Invalid imported identity list')
+   for entry in entries:
+    if not isinstance(entry,dict):raise ValueError('Invalid imported identity entry')
+    if name=='banned-ips.json':
+     if not isinstance(entry.get('ip'),str):raise ValueError('Invalid IP ban entry')
+     continue
+    native=str(uuid.UUID(entry['uuid']));name_value=entry.get('name','')
+    if not isinstance(name_value,str) or len(name_value)>64:raise ValueError('Invalid imported identity name')
+    if name=='ops.json' and (type(entry.get('level'))!=int or not 1<=entry['level']<=4):raise ValueError('Invalid OP level')
+    identities.append({'source':name,'uuid':native,'name':name_value})
+    if len(identities)>3000:raise ValueError('Import identity report exceeds metadata bound')
+  properties={};ignored=[]
+  if (tree/'server.properties').exists():
+   if (tree/'server.properties').stat().st_size>MAX_TEXT:raise ValueError('Imported properties exceed metadata bound')
+   properties,ignored=import_properties((tree/'server.properties').read_bytes())
+  with root_fd() as root:current_properties=import_properties(read_bytes(root,'server.properties',MAX_TEXT))[0]
+  if properties.get('level-name',current_properties.get('level-name','world')) not in {str(Path(w['path']).parent) for w in worlds}:raise ValueError('Imported level-name has no verified level.dat')
+  overrides=[];effective=dict(properties)
+  controlled=dict(IMPORT_MANAGED_PROPERTIES)
+  controlled['online-mode']=current_properties.get('online-mode','true')
+  controlled['accepts-transfers']=current_properties.get('accepts-transfers','false')
+  for key,value in controlled.items():
+   if key in properties and properties[key]!=value:
+    secret=any(word in key for word in ('password','secret'))
+    overrides.append({'path':'server.properties','key':key,'old':'<redacted>' if secret else properties[key],'new':'<redacted>' if secret else value})
+   effective[key]=value
+  # Existing destination gameplay defaults survive when absent in the source.
+  effective={**current_properties,**effective}
+  requests=[]
+  with root_fd() as root:
+   if (tree/'server.properties').exists():
+    text='\n'.join(f'{import_property_encode(k)}={import_property_encode(v)}' for k,v in sorted(effective.items()))+'\n'
+    requests.append(import_settings_request(root,job,'server.properties',text))
+   configs={}
+   for name in [file['path'] for file in manifest['files'] if import_config_file(file['path'])]:
+    if not (tree/name).exists():continue
+    raw=(tree/name).read_bytes()
+    if len(raw)>MAX_TEXT:raise ValueError('Imported configuration exceeds metadata bound')
+    value=import_yaml(raw)
+    # Forwarding and authentication always come from the managed destination.
+    managed={}
+    if name=='config/paper-global.yml':
+     managed={'proxies.velocity.enabled':False,'proxies.velocity.online-mode':True,'proxies.velocity.secret':'','proxies.bungee-cord.online-mode':True,'proxies.proxy-protocol':False}
+     try:destination=import_yaml(read_bytes(root,name,MAX_TEXT))
+     except FileNotFoundError:destination={}
+     for key in ('proxies.velocity.enabled','proxies.velocity.online-mode','proxies.velocity.secret'):
+      present,old=import_nested_get(destination,key)
+      if present:managed[key]=old
+    elif name=='spigot.yml':managed={'settings.bungeecord':False}
+    elif name=='paper.yml':managed={'settings.velocity-support.enabled':False,'settings.velocity-support.online-mode':True,'settings.velocity-support.secret':''}
+    elif name=='bukkit.yml':managed={'settings.query-plugins':False}
+    for key,new in managed.items():
+     present,old=import_nested_get(value,key)
+     if present and old!=new:
+      secret=key.endswith('secret')
+      overrides.append({'path':name,'key':key,'old':'<redacted>' if secret else old,'new':'<redacted>' if secret else new})
+     import_nested_set(value,key,new)
+    # Forwarding secret stays in the guest, never in Core/job receipts.
+    public=json.loads(json.dumps(value))
+    for key in managed:
+     parent=public
+     parts=key.split('.')
+     for part in parts[:-1]:parent=parent.get(part,{})
+     parent.pop(parts[-1],None)
+    configs[name]=public
+    requests.append(import_settings_request(root,job,name,json.dumps(value,ensure_ascii=False,separators=(',',':'))+'\n'))
+  args=manifest['jvm_args']
+  launch=json.loads(CONFIG.read_text());launch['jvm_args']=args;launch_command(launch)
+  settings={'properties':{k:v for k,v in effective.items() if k not in controlled},'configs':configs,'jvm_args':args}
+  if any(len(change['text'].encode())>MAX_TEXT for change in requests):raise ValueError('Effective configuration exceeds file limit')
+  saved.update(phase='committing',settings_requests=requests,launch=launch,worlds=worlds,identities=identities,properties=properties,overrides=overrides,settings=settings)
+ # Bound the exact public envelope (including exclusions and stdout's newline)
+ # before persisting commit intent or touching the destination, also on recovery.
+ result=import_result(manifest,saved)
+ if len((json.dumps(result,ensure_ascii=False)+'\n').encode())>IMPORT_REPORT_MAX:raise ValueError('Import verification report exceeds metadata bound')
+ if receiving:
+  os.sync() # Persist verified stage contents and directory entries before commit intent.
+  atomic(base/'receipt.json',saved)
+ # Each rename has a deterministic backup; after power loss the same job can
+ # distinguish a completed move from a missing stage. Never delete old data.
+ for path in manifest['directories']:
+  with root_fd() as root:
+   mkdirs(root,path)
+ for file in manifest['files']:
+  name=file['path']
+  if name=='server.properties' or import_config_file(name):continue
+  stage=tree/name;old=base/'previous'/name
+  with root_fd() as root:
+   parent,_,leaf=name.rpartition('/');mkdirs(root,parent)
+   with opened(root,parent,os.O_RDONLY|os.O_DIRECTORY) as directory:
+    if stage.exists():
+     try:
+      with opened(root,name) as fd:regular(fd,2**63-1)
+      if old.exists():raise ValueError('Import destination changed during commit')
+      old.parent.mkdir(parents=True,exist_ok=True);os.rename(leaf,old,src_dir_fd=directory)
+      previous_fd=os.open(old.parent,os.O_RDONLY|os.O_DIRECTORY)
+      try:os.fsync(previous_fd);os.fsync(directory)
+      finally:os.close(previous_fd)
+     except FileNotFoundError:pass
+     owner(stage);os.chmod(stage,0o600);os.rename(stage,leaf,dst_dir_fd=directory);os.fsync(directory)
+     stage_fd=os.open(stage.parent,os.O_RDONLY|os.O_DIRECTORY)
+     try:os.fsync(stage_fd)
+     finally:os.close(stage_fd)
+ for change in saved['settings_requests']:
+  with root_fd() as root:mkdirs(root,str(PurePosixPath(change['path']).parent) if '/' in change['path'] else '')
+  mutation(change,'file_write',internal=True)
+  source=tree/change['path']
+  if source.exists():
+   retained=base/'source'/change['path'];retained.parent.mkdir(parents=True,exist_ok=True)
+   os.rename(source,retained)
+ if saved['launch'] is not None:
+  atomic(CONFIG,saved['launch']);os.chmod(CONFIG,0o644)
+ import_verify_tree(ROOT,manifest,properties=True)
+ saved.update(phase='verified',result=result);atomic(base/'receipt.json',saved)
+ # Core still holds maintenance until it has settled identities. The agent never starts it.
+ return result
+
+
 def main():
  action=sys.argv[1]
  if action=='run':sys.exit(run())
@@ -643,16 +1335,38 @@ def main():
 def dispatch(action,request):
  if action=='bootstrap':result=bootstrap(request)
  elif action=='install':result=install(request)
+ elif action=='runtime_build':result=runtime_build(request)
+ elif action=='runtime_component':result=runtime_component(request)
  elif action=='console':result=console(request)
  elif action=='files':result=files(request)
  elif action=='file_read':result=file_read(request)
  elif action in ('file_write','file_delete','directory_create'):result=mutation(request,action)
  elif action=='operator':result=native_operator(request)
+ elif action=='import_begin':result=import_begin(request)
+ elif action=='import_chunk':result=import_chunk(request)
+ elif action=='import_finish':result=import_finish(request)
+ elif action=='settings_apply':result=settings_apply(request)
+ elif action in ('import_release','import_restore_release'):
+  marker=CONTROL/'import-block.json'
+  if marker.exists():
+   server_stopped()
+   # Only the authorized snapshot restore path may reconcile an older barrier.
+   # Ordinary starts must still name the import that owns the barrier.
+   restored=json.loads(marker.read_bytes())['job_id']
+   job,base=import_job({'job_id':restored} if action=='import_restore_release' else request)
+   if json.loads(marker.read_bytes())['job_id']!=job:raise ValueError('Another import owns the start barrier')
+   if json.loads((base/'receipt.json').read_bytes())['phase']!='verified':raise ValueError('Import verification is incomplete')
+   marker.unlink();os.sync()
+  result={'released':True}
  elif action=='start':
+  if (CONTROL/'import-block.json').exists():raise ValueError('Import verification must finish before starting Minecraft')
   if (CONTROL/'inspection.json').exists():raise ValueError('Close file inspection before starting Minecraft')
   systemctl('start','lkjmc-game');result={'starting':True}
  elif action=='inspection_release':
-  server_stopped();(CONTROL/'inspection.json').unlink(missing_ok=True);os.sync();result={'released':True}
+  marker=CONTROL/'inspection.json'
+  if marker.exists():
+   server_stopped();marker.unlink();os.sync()
+  result={'released':True}
  elif action in ('inspection_open','inspection_close'):
   result=inspection(request,action=='inspection_open')
  elif action=='stop':
@@ -665,7 +1379,8 @@ def dispatch(action,request):
   enabled=systemctl('is-enabled','lkjmc-game',check=False).stdout.strip()
   if enabled not in ('disabled','static'):raise ValueError('Game autostart must be disabled by a reviewed guest upgrade')
   result={'guest_ready':True,'game_stopped':True}
- elif action=='status':result={'active':systemctl('is-active','lkjmc-game',check=False).returncode==0}
+ elif action=='status':
+  result=game_status()
  elif action=='logs':result=logs(request)
  else:raise ValueError('Unknown guest operation')
  return result

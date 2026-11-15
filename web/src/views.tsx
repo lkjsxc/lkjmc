@@ -6,7 +6,16 @@ import { useApp, LanguagePicker, PageBlock } from "./App";
 import { NotificationItem } from "./jobs";
 import { Achievements } from "./achievements";
 import { AdminOperations } from "./adminOperations";
-import { ActionForm, Card, Empty, Icon, Status, type Field } from "./ui";
+import {
+  CopyAddress,
+  ActionForm,
+  Card,
+  Empty,
+  Icon,
+  Status,
+  ThemePicker,
+  type Field,
+} from "./ui";
 export { Social } from "./social";
 const rows = (data: Data, key: string): Data[] => data[key] ?? [];
 type OwnerPermission = "can_build" | "can_sell" | "can_spend";
@@ -92,7 +101,7 @@ export function Inbox({ data }: { data: Data }) {
     <>
       <div className="grid two">
         <PageBlock id="invitations">
-          <Card title={t("text.invitations")}>
+          <Card quiet title={t("text.invitations")}>
             <List
               values={rows(data, "invitations")}
               empty={t("text.no_invitations_to_respond_to")}
@@ -372,10 +381,17 @@ export function Life({ data }: { data: Data }) {
                 }
               >
                 <strong>{c.name}</strong>
-                <p>
-                  {c.chunks} {t("text.chunks_x")}
-                  {c.min_x}〜{c.max_x} / Z {c.min_z}〜{c.max_z}
-                </p>
+                <small>
+                  {[
+                    Number.isFinite(c.chunks) &&
+                      `${c.chunks}${t("text.chunks")}`,
+                    [c.min_x, c.max_x, c.min_z, c.max_z].every(
+                      Number.isFinite,
+                    ) && `X ${c.min_x}〜${c.max_x} / Z ${c.min_z}〜${c.max_z}`,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                </small>
               </Row>
             )}
           />
@@ -480,7 +496,7 @@ export function Life({ data }: { data: Data }) {
         <Achievements groups={rows(data, "achievements")} />
       </PageBlock>
       <PageBlock id="coin-history">
-        <Card title={t("text.coin_history")}>
+        <Card quiet title={t("text.coin_history")}>
           <List
             values={rows(data, "ledger")}
             empty={t("text.no_coin_transactions_yet")}
@@ -743,6 +759,7 @@ export function Market({ data }: { data: Data }) {
             <button
               key={v}
               className={v === kind ? "selected" : ""}
+              aria-pressed={v === kind}
               onClick={() => setKind(v)}
             >
               {n}
@@ -1106,7 +1123,7 @@ export function Market({ data }: { data: Data }) {
         </Card>
       </PageBlock>
       <PageBlock id="materials">
-        <Card title={t("text.sell_materials")}>
+        <Card quiet title={t("text.sell_materials")}>
           <div className="section-toolbar">
             <div>
               <strong>
@@ -1271,15 +1288,14 @@ export function Settings({ data }: { data: Data }) {
     <>
       <div className="grid two">
         <PageBlock id="profile">
-          <Card title={t("text.profile")}>
+          <Card quiet title={t("text.profile")}>
             <LanguagePicker
               save={(language) => send("language", { language })}
             />
-            <p>{t("text.your_language_is_shared_with_linked_game_accounts")}</p>
-            <label className="field">
-              {t("text.account_id")}
-              <input readOnly value={me.account.id} />
-            </label>
+            <p className="field-help">
+              {t("text.your_language_is_shared_with_linked_game_accounts")}
+            </p>
+            <ThemePicker />
             <ActionForm
               fields={[
                 {
@@ -1297,10 +1313,14 @@ export function Settings({ data }: { data: Data }) {
                 })
               }
             />
+            <div className="account-reference">
+              <small>{t("text.account_id")}</small>
+              <CopyAddress value={me.account.id} />
+            </div>
           </Card>
         </PageBlock>
         <PageBlock id="privacy">
-          <Card title={t("text.privacy")}>
+          <Card quiet title={t("text.privacy")}>
             <ActionForm
               fields={[
                 {
@@ -1325,7 +1345,7 @@ export function Settings({ data }: { data: Data }) {
           </Card>
         </PageBlock>
         <PageBlock id="linking">
-          <Card title={t("text.link_game_accounts")}>
+          <Card quiet title={t("text.link_game_accounts")}>
             <p>
               {t(
                 "text.combine_web_java_and_bedrock_identities_into_one_accoun_3de05e9f6d",
@@ -1428,7 +1448,7 @@ export function Settings({ data }: { data: Data }) {
         </PageBlock>
       </div>
       <PageBlock id="blocks">
-        <Card title={t("text.blocked_players")}>
+        <Card quiet title={t("text.blocked_players")}>
           <List
             values={rows(data, "blocks")}
             empty={t("text.no_blocked_players")}
@@ -1473,21 +1493,24 @@ export function Settings({ data }: { data: Data }) {
           />
         </Card>
       </PageBlock>
-      <button
-        className="quiet danger"
-        onClick={() =>
-          open({
-            title: message("text.sign_out_of_this_account"),
-            submit: message("text.sign_out"),
-            action: async () => {
-              await api("/auth/logout", { method: "POST", body: "{}" });
-              location.assign("/");
-            },
-          })
-        }
-      >
-        {t("text.sign_out_on_this_device")}
-      </button>
+      <div className="account-session">
+        <span>{t("text.signed_in_as_0", me.account.name)}</span>
+        <button
+          className="danger"
+          onClick={() =>
+            open({
+              title: message("text.sign_out_of_this_account"),
+              submit: message("text.sign_out"),
+              action: async () => {
+                await api("/auth/logout", { method: "POST", body: "{}" });
+                location.assign("/");
+              },
+            })
+          }
+        >
+          {t("text.sign_out_on_this_device")}
+        </button>
+      </div>
     </>
   );
 }
@@ -1585,7 +1608,7 @@ export function Admin({ data }: { data: Data }) {
         </Card>
       </PageBlock>
       <PageBlock id="ranks">
-        <Card title={t("text.hosting_access_tiers")}>
+        <Card quiet title={t("text.hosting_access_tiers")}>
           <p>
             {t(
               "text.administrators_approve_hosting_limits_separately_from_p_c1d96b5dc1",
@@ -1787,7 +1810,7 @@ export function Admin({ data }: { data: Data }) {
         <AdminOperations data={data} />
       </PageBlock>
       <PageBlock id="audit">
-        <Card title={t("text.audit_log")}>
+        <Card quiet title={t("text.audit_log")}>
           <List
             values={rows(data, "audit")}
             empty={t("text.no_administrative_actions_recorded")}

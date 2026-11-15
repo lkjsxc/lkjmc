@@ -1,6 +1,10 @@
 Player-first frontend review
 ============================
 
+Design system: `src/style.css` (tokens, light/dark, shared components) and
+`src/theme.ts`. Join details for every world come from `src/serverProfile.ts`;
+exact runtime/import and join-metadata forms use the implemented Core commands.
+
 The player workspace has four destinations: Play, Worlds, People, and Timeline. Hosting is a separate workspace and Account stays at the bottom of navigation. Hash routes use one canonical vocabulary; retired routes do not redirect. Worlds groups land, homes, achievements, storage, and economy tools around an actual world. Expeditions replaces the public Private End/adventure terminology with an explicitly temporary, participant-only experience.
 
 Play and Hosting consume authoritative Core projections. A Minecraft connection address never requires a linked web game identity; browser travel requires the projected identity/session and `status.actions.join` capability. Status badges use typed Minecraft state and unknown player counts stay unknown when observations are stale. Host and Minecraft phases remain separate. Durable jobs expose receipt-backed completion, and uncertain delivery keeps the admitted operation rather than submitting a replacement.
@@ -13,7 +17,7 @@ Verification lanes
 ==================
 
 - `npm run build` type-checks and builds production source. `npm run test:state` runs the state, real API boundary, canonical-route, and English/Japanese catalog tests. No service is needed.
-- `npm run test:fixture` runs browser contract fixtures at `https://ux.fixture`; other origins are blocked. This includes player journeys, preparation/journal, Hosting permissions, conversation consistency, and retained session/file regressions. Widths 320/360/390/768/1024/1440 run in English and Japanese. Build first.
+- `npm run test:fixture` runs browser contract fixtures at `https://ux.fixture`; other origins are blocked. The responsive lane runs Japanese in the dark theme so both themes stay covered. This includes player journeys, preparation/journal, Hosting permissions, conversation consistency, and retained session/file regressions. Widths 320/360/390/768/1024/1440 run in English and Japanese. Build first.
 - `npm run test:integration` runs real Core journeys only against the dedicated loopback test service at `http://127.0.0.1:18091`. It requires `.local/browser-session.json` relative to the repository or `LKJMC_TEST_SESSION`, with a dedicated test account's token. Missing/expired credentials fail explicitly. This lane changes language and creates a group, message, and report; it performs no production writes.
 - `npm run test:e2e -- --list` discovers both projects without reading credentials or contacting the service. Fixture screenshots in `.local/player-first` illustrate the rendered interface; they are not integration or production evidence.
 

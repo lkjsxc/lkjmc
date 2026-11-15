@@ -136,6 +136,63 @@ test("world selection follows projected identity, session and join permissions w
   await expect(page.locator("main")).not.toContainText("777");
 });
 
+for (const gameState of ["running", "stopped"]) {
+  for (const needsMods of [false, true]) {
+    test(`browser travel blocks direct-only ${needsMods ? "modded" : "vanilla"} worlds when ${gameState}`, async ({
+      context,
+      page,
+    }) => {
+      const state = await setup(context, page);
+      state.play.game_session.server_id = otherSid;
+      state.server.status = serverStatus({ game_state: gameState });
+      // A stale internal capability and an allowed runtime action cannot override the listing.
+      state.server.capabilities.proxy_join = true;
+      state.server.listing.connection_mode = "direct";
+      state.server.listing.requires_client_mods = needsMods;
+      state.server.listing.direct_address = "direct.example.test:25570";
+      await page.goto(url(`/worlds/${sid}`));
+      const travel = page.locator(".world-actions button");
+      await expect(travel).toBeDisabled();
+      await expect(page.locator(".world-overview-grid code")).toHaveText(
+        "direct.example.test:25570",
+      );
+      await expect(
+        page.getByRole("button", { name: "Copy Minecraft address" }),
+      ).toBeEnabled();
+      await travel.evaluate((button: HTMLButtonElement) => button.click());
+      expect(
+        state.commands.filter((command: any) => command.type === "server_join"),
+      ).toHaveLength(0);
+
+      state.server.listing.connection_mode = "proxy";
+      await page.reload();
+      await expect(travel).toBeEnabled();
+      await expect(travel).toHaveText(
+        gameState === "running" ? "Join world" : "Wake and join",
+      );
+      await travel.click();
+      await expect
+        .poll(() =>
+          state.commands.filter(
+            (command: any) => command.type === "server_join",
+          ),
+        )
+        .toEqual([{ type: "server_join", id: sid }]);
+    });
+  }
+}
+
+test("browser travel requires a listing even when the runtime join action is allowed", async ({
+  context,
+  page,
+}) => {
+  const state = await setup(context, page);
+  state.server.listing = undefined;
+  await page.goto(url(`/worlds/${sid}`));
+  await expect(page.locator(".world-actions button")).toBeDisabled();
+  expect(state.commands).toHaveLength(0);
+});
+
 test("offline Play copies the address without submitting a transfer", async ({
   context,
   page,
@@ -985,12 +1042,19 @@ test("Hosting shows independent host and Minecraft observations and blocks stale
   await expect(
     page.getByRole("heading", { name: "Minecraft is stopped", exact: true }),
   ).toBeVisible();
+  // Only the action that applies is offered.
   await expect(
     page.getByRole("button", { name: "Start Minecraft", exact: true }),
   ).toBeEnabled();
   await expect(
     page.getByRole("button", { name: "Save and stop", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
+  // Host and Minecraft phases are detail on demand, closed until asked for.
+  await expect(page.locator(".runtime-phases")).toBeHidden();
+  await page.getByText("Status details", { exact: true }).click();
+  await expect(page.locator(".runtime-phases")).toBeVisible();
+  // The page states the state once: no second pill beside the heading.
+  await expect(page.locator(".hosting-identity .status")).toHaveCount(0);
   await expect(page.locator(".resource-grid")).toContainText("2 GiB");
   await expect(page.locator(".resource-grid")).toContainText("2 vCPU");
 
@@ -1013,7 +1077,7 @@ test("Hosting shows independent host and Minecraft observations and blocks stale
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Start Minecraft", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Save and stop", exact: true }),
   ).toBeEnabled();
@@ -1035,12 +1099,16 @@ test("Hosting shows independent host and Minecraft observations and blocks stale
   await expect(page.locator(".runtime-phases")).not.toContainText(
     "Ready for players",
   );
+  // Nothing can be done yet, so no power button is shown; the reason is.
   await expect(
     page.getByRole("button", { name: "Start Minecraft", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Save and stop", exact: true }),
-  ).toBeDisabled();
+  ).toHaveCount(0);
+  await expect(page.locator(".hosting-runtime .notice")).toHaveText(
+    catalogs.en["text.wait_for_a_current_observation_before_changing_power"],
+  );
   expect(
     state.commands.filter((command: any) =>
       ["server_start", "server_stop"].includes(command.type),
@@ -1073,7 +1141,9 @@ test("Hosting exposes coarse operations without granting access to another actor
     name: "Current operation",
     exact: true,
   });
-  await expect(operation.getByRole("heading")).toHaveText("Restore a backup");
+  await expect(operation.getByRole("heading")).toHaveText(
+    "Restore as a new server",
+  );
   await expect(
     operation.getByRole("button", { name: "View details", exact: true }),
   ).toHaveCount(0);
@@ -1126,16 +1196,23 @@ test("Hosting inventory separates owned allocations from active reservations and
     "2 GiB / 4 GiB",
     "2 vCPU / 4 vCPU",
   ]);
-  const inventory = page.getByRole("table");
-  await expect(inventory.getByRole("columnheader")).toHaveText([
-    "Server",
-    "Minecraft",
-    "Software",
-    "Allocation",
-    "Last checked",
-  ]);
+  // The allowance is detail on demand below the servers, not a header.
+  await expect(capacity).toBeHidden();
+  await page.getByText("Your allowance", { exact: true }).click();
+  await expect(capacity).toBeVisible();
+  await expect(page.locator(".hosting-collection-toolbar")).toContainText(
+    "1 of 3 servers",
+  );
+  const inventory = page.locator(".server-cards");
+  await expect(inventory.getByRole("listitem")).toHaveCount(2);
+  await expect(page.getByRole("table")).toHaveCount(0);
+  const card = inventory.locator(".server-row").first();
+  await expect(card.getByRole("heading")).toHaveText("Workshop");
+  await expect(card.locator(".inventory-software")).toHaveText("Paper 1.21.11");
   await expect(inventory.locator(".status").first()).toHaveText("Stopped");
-  await expect(inventory).not.toContainText("Sleeping");
+  await expect(inventory).not.toContainText("Asleep");
+  // A lobby-routed server has no address of its own to copy.
+  await expect(card.getByRole("button")).toHaveCount(0);
   await expect(
     page
       .locator(".hosting-collection")
@@ -1196,7 +1273,7 @@ for (const language of ["en", "ja"] as const)
     await visibility.selectOption("invite");
     await software.selectOption("custom");
     await form.locator('input[name="version"]').fill("1.21.11-custom");
-    await software.selectOption("paper/1.21.11");
+    await software.selectOption("paper/1.21.11/");
     await expect(name).toHaveValue("Workshop draft");
     await expect(memory).toHaveValue("1.5");
     await expect(cpu).toHaveValue("2");
@@ -1244,6 +1321,7 @@ for (const language of ["en", "ja"] as const)
         name: "Workshop draft",
         software: "custom",
         version: "1.21.11-custom",
+        loader_version: null,
         memory_mib: 1536,
         cpu_millis: 2000,
         storage_mib: 6656,
@@ -1255,6 +1333,7 @@ for (const language of ["en", "ja"] as const)
         name: "Workshop draft",
         software: "custom",
         version: "1.21.11-custom",
+        loader_version: null,
         memory_mib: 1536,
         cpu_millis: 2000,
         storage_mib: 6656,
@@ -1262,3 +1341,170 @@ for (const language of ["en", "ja"] as const)
       },
     ]);
   });
+
+for (const build of ["116", "130"])
+  test(`Hosting submits Paper's selected build ${build} with runtime resource defaults`, async ({
+    context,
+    page,
+  }) => {
+    const state = await mountFixture(context);
+    const catalog = JSON.parse(
+      fs.readFileSync(
+        new URL("../../ops/server-runtimes.lock.json", import.meta.url),
+        "utf8",
+      ),
+    );
+    state.presets = catalog
+      .filter((p: any) => p.software === "paper" && p.version === "1.21.11")
+      .map((p: any) => ({ ...p, memory_mib: 4096, cpu_millis: 2000 }));
+    await page.goto(url("/hosting/servers/new"));
+    const form = page.locator(".hosting-create-form");
+    const software = form.locator("select").first();
+    const memory = form.locator('input[name="memory"]');
+    const cpu = form.locator('input[name="cpu"]');
+    await expect(software.locator("optgroup")).toHaveAttribute(
+      "label",
+      catalogs.en["hosting.group_plugins"],
+    );
+    // Builds are named as builds; the server-side Java runtime is not a choice.
+    await expect(software.locator("option")).toHaveText([
+      "Paper 1.21.11 · build 116",
+      "Paper 1.21.11 · build 130",
+      catalogs.en["text.custom_jar"],
+    ]);
+    await software.selectOption(`paper/1.21.11/${build}`);
+    await expect(page.locator(".hosting-create-summary")).toContainText(
+      `Paper 1.21.11 · build ${build}`,
+    );
+    await expect(form.locator(".field-help").first()).toHaveText(
+      catalogs.en["hosting.software_help.paper"],
+    );
+    await expect(memory).toHaveValue("4");
+    await expect(memory).toHaveAttribute("min", "4");
+    await expect(cpu).toHaveValue("2");
+    await expect(cpu).toHaveAttribute("min", "2");
+    await expect(memory.locator("..")).toContainText("At least 4 GiB");
+    await expect(cpu.locator("..")).toContainText("At least 2 vCPU");
+    await form.locator('input[name="name"]').fill("Paper build");
+    const submit = form.getByRole("button", {
+      name: "Create server",
+      exact: true,
+    });
+    for (const [field, invalid, valid] of [
+      [memory, "3", "4"],
+      [cpu, "1", "2"],
+    ] as const) {
+      await field.fill(invalid);
+      await submit.click();
+      expect(
+        state.commands.filter((c: any) => c.type === "server_create"),
+      ).toHaveLength(0);
+      expect(
+        await field.evaluate(
+          (e: HTMLInputElement) => e.validity.rangeUnderflow,
+        ),
+      ).toBe(true);
+      await field.fill(valid);
+    }
+    await submit.click();
+    await expect(page).toHaveURL(url(`/hosting/servers/${otherSid}`));
+    expect(
+      state.commands.filter((c: any) => c.type === "server_create"),
+    ).toEqual([
+      {
+        type: "server_create",
+        community: null,
+        name: "Paper build",
+        software: "paper",
+        version: "1.21.11",
+        loader_version: build,
+        memory_mib: 4096,
+        cpu_millis: 2000,
+        storage_mib: 1024,
+        visibility: "private",
+      },
+    ]);
+  });
+
+test("Hosting runtime switching raises minima, preserves larger drafts, and blocks insufficient allowances", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.hosting.limits.memory_mib = 16384;
+  state.hosting.limits.cpu_millis = 8000;
+  state.presets = [
+    {
+      software: "paper",
+      version: "1.21.11",
+      loader_version: "130",
+      java: 21,
+      memory_mib: 4096,
+      cpu_millis: 2000,
+    },
+    {
+      listing: { requires_client_mods: true },
+      software: "forge",
+      version: "1.20.1",
+      loader_version: "47.4.10",
+      java: 17,
+      memory_mib: 12288,
+      cpu_millis: 6000,
+    },
+  ];
+  await page.goto(url("/hosting/servers/new"));
+  const form = page.locator(".hosting-create-form");
+  const software = form.locator("select").first();
+  const memory = form.locator('input[name="memory"]');
+  const cpu = form.locator('input[name="cpu"]');
+  await expect(software.locator("optgroup")).toHaveCount(2);
+  await expect(software.locator("optgroup").nth(0)).toHaveAttribute(
+    "label",
+    catalogs.en["hosting.group_plugins"],
+  );
+  await expect(software.locator("optgroup").nth(1)).toHaveAttribute(
+    "label",
+    catalogs.en["hosting.group_modded"],
+  );
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await expect(page.locator(".hosting-create-summary")).toContainText(
+    "Forge 1.20.1 · loader 47.4.10",
+  );
+  await expect(form.locator(".field-help").first()).toHaveText(
+    catalogs.en["hosting.software_help.forge"],
+  );
+  await expect(memory).toHaveValue("12");
+  await expect(memory).toHaveAttribute("min", "12");
+  await expect(cpu).toHaveValue("6");
+  await expect(cpu).toHaveAttribute("min", "6");
+  await memory.fill("14");
+  await cpu.fill("7");
+  await software.selectOption("paper/1.21.11/130");
+  await expect(memory).toHaveValue("14");
+  await expect(cpu).toHaveValue("7");
+  await software.selectOption("custom");
+  await expect(memory).toHaveAttribute("min", "0.5");
+  await expect(cpu).toHaveAttribute("min", "1");
+  await memory.fill("1");
+  await cpu.fill("1");
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await expect(memory).toHaveValue("12");
+  await expect(cpu).toHaveValue("6");
+
+  state.hosting.limits.memory_mib = 4096;
+  state.hosting.limits.cpu_millis = 4000;
+  await page.reload();
+  await software.selectOption("forge/1.20.1/47.4.10");
+  await form.locator('input[name="name"]').fill("Too large");
+  await form
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  await expect(memory).toHaveAttribute("min", "12");
+  await expect(memory).toHaveAttribute("max", "4");
+  expect(
+    await memory.evaluate((e: HTMLInputElement) => e.validity.rangeOverflow),
+  ).toBe(true);
+  expect(
+    state.commands.filter((c: any) => c.type === "server_create"),
+  ).toHaveLength(0);
+});

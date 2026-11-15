@@ -1,10 +1,25 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { useApp } from "./App";
-import { jobTitle, api, date, money, type Data } from "./api";
-import { t, messageError, renderSystemMessage, translateError } from "./i18n";
-import { Card, Empty, Status } from "./ui";
-import { jobTarget } from "./jobs";
-import { HostingRuntimeBadge } from "./hostingStatus";
+import { jobTitle, date, money, readJob, type Data } from "./api";
+import {
+  t,
+  message,
+  messageError,
+  renderSystemMessage,
+  translateError,
+} from "./i18n";
+import { CopyAddress, Empty, ModsTag, Status } from "./ui";
+import { jobTarget, terminal } from "./jobs";
+import { deletions } from "./serverSettings";
+import { RetainedServers } from "./serverBackups";
+import { HostingRuntimeBadge, hostingStatus } from "./hostingStatus";
+import {
+  family,
+  joinProfile,
+  runtimeLabel,
+  softwareHelp,
+  softwareName,
+} from "./serverProfile";
 
 export function PageNavigation({ data }: { data: Data }) {
   const { route } = useApp();
@@ -55,84 +70,219 @@ export function PageNavigation({ data }: { data: Data }) {
     </nav>
   );
 }
+/** A server on its way out: no tools, only what is happening to it. */
+function DeletingRow({
+  server,
+  onSettled,
+}: {
+  server: Data;
+  onSettled: () => void;
+}) {
+  const { showJob } = useApp();
+  const id: string = server.delete_job_id;
+  const [state, setState] = useState<string>(
+    server.active_operation?.state ?? "queued",
+  );
+  useEffect(() => {
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout>;
+    async function poll() {
+      try {
+        const job = document.hidden ? null : await readJob(id);
+        if (!alive) return;
+        if (job) setState(job.state);
+        if (job && terminal(job.state)) {
+          const known = deletions.get(server.id);
+          deletions.set(server.id, {
+            job: id,
+            name: known?.name ?? server.name,
+            backup: known?.backup ?? job.result?.backup?.verified === true,
+            state: job.state,
+            error: job.error,
+          });
+          return onSettled();
+        }
+      } catch {
+        /* Members who did not start the deletion follow the list instead. */
+      }
+      if (alive) timer = setTimeout(poll, 2500);
+    }
+    void poll();
+    return () => {
+      alive = false;
+      clearTimeout(timer);
+    };
+  }, [id]);
+  const known = deletions.get(server.id);
+  return (
+    <li className="server-row deleting" aria-busy="true">
+      <div className="card-head">
+        <h2>{server.name}</h2>
+        <span className="status status-stopping">{t("hosting.deleting")}</span>
+      </div>
+      <progress aria-label={t("hosting.deleting")} />
+      <p>
+        {t(
+          state === "queued"
+            ? "hosting.delete_queued"
+            : known?.backup === false
+              ? "hosting.delete_running_no_backup"
+              : "hosting.delete_running",
+        )}
+      </p>
+      {(server.active_operation?.can_inspect || known) && (
+        <button
+          className="small"
+          onClick={() =>
+            showJob(id, { kind: "server.delete", server_name: server.name })
+          }
+        >
+          {t("text.view_details")}
+        </button>
+      )}
+    </li>
+  );
+}
 export function ManagedList({ data }: { data: Data }) {
+  const { me, showToast, showJob, refresh } = useApp();
+  const [, settle] = useState(0);
   const hosting = data.hosting;
   const servers: Data[] = data.servers ?? [];
+  const retained: Data[] = Array.isArray(data.retained) ? data.retained : [];
+  const finished = [...deletions].filter(
+    ([id, entry]) =>
+      entry.state && !servers.some((s) => s.id === id && s.delete_job_id),
+  );
+  const forget = (id: string) => {
+    deletions.delete(id);
+    settle((value) => value + 1);
+  };
   const canCreate = hosting?.can_create === true;
+  const create = canCreate ? (
+    <a className="button primary" href="#/hosting/servers/new">
+      {t("text.create_a_server")}
+    </a>
+  ) : (
+    <button disabled aria-describedby="hosting-creation-reason">
+      {t("text.create_a_server")}
+    </button>
+  );
   return (
     <section className="hosting-collection">
-      <div className="hosting-collection-toolbar">
-        <HostingCapacity hosting={hosting} />
-        {canCreate ? (
-          <a className="button primary" href="#/hosting/servers/new">
-            {t("text.create_a_server")}
-          </a>
-        ) : (
-          <button disabled aria-describedby="hosting-creation-reason">
-            {t("text.create_a_server")}
-          </button>
-        )}
-      </div>
+      {servers.length > 0 && (
+        <div className="hosting-collection-toolbar">
+          <p>
+            {hosting
+              ? t("hosting.list_count", {
+                  count: money(hosting.owned?.server_count),
+                  limit: money(hosting.limits?.server_count),
+                })
+              : ""}
+          </p>
+          {create}
+        </div>
+      )}
       {!canCreate && (
         <p className="hosting-eligibility" id="hosting-creation-reason">
           {creationReason(hosting)}
         </p>
       )}
+      {finished.map(([id, entry]) =>
+        entry.state === "succeeded" ? (
+          <p className="notice deletion-result" role="status" key={id}>
+            <span>
+              {t(
+                entry.backup
+                  ? "hosting.deleted_with_backup"
+                  : "hosting.deleted_without_backup",
+                { name: entry.name },
+              )}
+            </span>
+            <button className="small quiet" onClick={() => forget(id)}>
+              {t("hosting.dismiss")}
+            </button>
+          </p>
+        ) : (
+          <p className="error deletion-result" role="alert" key={id}>
+            <span>
+              {t("hosting.delete_failed", { name: entry.name })}{" "}
+              {entry.error ? translateError(entry.error) : ""}
+            </span>
+            <button
+              onClick={() =>
+                showJob(entry.job, {
+                  kind: "server.delete",
+                  server_name: entry.name,
+                })
+              }
+            >
+              {t("text.view_details")}
+            </button>
+            <button onClick={() => forget(id)}>
+              {t("text.dismiss_error")}
+            </button>
+          </p>
+        ),
+      )}
       {servers.length ? (
-        <table className="hosting-inventory">
-          <thead>
-            <tr>
-              <th scope="col">{t("hosting.inventory_name")}</th>
-              <th scope="col">{t("hosting.inventory_runtime")}</th>
-              <th scope="col">{t("hosting.inventory_software")}</th>
-              <th scope="col">{t("hosting.inventory_allocation")}</th>
-              <th scope="col">{t("hosting.inventory_observed")}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {servers.map((server) => (
-              <tr className="server-row linked-row" key={server.id}>
-                <th scope="row">
-                  <a
-                    className="row-link"
-                    href={"#/hosting/servers/" + server.id}
-                  >
-                    {server.name}
-                  </a>
-                </th>
-                <td className="inventory-runtime">
+        <ul className="server-cards">
+          {servers.map((server) => {
+            if (server.delete_job_id)
+              return (
+                <DeletingRow
+                  key={server.id}
+                  server={server}
+                  onSettled={() => {
+                    settle((value) => value + 1);
+                    refresh();
+                  }}
+                />
+              );
+            const status = hostingStatus(server);
+            const profile = joinProfile(server, me.game_address);
+            const playing =
+              status.game_state === "running" &&
+              Number.isFinite(server.players);
+            return (
+              <li className="server-row linked-row" key={server.id}>
+                <div className="card-head">
+                  <h2>
+                    <a
+                      className="row-link"
+                      href={"#/hosting/servers/" + server.id}
+                    >
+                      {server.name}
+                    </a>
+                  </h2>
                   <HostingRuntimeBadge server={server} />
-                </td>
-                <td className="inventory-software">
-                  {server.software} {server.version}
-                </td>
-                <td className="inventory-allocation">
-                  <span>
-                    <small>{t("text.memory")}</small>
-                    {allocated(server.memory_mib, 1024, "GiB")}
-                  </span>
-                  <span>
-                    <small>{t("text.cpu")}</small>
-                    {allocated(server.cpu_millis, 1000, "vCPU")}
-                  </span>
-                  <span>
-                    <small>{t("text.storage")}</small>
-                    {allocated(server.storage_mib, 1024, "GiB")}
-                  </span>
-                </td>
-                <td className="inventory-observed">
-                  {server.last_observed_at ? (
-                    <time dateTime={server.last_observed_at}>
-                      {date(server.last_observed_at)}
-                    </time>
-                  ) : (
-                    t("text.not_observed_yet")
-                  )}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+                </div>
+                <p className="inventory-software">
+                  {softwareName(server)}
+                  {profile.needsMods && <ModsTag />}
+                </p>
+                {playing && (
+                  <p className="inventory-players">
+                    {server.players > 0
+                      ? t("hosting.players_now", {
+                          count: money(server.players),
+                        })
+                      : t("hosting.nobody_playing")}
+                  </p>
+                )}
+                {/* Lobby-routed servers share the community address in the
+                    top bar; only a server's own address belongs on its card. */}
+                {profile.address && profile.address !== me.game_address && (
+                  <CopyAddress
+                    value={profile.address}
+                    onCopied={() =>
+                      showToast(message("text.server_address_copied"))
+                    }
+                  />
+                )}
+              </li>
+            );
+          })}
+        </ul>
       ) : (
         <div className="hosting-empty">
           <h2>{t("hosting.inventory_empty_title")}</h2>
@@ -141,8 +291,21 @@ export function ManagedList({ data }: { data: Data }) {
               ? t("hosting.inventory_empty_detail")
               : t("hosting.inventory_access_detail")}
           </p>
+          {create}
         </div>
       )}
+      <RetainedServers
+        retained={retained}
+        opened={
+          finished.find(
+            ([id, entry]) =>
+              entry.state === "succeeded" &&
+              entry.backup &&
+              retained.some((r) => r.id === id),
+          )?.[0]
+        }
+      />
+      <HostingAllowance hosting={hosting} />
     </section>
   );
 }
@@ -155,6 +318,17 @@ function creationReason(hosting?: Data) {
   return hosting?.creation_blocked_reason
     ? renderSystemMessage(hosting.creation_blocked_reason)
     : t("hosting.creation_not_allowed");
+}
+/** Limits matter when something is refused, not on every visit. */
+function HostingAllowance({ hosting }: { hosting?: Data }) {
+  if (!hosting) return null;
+  return (
+    <details className="hosting-allowance">
+      <summary>{t("hosting.allowance_title")}</summary>
+      <HostingCapacity hosting={hosting} />
+      <p className="hosting-capacity-note">{t("hosting.capacity_note")}</p>
+    </details>
+  );
 }
 function HostingCapacity({ hosting }: { hosting?: Data }) {
   if (!hosting) return null;
@@ -199,36 +373,74 @@ function HostingCapacity({ hosting }: { hosting?: Data }) {
     </dl>
   );
 }
+/** Say what each group means for the people who will join. */
+function groupLabel(kind: "plugins" | "modded" | "vanilla" | "other") {
+  return kind === "plugins"
+    ? t("hosting.group_plugins")
+    : kind === "modded"
+      ? t("hosting.group_modded")
+      : kind === "vanilla"
+        ? t("text.vanilla")
+        : t("text.server_software");
+}
+function presetKey(preset: Data) {
+  return `${preset.software}/${preset.version}/${preset.loader_version ?? ""}`;
+}
+function presetLabel(preset: Data) {
+  return runtimeLabel(preset.software, preset.version, preset.loader_version);
+}
 export function CreateServer({ data }: { data: Data }) {
   const { send, go } = useApp();
   const hosting: Data | undefined = data.hosting;
   const limits = hosting?.limits ?? {};
-  const minimumMemory = Number(hosting?.minimum_server_memory_mib ?? 0) / 1024;
-  const minimumCPU = Number(hosting?.minimum_server_cpu_millis ?? 0) / 1000;
+  const [preset, setPreset] = useState("");
+  const [importExisting, setImportExisting] = useState(false);
+  const choices: Data[] = data.presets ?? [];
+  const selected = choices.find((p) => presetKey(p) === preset) ?? choices[0];
+  const custom = preset === "custom" || !selected;
+  const minima = (choice?: Data) => ({
+    memory:
+      Math.max(
+        Number(hosting?.minimum_server_memory_mib ?? 0),
+        Number(choice?.memory_mib ?? 0),
+      ) / 1024,
+    cpu:
+      Math.max(
+        Number(hosting?.minimum_server_cpu_millis ?? 0),
+        Number(choice?.cpu_millis ?? 0),
+      ) / 1000,
+  });
+  const { memory: minimumMemory, cpu: minimumCPU } = minima(
+    custom ? undefined : selected,
+  );
   const cpuStep = Number(hosting?.server_cpu_step_millis ?? 0) / 1000;
   const minimumStorage =
     Number(hosting?.minimum_server_storage_mib ?? 0) / 1024;
   const maximumMemory = Number(limits.memory_mib ?? 0) / 1024;
   const maximumCPU = Number(limits.cpu_millis ?? 0) / 1000;
   const maximumStorage = Number(hosting?.remaining?.storage_mib ?? 0) / 1024;
-  const [preset, setPreset] = useState("");
   const [draft, setDraft] = useState(() => ({
     name: "",
     version: "",
-    memory: String(Math.min(2, maximumMemory)),
+    memory: String(Math.max(minimumMemory, Math.min(2, maximumMemory))),
     cpu: String(minimumCPU),
     storage: String(minimumStorage),
     visibility: "private",
   }));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
-  const choices: Data[] = data.presets ?? [];
-  const selected =
-    choices.find((p) => p.software + "/" + p.version === preset) ?? choices[0];
-  const custom = preset === "custom" || !selected;
   const canCreate = hosting?.can_create === true;
   const update = (field: keyof typeof draft, value: string) =>
     setDraft((old) => ({ ...old, [field]: value }));
+  const selectPreset = (key: string) => {
+    setPreset(key);
+    const minimum = minima(choices.find((p) => presetKey(p) === key));
+    setDraft((old) => ({
+      ...old,
+      memory: String(Math.max(Number(old.memory), minimum.memory)),
+      cpu: String(Math.max(Number(old.cpu), minimum.cpu)),
+    }));
+  };
   const access = [
     ["private", "text.you_and_administrators"],
     ["invite", "text.invited_players"],
@@ -245,6 +457,7 @@ export function CreateServer({ data }: { data: Data }) {
         name: draft.name,
         software: custom ? "custom" : selected.software,
         version: custom ? draft.version : selected.version,
+        loader_version: custom ? null : (selected.loader_version ?? null),
         memory_mib: Number(draft.memory) * 1024,
         cpu_millis: Number(draft.cpu) * 1000,
         storage_mib: Number(draft.storage) * 1024,
@@ -252,7 +465,9 @@ export function CreateServer({ data }: { data: Data }) {
       });
       go(
         result.server_id
-          ? "/hosting/servers/" + result.server_id
+          ? "/hosting/servers/" +
+              result.server_id +
+              (importExisting ? "/import" : "")
           : "/hosting/servers",
       );
     } catch (cause) {
@@ -263,8 +478,6 @@ export function CreateServer({ data }: { data: Data }) {
   }
   return (
     <div className="hosting-create">
-      <HostingCapacity hosting={hosting} />
-      <p className="hosting-capacity-note">{t("hosting.capacity_note")}</p>
       {!canCreate && (
         <p className="hosting-eligibility" role="status">
           {creationReason(hosting)}
@@ -276,7 +489,6 @@ export function CreateServer({ data }: { data: Data }) {
       >
         <fieldset disabled={busy || !canCreate}>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_identity")}</h2>
             <label className="field">
               {t("text.name")}
               <input
@@ -289,35 +501,55 @@ export function CreateServer({ data }: { data: Data }) {
             </label>
           </section>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_software")}</h2>
             <label className="field">
               {t("text.server_software")}
               <select
-                value={
-                  custom ? "custom" : selected.software + "/" + selected.version
-                }
-                onChange={(event) => setPreset(event.target.value)}
+                value={custom ? "custom" : presetKey(selected)}
+                onChange={(event) => selectPreset(event.target.value)}
               >
-                {choices.map((choice) => (
-                  <option
-                    key={choice.software + "/" + choice.version}
-                    value={choice.software + "/" + choice.version}
-                  >
-                    {choice.software} {choice.version} · Java {choice.java}
-                  </option>
-                ))}
+                {(["plugins", "modded", "vanilla", "other"] as const).map(
+                  (kind) => {
+                    const group = choices.filter(
+                      (choice) => family(choice.software) === kind,
+                    );
+                    return group.length ? (
+                      <optgroup key={kind} label={groupLabel(kind)}>
+                        {group.map((choice) => (
+                          <option
+                            key={presetKey(choice)}
+                            value={presetKey(choice)}
+                          >
+                            {presetLabel(choice)}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ) : null;
+                  },
+                )}
                 <option value="custom">{t("text.custom_jar")}</option>
               </select>
             </label>
-            <p>
-              {custom
-                ? t(
-                    "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
-                  )
-                : t(
-                    "text.the_selected_software_and_java_runtime_are_installed_au_d141a95789",
-                  )}
-            </p>
+            {/* One sentence about what the choice means for friends. */}
+            {custom ? (
+              <p className="field-help">
+                {t(
+                  "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
+                )}
+              </p>
+            ) : (
+              <p className="field-help">
+                {[
+                  softwareHelp(selected.software),
+                  ["fabric", "quilt"].includes(selected.software)
+                    ? selected.listing?.requires_client_mods === true
+                      ? t("hosting.import_pack")
+                      : t("hosting.import_server_side")
+                    : null,
+                ]
+                  .filter(Boolean)
+                  .join(" ")}
+              </p>
+            )}
             {custom && (
               <label className="field">
                 {t("hosting.custom_version")}
@@ -334,6 +566,32 @@ export function CreateServer({ data }: { data: Data }) {
           </section>
           <section className="hosting-form-section">
             <h2>{t("hosting.create_resources")}</h2>
+            <div
+              className="memory-profiles"
+              role="group"
+              aria-label={t("text.memory_profile")}
+            >
+              {(
+                [
+                  [4, t("hosting.standard_worlds")],
+                  [8, t("hosting.large_worlds")],
+                  [12, t("hosting.client_modpacks")],
+                ] as const
+              ).map(([gib, label]) => (
+                <button
+                  type="button"
+                  key={gib}
+                  className="small"
+                  aria-pressed={Number(draft.memory) === gib}
+                  disabled={
+                    Number(gib) > maximumMemory || Number(gib) < minimumMemory
+                  }
+                  onClick={() => update("memory", String(gib))}
+                >
+                  {gib} GiB · {label}
+                </button>
+              ))}
+            </div>
             <div className="hosting-resource-fields">
               <label className="field">
                 {t("hosting.memory_gib")}
@@ -348,6 +606,10 @@ export function CreateServer({ data }: { data: Data }) {
                   onChange={(event) => update("memory", event.target.value)}
                 />
                 <small>
+                  {t("hosting.storage_minimum", {
+                    amount: `${money(minimumMemory)} GiB`,
+                  })}{" "}
+                  ·{" "}
                   {t("hosting.resource_max", {
                     amount: `${money(maximumMemory)} GiB`,
                   })}
@@ -366,6 +628,10 @@ export function CreateServer({ data }: { data: Data }) {
                   onChange={(event) => update("cpu", event.target.value)}
                 />
                 <small>
+                  {t("hosting.storage_minimum", {
+                    amount: `${money(minimumCPU)} vCPU`,
+                  })}{" "}
+                  ·{" "}
                   {t("hosting.resource_max", {
                     amount: `${money(maximumCPU)} vCPU`,
                   })}
@@ -396,7 +662,43 @@ export function CreateServer({ data }: { data: Data }) {
             </div>
           </section>
           <section className="hosting-form-section">
-            <h2>{t("hosting.create_access")}</h2>
+            <h2>{t("text.world")}</h2>
+            <fieldset className="choice-list">
+              <legend className="sr-only">{t("text.world")}</legend>
+              <label className="check-field">
+                <input
+                  type="radio"
+                  name="world-source"
+                  checked={!importExisting}
+                  onChange={() => setImportExisting(false)}
+                />
+                <span>
+                  {t("text.start_with_a_new_world")}
+                  <small>
+                    {t("text.minecraft_generates_a_fresh_world_on_first_start")}
+                  </small>
+                </span>
+              </label>
+              <label className="check-field">
+                <input
+                  type="radio"
+                  name="world-source"
+                  checked={importExisting}
+                  onChange={() => setImportExisting(true)}
+                />
+                <span>
+                  {t("text.import_an_existing_world")}
+                  <small>{t("hosting.import_prepare")}</small>
+                </span>
+              </label>
+            </fieldset>
+            {importExisting && (
+              <p className="notice import-storage-hint" role="status">
+                {t("hosting.import_storage_hint")}
+              </p>
+            )}
+          </section>
+          <section className="hosting-form-section">
             <label className="field">
               {t("text.visibility")}
               <select
@@ -424,11 +726,7 @@ export function CreateServer({ data }: { data: Data }) {
             </div>
             <div>
               <dt>{t("text.server_software")}</dt>
-              <dd>
-                {custom
-                  ? t("text.custom_jar")
-                  : `${selected.software} ${selected.version}`}
-              </dd>
+              <dd>{custom ? t("text.custom_jar") : presetLabel(selected)}</dd>
             </div>
             <div>
               <dt>{t("text.memory")}</dt>
@@ -441,7 +739,7 @@ export function CreateServer({ data }: { data: Data }) {
               <dd>{draft.cpu ? `${money(Number(draft.cpu))} vCPU` : "—"}</dd>
             </div>
             <div>
-              <dt>{t("text.storage")}</dt>
+              <dt>{t("hosting.storage")}</dt>
               <dd>
                 {draft.storage ? `${money(Number(draft.storage))} GiB` : "—"}
               </dd>
@@ -465,6 +763,7 @@ export function CreateServer({ data }: { data: Data }) {
               {messageError(error)}
             </p>
           )}
+          <HostingAllowance hosting={hosting} />
         </aside>
       </form>
     </div>

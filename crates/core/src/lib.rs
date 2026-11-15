@@ -9,11 +9,17 @@ pub mod hosting;
 #[path = "../../hosting_limits.rs"]
 pub mod hosting_limits;
 pub mod hosting_projection;
+pub mod imports;
 pub mod operations;
 pub mod pages;
 pub mod player_views;
 pub mod presets;
 pub mod queries;
+pub mod server_lifecycle;
+pub mod server_listing;
+#[path = "../../server_runtime.rs"]
+pub mod server_runtime;
+pub mod server_settings;
 pub mod server_tools;
 pub mod services;
 pub mod social;
@@ -63,12 +69,9 @@ pub fn router(app: App) -> axum::Router {
         http::{HeaderValue, header},
         routing::{get, post},
     };
-    use tower_http::{
-        services::{ServeDir, ServeFile},
-        set_header::SetResponseHeaderLayer,
-        trace::TraceLayer,
-    };
+    use tower_http::{services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer};
     Router::new()
+        .route("/internal/v1/direct/{id}", post(services::direct_route))
         .route(
             "/health/live",
             get(|| async { axum::Json(serde_json::json!({"live":true})) }),
@@ -91,11 +94,17 @@ pub fn router(app: App) -> axum::Router {
         .route("/auth/logout", post(auth::logout))
         .route("/api/v1/me", get(queries::me))
         .route("/api/v1/server-presets", get(presets::list))
+        .route(
+            "/api/v1/servers/{id}/backups",
+            get(server_lifecycle::backups),
+        )
+        .route("/api/v1/servers/{id}/settings", get(server_settings::read))
         .route("/api/v1/home", get(pages::home))
         .route("/api/v1/timeline", get(timeline::read))
         .route("/api/v1/rooms", get(timeline::room_list))
         .route("/api/v1/history/{kind}", get(pages::history))
         .route("/api/v1/servers/{id}", get(pages::server))
+        .route("/api/v1/servers/{id}/import-report", get(imports::report))
         .route("/api/v1/teams/{id}", get(queries::team))
         .route("/api/v1/admin/operations", get(operations::read))
         .route("/api/v1/expeditions", get(pages::expeditions))
@@ -165,8 +174,7 @@ pub fn router(app: App) -> axum::Router {
             get(|| async { error::Error::missing() }).post(|| async { error::Error::missing() }),
         )
         .fallback_service(
-            ServeDir::new(&app.config.web)
-                .not_found_service(ServeFile::new(app.config.web.join("index.html"))),
+            ServeDir::new(&app.config.web).fallback(get(web_entry).with_state(app.clone())),
         )
         .layer(DefaultBodyLimit::max(256 * 1024))
         .layer(SetResponseHeaderLayer::if_not_present(
@@ -187,4 +195,52 @@ pub fn router(app: App) -> axum::Router {
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(app)
+}
+
+// Client-side screen routes serve the app with a successful response. Missing
+// API/internal endpoints and asset URLs must never be mistaken for screens.
+async fn web_entry(
+    axum::extract::State(app): axum::extract::State<App>,
+    request: axum::extract::Request,
+) -> axum::response::Response {
+    use axum::{http::StatusCode, response::IntoResponse};
+    use tower::ServiceExt;
+    let path = request.uri().path();
+    let namespace = path.trim_start_matches('/').split('/').next();
+    let extension = std::path::Path::new(path)
+        .extension()
+        .and_then(|value| value.to_str())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    let asset = matches!(
+        extension.as_str(),
+        "js" | "mjs"
+            | "css"
+            | "map"
+            | "json"
+            | "svg"
+            | "png"
+            | "jpg"
+            | "jpeg"
+            | "gif"
+            | "webp"
+            | "avif"
+            | "ico"
+            | "woff"
+            | "woff2"
+            | "ttf"
+            | "wasm"
+            | "txt"
+            | "xml"
+    );
+    if matches!(namespace, Some("api" | "internal" | "assets")) || asset {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    match tower_http::services::ServeFile::new(app.config.web.join("index.html"))
+        .oneshot(request)
+        .await
+    {
+        Ok(response) => response.into_response(),
+        Err(never) => match never {},
+    }
 }

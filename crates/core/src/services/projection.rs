@@ -4,10 +4,16 @@ pub async fn projection(State(app): State<App>, service: Service) -> Result<Json
     let mut result = json!({"role":service.role,"development":app.config.development});
     if matches!(service.role.as_str(), "host" | "proxy") {
         result["servers"] = sqlx::query_scalar::<_, Value>(
-            "SELECT coalesce(jsonb_agg(to_jsonb(s)),'[]') FROM servers s",
+            "SELECT coalesce(jsonb_agg(CASE WHEN $1='host' THEN to_jsonb(s) ELSE to_jsonb(s)-'settings' END),'[]') FROM servers s WHERE deleted_at IS NULL",
         )
+        .bind(&service.role)
         .fetch_one(&app.db)
         .await?;
+    }
+    if let Some(servers) = result["servers"].as_array_mut() {
+        for server in servers {
+            server["listing"] = crate::server_listing::project(server);
+        }
     }
     if matches!(service.role.as_str(), "proxy" | "official" | "lobby") {
         result["sessions"]=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(jsonb_build_object('account_id',g.account_id,'native_uuid',g.native_uuid,'profile_id',g.profile_id,'session_id',g.session_id,'server_id',g.server_id,'combat_until',g.combat_until,'name',p.name,'language',a.language)),'[]') FROM game_sessions g JOIN accounts a ON a.id=g.account_id JOIN principals p ON p.id=g.account_id WHERE g.lease_until>now() AND ($1::text='proxy' OR g.server_id=$2)").bind(&service.role).bind(service.server_id).fetch_one(&app.db).await?;

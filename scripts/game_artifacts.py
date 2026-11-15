@@ -12,10 +12,12 @@ EXTRA={
  'worldguard':('https://cdn.modrinth.com/data/DKY9btbd/versions/TtfwTyi6/worldguard-bukkit-7.0.19.jar','sha512','e9ad7ad53c93a07a7d5c3af3d844a677abbe894de4d7ff69fc03397daae5e8532217d57de23a3cddbe0d94ae81ee7acde6c78384b9596aa1eb3001bb37087d41')
 }
 def main():
- parser=argparse.ArgumentParser();parser.add_argument('--offline',action='store_true');args=parser.parse_args()
+ parser=argparse.ArgumentParser();parser.add_argument('--offline',action='store_true');parser.add_argument('--ambassador',action='store_true',help='Include the pinned optional Forge 1.13–1.20.1 proxy plugin');args=parser.parse_args()
  TARGET.mkdir(parents=True,exist_ok=True)
  versions=json.loads((ROOT/'ops/component-candidates.json').read_text())
  artifacts={key:(versions[key]['url'],'sha256',versions[key]['sha256']) for key in ['paper','velocity','floodgate','geyser']}
+ if args.ambassador:
+  pin=versions['ambassador'];artifacts['ambassador']=(pin['url'],'sha256',pin['sha256'])
  artifacts.update(EXTRA)
  for name,(url,algorithm,expected) in artifacts.items():
   file=TARGET/(name+'.jar')

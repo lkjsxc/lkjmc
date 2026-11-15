@@ -37,10 +37,48 @@ public final class DepartureGate implements Listener, PluginMessageListener {
     return true;
   }
 
+  /**
+   * Hands "open the server directory" to the proxy, which owns the Bedrock form. Signed like every
+   * frame on this channel; the proxy checks that it is about the player whose connection sent it.
+   */
+  public boolean directory(Player player, String district) {
+    try {
+      JsonObject session = ctx.session(player.getUniqueId());
+      JsonObject request =
+          CoreClient.object(
+              "op",
+              "directory",
+              "district",
+              district == null ? "" : district,
+              "native_uuid",
+              player.getUniqueId(),
+              "session_id",
+              session.get("session_id").getAsString(),
+              "expires_at",
+              System.currentTimeMillis() + 15_000);
+      byte[] frame = bridge.encode(request);
+      // A Bedrock client drops a form that arrives while a chest is still on screen, so the menu
+      // is closed first and the request follows a moment later.
+      player.closeInventory();
+      org.bukkit.Bukkit.getScheduler()
+          .runTaskLater(
+              ctx.plugin(),
+              () -> {
+                if (player.isOnline())
+                  player.sendPluginMessage(ctx.plugin(), SignedBridge.CHANNEL, frame);
+              },
+              4L);
+      return true;
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
   @Override
   public void onPluginMessageReceived(String channel, Player player, byte[] bytes) {
     try {
       JsonObject request = bridge.decode(bytes);
+      if (!request.has("nonce")) return;
       UUID nonce = CoreClient.uuid(request, "nonce");
       if (!CoreClient.uuid(request, "native_uuid").equals(player.getUniqueId())
           || !CoreClient.uuid(ctx.session(player.getUniqueId()), "session_id")

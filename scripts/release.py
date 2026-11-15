@@ -74,7 +74,16 @@ def verify(path):
             'production_acceptance': False}
 
 
-def build(output):
+def import_inputs():
+    # Keep the packer's relative guest-module and policy imports usable after extraction.
+    return {
+        'import_server.py': (ROOT / 'ops/import_server.py', 0o755),
+        'guest/guest.py': (ROOT / 'ops/guest/guest.py', 0o755),
+        'guest/managed-paths.json': (ROOT / 'ops/guest/managed-paths.json', 0o644),
+    }
+
+
+def build(output, ambassador=False):
     clean()
     commit = git('rev-parse', 'HEAD')
     timestamp = int(git('show', '-s', '--format=%ct', 'HEAD'))
@@ -86,10 +95,10 @@ def build(output):
     env['JAVA_HOME'] = str(java)
     run(str(cargo), 'build', '--release', '--locked', '--offline', '--workspace', cwd=ROOT)
     run(str(gradle), '--no-daemon', '--max-workers=2', '-p', 'plugins',
-        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
+        ':common:checkMessages', ':paper:checkTeamMenus', ':paper:checkLobby', ':paper:jar', ':proxy:jar', ':floodgate-link:jar', '--offline', cwd=ROOT, env=env)
     run('npm', 'ci', '--offline', cwd=ROOT / 'web')
     run('npm', 'run', 'build', cwd=ROOT / 'web')
-    run('python3', 'scripts/game_artifacts.py', '--offline', cwd=ROOT)
+    run('python3', 'scripts/game_artifacts.py', '--offline', *(['--ambassador'] if ambassador else []), cwd=ROOT)
     files = {}
 
     def add(name, source, mode=0o644):
@@ -97,7 +106,7 @@ def build(output):
             raise ValueError('Invalid release input: ' + name)
         files[name] = (source, mode)
 
-    for name in ['lkjmc-core', 'lkjmc-agent']:
+    for name in ['lkjmc-core', 'lkjmc-agent', 'lkjmc-direct']:
         add('bin/' + name, ROOT / 'target/release' / name, 0o755)
     add('plugins/shared/lkjmc-paper.jar', ROOT / 'plugins/paper/build/libs/lkjmc-paper.jar')
     add('plugins/proxy/lkjmc-velocity.jar', ROOT / 'plugins/proxy/build/libs/lkjmc-velocity.jar')
@@ -109,16 +118,23 @@ def build(output):
         add('plugins/shared/' + name + '.jar', ROOT / '.local/artifacts' / (name + '.jar'))
     for name in ['geyser', 'floodgate']:
         add('plugins/proxy/' + name + '.jar', ROOT / '.local/artifacts' / (name + '.jar'))
+    if ambassador:
+        add('plugins/proxy/ambassador.jar', ROOT / '.local/artifacts/ambassador.jar')
     for source in sorted((ROOT / 'web/dist').rglob('*')):
         if source.is_file() and source.suffix != '.map':
             add('web/' + source.relative_to(ROOT / 'web/dist').as_posix(), source)
     for source in sorted((ROOT / 'migrations').glob('*.sql')):
         add('migrations/' + source.name, source)
-    add('guest/guest.py', ROOT / 'ops/guest/guest.py', 0o755)
-    add('guest/managed-paths.json', ROOT / 'ops/guest/managed-paths.json')
+    for name, (source, mode) in import_inputs().items():
+        add(name, source, mode)
+    add('lobby/manifest.json', ROOT / 'worlds/lobby/manifest.json')
     add('guest/upgrade.py', ROOT / 'ops/guest/upgrade.py')
     add('verify-release.py', Path(__file__), 0o755)
     add('component-candidates.json', ROOT / 'ops/component-candidates.json')
+    add('server-runtimes.lock.json', ROOT / 'ops/server-runtimes.lock.json')
+    add('server-runtime-sources.json', ROOT / 'ops/server-runtime-sources.json')
+    add('direct/config.example.json', ROOT / 'ops/direct/config.example.json')
+    add('direct/lkjmc-direct.service', ROOT / 'ops/direct/lkjmc-direct.service')
     manifest = {'version': 1, 'git_commit': commit, 'source_timestamp': timestamp,
                 'production_acceptance': False, 'files': {name: {
                     'sha256': checksum(source), 'bytes': source.stat().st_size, 'mode': mode
@@ -168,11 +184,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
     create = commands.add_parser('build')
+    create.add_argument('--ambassador', action='store_true', help='Package the pinned optional Ambassador proxy plugin')
     create.add_argument('--output', type=Path, default=ROOT / '.local/releases')
     check = commands.add_parser('verify')
     check.add_argument('archive', type=Path)
     args = parser.parse_args()
     if args.command == 'build':
-        build(args.output)
+        build(args.output, args.ambassador)
     else:
         print(json.dumps(verify(args.archive), indent=2))

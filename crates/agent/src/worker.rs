@@ -53,6 +53,17 @@ pub(crate) fn check_effect_lease() -> Result<()> {
         .unwrap_or(Ok(()))
 }
 
+/// Only an observed JVM exit or startup deadline is a terminal startup failure.
+/// Capacity, transport and lease errors keep their existing reconciliation path.
+#[derive(Debug)]
+struct StartupFailure(&'static str);
+impl std::fmt::Display for StartupFailure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for StartupFailure {}
+
 pub struct Worker {
     pub config: Config,
     pub client: Client,
@@ -228,12 +239,13 @@ impl Worker {
             let outcome = EFFECT_LEASE.scope(fence, self.execute(&job)).await;
             match outcome {
                 Ok(result) => {
-                    let state = if result["effect"] == "uncertain" {
-                        "delivery_unknown"
-                    } else {
-                        "succeeded"
+                    let state = match result["effect"].as_str() {
+                        Some("uncertain") => "delivery_unknown",
+                        Some("rolled_back") => "failed",
+                        _ => "succeeded",
                     };
-                    if let Err(e) = self.client.ack(&job, state, result, None).await {
+                    let error = (state == "failed").then_some("Minecraft startup failed or exceeded its runtime deadline. Inspect the console logs before retrying.");
+                    if let Err(e) = self.client.ack(&job, state, result, error).await {
                         tracing::warn!(error=%e,"Stored result awaits acknowledgement");
                     }
                 }
@@ -277,7 +289,7 @@ impl Worker {
             .await?;
         if let Some(message) = rejected(&context) {
             return Err(crate::incus::GuestFailure {
-                message: message.into(),
+                message,
                 no_effect: context["effect"] == "none",
             }
             .into());
@@ -300,29 +312,24 @@ impl Worker {
         // committed. A saved host receipt alone cannot prove the current effect.
         if !matches!(
             kind,
-            "server.install"
+            "server.import"
+                | "server.install"
                 | "server.file.write"
                 | "server.file.delete"
                 | "server.directory.create"
                 | "server.operator"
-        ) {
-            if let Some(receipt) = self.store.read::<Value>("jobs", id)? {
-                if matches!(
-                    receipt["phase"].as_str(),
-                    Some("committed" | "delivery_unknown")
-                ) {
-                    return Ok(receipt["result"].clone());
-                }
-            }
+        ) && let Some(receipt) = self.store.read::<Value>("jobs", id)?
+            && matches!(
+                receipt["phase"].as_str(),
+                Some("committed" | "delivery_unknown" | "rolled_back")
+            )
+        {
+            return Ok(receipt["result"].clone());
         }
 
         if kind == "server.create"
             && server["software"] != "custom"
-            && !self
-                .config
-                .presets
-                .iter()
-                .any(|p| server["software"] == p.software && server["version"] == p.version)
+            && self.preset(server).is_none()
             && self.store.read::<Binding>("bindings", server_id)?.is_none()
         {
             let instances = self
@@ -350,6 +357,26 @@ impl Worker {
         if server["kind"] == "custom" {
             self.incus.verify_network().await?;
         }
+        if kind == "server.restore" {
+            let binding = self.restore_binding(server).await?;
+            let before = self
+                .incus
+                .json(&binding.project, &["list".into(), "--format=json".into()])
+                .await?;
+            let attempt =
+                crate::management::Attempt::prepare(&self.store, management, job, server, before)
+                    .await?;
+            let result = self
+                .restore(job, &binding, server, &context["backup"])
+                .await?;
+            attempt.finish(&self.store, &result).await?;
+            self.store
+                .write("jobs", id, &json!({"phase":"committed","result":result}))?;
+            return Ok(result);
+        }
+        if kind == "server.delete" {
+            return self.delete_server(job, server, management).await;
+        }
         let before = if kind == "server.create" {
             // The complete project inventory also records absence and assigned addresses.
             json!({"instances":self.incus
@@ -372,14 +399,30 @@ impl Worker {
         self.incus
             .verify(&binding, &self.incus.instance(&binding).await?)?;
         let result = match kind {
-            "server.create" => self.status_result(&binding, "stopped", server),
+            "server.create" => Self::create_result(&binding, server, self.preset(server)),
             "server.start" => {
-                self.start(&binding, server).await?;
-                self.status_result(&binding, "running", server)
+                match self.start(&binding, server).await {
+                    Ok(()) => {
+                        let mut result = Self::status_result(&binding, "running", server);
+                        result["settings_revision"] = server["settings_revision"].clone();
+                        result
+                    }
+                    Err(error) if binding.custom && error.is::<StartupFailure>() => {
+                        // A failed/timed-out JVM must not stay in an automatic retry loop.
+                        // Prove rollback before Core can terminate the start job.
+                        check_effect_lease()?;
+                        self.stop(&binding).await.context(
+                            "Startup failed and stopping the VM requires reconciliation",
+                        )?;
+                        tracing::warn!(%error, "Minecraft start rolled back to a stopped VM");
+                        json!({"effect":"rolled_back","observed":"stopped"})
+                    }
+                    Err(error) => return Err(error),
+                }
             }
             "server.stop" => {
                 self.stop(&binding).await?;
-                self.status_result(&binding, "stopped", server)
+                Self::status_result(&binding, "stopped", server)
             }
             "server.file.write"
             | "server.file.delete"
@@ -411,7 +454,7 @@ impl Worker {
                         reconcile_only |= fresh["server"]["reconcile_only"] == true;
                         if let Some(message) = rejected(&fresh) {
                             return Err(crate::incus::GuestFailure {
-                                message: message.into(),
+                                message,
                                 no_effect: fresh["effect"] == "none",
                             }
                             .into());
@@ -503,18 +546,15 @@ impl Worker {
                 );
                 result
             }
+            "server.import" => self.import_server(job, &binding, server).await?,
             "server.backup" => self.backup(job, &binding, server).await?,
-            "server.restore" => {
-                self.restore(job, &binding, server, &context["backup"])
-                    .await?
-            }
             "official.backup" => self.official_backup(job, &binding, server).await?,
             "official.backup.prune" => self.prune_backup(job, &binding, &context["backup"]).await?,
             _ => anyhow::bail!("Unknown host operation; no implicit success"),
         };
         attempt.finish(&self.store, &result).await?;
         self.store
-            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else {"committed"},"result":result}))?;
+            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else if result["effect"]=="rolled_back" {"rolled_back"} else {"committed"},"result":result}))?;
         Ok(result)
     }
     pub(crate) fn binding(&self, id: Uuid) -> Result<Binding> {
@@ -524,6 +564,19 @@ impl Worker {
         self.store
             .read("bindings", id)?
             .context("No managed VM binding exists for this server")
+    }
+    fn preset(&self, server: &Value) -> Option<&crate::config::Preset> {
+        self.config.presets.iter().find(|p| {
+            server["software"] == p.software
+                && server["version"] == p.version
+                && (server["runtime"].is_null()
+                    || serde_json::to_value(p).ok().as_ref() == Some(&server["runtime"]))
+                && (!server["runtime"].is_null()
+                    || p.software == "paper"
+                        && p.launch == crate::server_runtime::Launch::Jar
+                        && !p.required_client_mods
+                        && p.components.is_empty())
+        })
     }
     async fn create(&self, server: &Value) -> Result<Binding> {
         ensure!(
@@ -539,15 +592,28 @@ impl Worker {
             "Servers need at least 16384 MiB of storage."
         );
         self.capacity(server, true).await?;
-        let preset = self
-            .config
-            .presets
-            .iter()
-            .find(|p| server["software"] == p.software && server["version"] == p.version);
+        let preset = self.preset(server);
         ensure!(
             preset.is_some() || server["software"] == "custom",
             "このバージョンのプリセットをホストに準備する必要があります。"
         );
+        // Legacy creates must replay the old bootstrap and jar-install receipts.
+        // A catalogue match alone must not upgrade their provisioning contract.
+        let runtime = preset.filter(|_| !server["runtime"].is_null());
+        if let Some(runtime) = runtime
+            && (!self.config.development || runtime.required_client_mods)
+        {
+            ensure!(
+                server["memory_mib"]
+                    .as_u64()
+                    .is_some_and(|m| m >= u64::from(runtime.memory_profile.memory_mib()))
+                    && server["cpu_millis"]
+                        .as_u64()
+                        .is_some_and(|c| c >= u64::from(runtime.memory_profile.cpu_millis())),
+                "Runtime resource profile is undersized"
+            );
+            runtime.command(server["memory_mib"].as_u64().unwrap() as u32)?;
+        }
         let binding = if let Some(existing) = self.store.read::<Binding>("bindings", id)? {
             existing
         } else {
@@ -628,8 +694,12 @@ impl Worker {
         self.incus
             .push(&binding, &policy, "/usr/local/lib/lkjmc/managed-paths.json")
             .await?;
-        let secret = std::fs::read_to_string(&self.config.forwarding_secret_file)?;
-        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"forwarding_secret":secret.trim()})).await?;
+        let secret = if preset.is_some_and(|p| !p.required_client_mods) {
+            std::fs::read_to_string(&self.config.forwarding_secret_file)?
+        } else {
+            String::new()
+        };
+        self.incus.helper(&binding,"bootstrap",json!({"server_id":id,"software":server["software"],"memory_mib":server["memory_mib"],"java":preset.map(|p|p.java).unwrap_or(25),"runtime":runtime,"forwarding_secret":secret.trim()})).await?;
         self.incus
             .helper(&binding, "inspection_ready", json!({}))
             .await?;
@@ -657,7 +727,40 @@ impl Worker {
                     &format!("/var/lib/lkjmc/incoming/{artifact}"),
                 )
                 .await?;
-            self.incus.helper(&binding,"install",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":server["storage_mib"]})).await?;
+            if runtime.is_none() {
+                self.incus.helper(&binding,"install",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"kind":"jar","path":"server.jar","storage_mib":server["storage_mib"]})).await?;
+            } else {
+                self.incus.helper(&binding,"runtime_build",json!({"job_id":artifact,"artifact_id":artifact,"sha256":preset.sha256,"runtime":preset})).await?;
+            }
+            for (index, component) in preset
+                .components
+                .iter()
+                .enumerate()
+                .filter(|_| runtime.is_some())
+            {
+                let component_id = Uuid::from_u128(artifact.as_u128() ^ (index as u128 + 1));
+                let file = self
+                    .store
+                    .root
+                    .join("downloads")
+                    .join(component_id.to_string());
+                self.download(
+                    &component.url,
+                    false,
+                    &component.sha256,
+                    64 * 1024 * 1024,
+                    &file,
+                )
+                .await?;
+                self.incus
+                    .push(
+                        &binding,
+                        &file,
+                        &format!("/var/lib/lkjmc/incoming/{component_id}"),
+                    )
+                    .await?;
+                self.incus.helper(&binding,"runtime_component",json!({"job_id":component_id,"artifact_id":component_id,"sha256":component.sha256,"path":component.path})).await?;
+            }
         }
         self.incus.power(&binding, false).await?;
         Ok(binding)
@@ -695,6 +798,14 @@ impl Worker {
                     observed = Some(instance.clone());
                 }
             }
+            capacity::tenant_vm_count(
+                instances,
+                &bindings.iter().map(|b| b.server_id).collect(),
+                server,
+                self.config
+                    .max_tenant_vms
+                    .unwrap_or(self.config.addresses.len()),
+            )?;
             let usage = capacity::tenant_usage(
                 servers,
                 instances,
@@ -742,7 +853,7 @@ impl Worker {
         capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
         Ok(())
     }
-    async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
+    pub(crate) async fn file_guest(&self, b: &Binding, server: &Value) -> Result<()> {
         if server["inspection"].is_null() {
             // A pre-upgrade guest could auto-start Minecraft on this temporary boot.
             let instance = self.incus.instance(b).await?;
@@ -779,10 +890,21 @@ impl Worker {
         }
     }
     async fn start(&self, b: &Binding, server: &Value) -> Result<()> {
+        let began = Instant::now();
         self.ensure_guest(b, server).await?;
         if b.custom {
             self.upgrade_helper(b).await?;
         }
+        if server["import_state"] == "verified" {
+            self.incus
+                .helper(
+                    b,
+                    "import_release",
+                    json!({"job_id":server["import_job_id"]}),
+                )
+                .await?;
+        }
+
         ensure!(
             server["inspection"].is_null(),
             "Close file inspection before starting Minecraft"
@@ -801,10 +923,42 @@ impl Worker {
                 .helper(b, "inspection_release", json!({}))
                 .await?;
         }
+        if server["settings_revision"].as_i64().unwrap_or(0) > 0 {
+            self.incus
+                .helper(
+                    b,
+                    "settings_apply",
+                    json!({"revision":server["settings_revision"],"settings":server["settings"]}),
+                )
+                .await?;
+        }
         self.incus.helper(b, "start", json!({})).await?;
-        let deadline = Instant::now() + Duration::from_secs(120);
+        let class = server
+            .get("runtime")
+            .filter(|r| !r.is_null())
+            .map(|r| serde_json::from_value::<crate::server_runtime::Runtime>(r.clone()))
+            .transpose()?
+            .map(|r| r.startup)
+            .unwrap_or_default();
+        let deadline = began + Duration::from_secs(class.timeout_seconds());
         loop {
-            if probe::minecraft(b.address).await.is_ok() {
+            let status = self.incus.helper(b, "status", json!({})).await?;
+            let phase = class.state(
+                status["elapsed_seconds"].as_u64().unwrap_or(0),
+                status["active"] == true,
+                helper_ready(&status),
+            );
+            if matches!(
+                phase,
+                crate::server_runtime::StartupState::Failed
+                    | crate::server_runtime::StartupState::TimedOut
+            ) {
+                return Err(StartupFailure(
+                    "Minecraft exited or exceeded its startup deadline; inspect the console logs",
+                )
+                .into());
+            }
+            if (helper_ready(&status) || !b.custom) && probe::minecraft(b.address).await.is_ok() {
                 if b.custom {
                     return Ok(());
                 }
@@ -822,10 +976,9 @@ impl Worker {
                     return Ok(());
                 }
             }
-            ensure!(
-                Instant::now() < deadline,
-                "Minecraftの起動確認を待っています。コンソールログを確認してください。"
-            );
+            if Instant::now() >= deadline {
+                return Err(StartupFailure("Minecraft did not become ready before its startup deadline; inspect the console logs").into());
+            }
             tokio::time::sleep(Duration::from_secs(2)).await;
         }
     }
@@ -839,12 +992,36 @@ impl Worker {
         self.incus.power(b, false).await?;
         Ok(())
     }
-    fn status_result(&self, b: &Binding, state: &str, server: &Value) -> Value {
+    fn create_result(b: &Binding, server: &Value, preset: Option<&crate::config::Preset>) -> Value {
+        // Called only after provisioning has verified the selected preset. Ordinary
+        // start/stop/restore results cannot establish new legacy ingress grants.
+        if server["runtime"].is_null()
+            && let Some(preset) = preset
+        {
+            return Self::status_result(b, "stopped", &json!({"runtime":preset}));
+        }
+        Self::status_result(b, "stopped", server)
+    }
+    fn status_result(b: &Binding, state: &str, server: &Value) -> Value {
         let mut result =
             json!({"effect":"committed","observed":state,"address":format!("{}:25565",b.address)});
         if b.custom {
-            let paper = server["software"] == "paper";
-            result["capabilities"] = json!({"proxy_join":paper,"vanilla_client":paper,"bedrock":paper,"official_progression":false,"isolated_vm":true,"java":self.config.presets.iter().find(|p|server["software"]==p.software&&server["version"]==p.version).map(|p|p.java).unwrap_or(25)});
+            if let Ok(runtime) =
+                serde_json::from_value::<crate::server_runtime::Runtime>(server["runtime"].clone())
+            {
+                let mut capabilities = runtime.capabilities();
+                // Keep mutable owner metadata and the ingress allocation in Core.
+                for key in ["description", "category", "modpack", "direct_address"] {
+                    capabilities.as_object_mut().unwrap().remove(key);
+                }
+                result["capabilities"] = capabilities;
+            } else if server["runtime"].is_null() {
+                // Pre-descriptor guests keep their already verified ingress flags.
+                // A missing descriptor is not evidence that their proxy setup changed.
+                result["capabilities"] = json!({"official_progression":false,"isolated_vm":true});
+            } else {
+                result["capabilities"] = json!({"proxy_join":false,"vanilla_client":false,"bedrock":false,"official_progression":false,"isolated_vm":true});
+            }
         }
         result
     }
@@ -862,10 +1039,12 @@ impl Worker {
         if checkpoint.exists() {
             let previous: Value = serde_json::from_slice(&std::fs::read(&checkpoint)?)?;
             if previous.get("result").is_some() {
+                let mut result = previous["result"].clone();
                 if previous["resume"] == true && self.should_resume(b.server_id).await? {
                     self.start(b, server).await?;
+                    result["resumed_settings_revision"] = server["settings_revision"].clone();
                 }
-                return Ok(previous["result"].clone());
+                return Ok(result);
             }
         }
         let resume = if checkpoint.exists() {
@@ -878,13 +1057,17 @@ impl Worker {
             value
         };
         self.stop(b).await?;
-        let result = self.export(b, backup).await?;
+        let mut result = self
+            .export(b, backup, server["backup_limit_mib"].as_u64())
+            .await?;
+        result["configuration"] = json!({"name":server["name"],"software":server["software"],"version":server["version"],"runtime":server["runtime"],"capabilities":crate::server_runtime::legacy_ingress_capabilities(&server["capabilities"]),"memory_mib":server["memory_mib"],"cpu_millis":server["cpu_millis"],"storage_mib":server["storage_mib"],"settings":server.get("settings").cloned().unwrap_or(json!({})),"settings_revision":server["settings_revision"].as_i64().unwrap_or(0),"settings_applied_revision":server["settings_applied_revision"].as_i64().unwrap_or(0)});
         atomic(
             &checkpoint,
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,
         )?;
         if resume && self.should_resume(b.server_id).await? {
             self.start(b, server).await?;
+            result["resumed_settings_revision"] = server["settings_revision"].clone();
         }
         Ok(result)
     }
@@ -918,7 +1101,7 @@ impl Worker {
             .download(url, internal, expected, limit, path)
             .await
     }
-    async fn export(&self, b: &Binding, backup: Uuid) -> Result<Value> {
+    async fn export(&self, b: &Binding, backup: Uuid, allowance_mib: Option<u64>) -> Result<Value> {
         ensure!(
             self.incus.instance(b).await?["status"] == "Stopped",
             "VM must remain stopped throughout export"
@@ -977,7 +1160,9 @@ impl Worker {
                 self.config.pool_free_reserve_mib,
                 2 * (disk + 1024 * u128::from(MIB)),
             )?;
-            let limit = capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let available =
+                capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+            let limit = capacity::backup_limit(allowance_mib, available)?;
             self.incus.export(b, &temporary, limit).await?;
             File::open(&temporary)?.sync_all()?;
             std::fs::rename(temporary, &archive)?;
@@ -1049,7 +1234,7 @@ impl Worker {
                     .join(format!("{backup}.dump")),
             )
             .await?;
-            let world = self.export(b, backup).await?;
+            let world = self.export(b, backup, None).await?;
             checkpoint["result"] = json!({"effect":"committed","verified":true,"backup_id":backup,"database":database,"world":world,"consistency":"stopped-world-and-frozen-official-state","restore_tested":false});
             // Both artifacts and this receipt are durable before Core can unfreeze.
             atomic(&path, &serde_json::to_vec(&checkpoint)?)?;
@@ -1142,6 +1327,145 @@ impl Worker {
             json!({"effect":"committed","backup_id":id,"server_id":b.server_id,"host_deleted":true,"database_deleted":true}),
         )
     }
+    async fn delete_server(&self, job: &Value, server: &Value, management: Value) -> Result<Value> {
+        let job_id = uid(job, "id")?;
+        let server_id = uid(server, "id")?;
+        ensure!(
+            server["kind"] == "custom"
+                && server["desired"] == "stopped"
+                && server["delete_job_id"] == job["id"],
+            "Deletion target changed"
+        );
+        let saved = self.store.read::<Value>("deletions", server_id)?;
+        let binding = if let Some(saved) = &saved {
+            ensure!(
+                saved["job_id"] == job["id"],
+                "Another deletion owns this guest"
+            );
+            serde_json::from_value::<Binding>(saved["binding"].clone())?
+        } else {
+            self.binding(server_id)?
+        };
+        ensure!(
+            binding.custom && binding.server_id == server_id,
+            "Only the owned tenant guest can be deleted"
+        );
+        let inventory = self
+            .incus
+            .json(&binding.project, &["list".into(), "--format=json".into()])
+            .await?;
+        let instance = inventory
+            .as_array()
+            .context("Invalid Incus inventory")?
+            .iter()
+            .find(|v| v["name"] == binding.instance);
+        if let Some(instance) = instance {
+            self.incus.verify(&binding, instance)?;
+        }
+        let attempt = crate::management::Attempt::prepare(
+            &self.store,
+            management,
+            job,
+            server,
+            json!({"inventory":inventory,"binding":binding}),
+        )
+        .await?;
+        let prepared = if let Some(saved) = saved {
+            saved
+        } else {
+            ensure!(
+                instance.is_some(),
+                "Absent guest has no durable deletion intent; reconcile before proceeding"
+            );
+            self.stop(&binding).await?;
+            let backup = if job["payload"]["skip_backup"] == true {
+                Value::Null
+            } else {
+                self.backup(job, &binding, server).await?
+            };
+            let saved = json!({"job_id":job_id,"binding":binding,"backup":backup});
+            self.store.write("deletions", server_id, &saved)?;
+            saved
+        };
+        if job["payload"]["skip_backup"] != true {
+            let id = uid(&job["payload"], "backup_id")?;
+            let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
+            ensure!(
+                prepared["backup"]["verified"] == true
+                    && prepared["backup"]["backup_id"] == json!(id)
+                    && file_hash(&archive).await? == string(&prepared["backup"], "sha256")?,
+                "Final backup is not verified"
+            );
+        }
+        if instance.is_some() {
+            self.stop(&binding).await?;
+            self.incus
+                .verify(&binding, &self.incus.instance(&binding).await?)?;
+            self.incus
+                .run(
+                    &binding.project,
+                    &["delete".into(), binding.instance.clone()],
+                    None,
+                )
+                .await?;
+        }
+        let after = self
+            .incus
+            .json(&binding.project, &["list".into(), "--format=json".into()])
+            .await?;
+        ensure!(
+            !after
+                .as_array()
+                .context("Invalid Incus inventory")?
+                .iter()
+                .any(|v| v["name"] == binding.instance
+                    || v["expanded_config"]["user.lkjmc.server-id"] == json!(server_id)),
+            "Guest resources remain after deletion"
+        );
+        for group in ["bindings", "inspections"] {
+            let path = self
+                .store
+                .root
+                .join(group)
+                .join(format!("{server_id}.json"));
+            match std::fs::remove_file(path) {
+                Ok(()) => File::open(self.store.root.join(group))?.sync_all()?,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => (),
+                Err(error) => return Err(error.into()),
+            }
+        }
+        let result = json!({"effect":"committed","deleted":true,"server_id":server_id,"observed":"stopped","backup":prepared["backup"]});
+        attempt.finish(&self.store, &result).await?;
+        self.store.write(
+            "jobs",
+            job_id,
+            &json!({"phase":"committed","result":result}),
+        )?;
+        Ok(result)
+    }
+    async fn restore_binding(&self, server: &Value) -> Result<Binding> {
+        self.capacity(server, true).await?;
+        let id = uid(server, "id")?;
+        if let Some(binding) = self.store.read::<Binding>("bindings", id)? {
+            return Ok(binding);
+        }
+        let bindings = self.store.all::<Binding>("bindings")?;
+        let address = *self
+            .config
+            .addresses
+            .iter()
+            .find(|address| !bindings.iter().any(|b| b.address == **address))
+            .context("No restore address available")?;
+        let binding = Binding {
+            server_id: id,
+            project: self.config.tenant_project.clone(),
+            instance: format!("lkjmc-server-{id}"),
+            address,
+            custom: true,
+        };
+        self.store.write("bindings", id, &binding)?;
+        Ok(binding)
+    }
     async fn restore(
         &self,
         job: &Value,
@@ -1150,31 +1474,111 @@ impl Worker {
         backup: &Value,
     ) -> Result<Value> {
         ensure!(
-            b.custom && server["desired"] == "stopped" && server["observed"] == "stopped",
-            "停止済みの個人サーバーだけを復元できます。"
+            b.custom && server["desired"] == "stopped" && server["import_state"] != "pending",
+            "Restore requires a separate stopped tenant"
         );
         let id = uid(&job["payload"], "backup_id")?;
+        let source = uid(&job["payload"], "source_server_id")?;
+        ensure!(
+            source != b.server_id && backup["manifest"]["server_id"] == json!(source),
+            "Restore must not overwrite its source"
+        );
         let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
         ensure!(
-            backup["manifest"]["server_id"] == b.server_id.to_string()
-                && file_hash(&archive).await? == string(&backup["manifest"], "sha256")?,
-            "Backup identity or hash does not match"
+            file_hash(&archive).await? == string(&backup["manifest"], "sha256")?,
+            "Backup hash does not match"
         );
-        self.stop(b).await?;
-        self.incus
-            .run(
-                &b.project,
-                &[
-                    "snapshot".into(),
-                    "restore".into(),
-                    b.instance.clone(),
-                    format!("b-{id}"),
-                ],
-                None,
-            )
+        let intent = json!({"job_id":job["id"],"backup_id":id,"sha256":backup["manifest"]["sha256"],"binding":b});
+        let saved = self.store.read::<Value>("restores", b.server_id)?;
+        if let Some(saved) = &saved {
+            ensure!(*saved == intent, "Restore intent changed");
+        }
+        let all = self
+            .incus
+            .json(&b.project, &["list".into(), "--format=json".into()])
             .await?;
-        self.incus.verify(b, &self.incus.instance(b).await?)?;
-        Ok(self.status_result(b, "stopped", server))
+        let existing = all
+            .as_array()
+            .context("Invalid Incus inventory")?
+            .iter()
+            .find(|v| v["name"] == b.instance);
+        if let Some(existing) = existing {
+            ensure!(
+                saved.is_some()
+                    && existing["expanded_config"]["user.lkjmc.restore-job"] == job["id"],
+                "Existing guest is not owned by this restore"
+            );
+            self.incus.verify(b, existing)?;
+        } else {
+            if saved.is_none() {
+                self.store.write("restores", b.server_id, &intent)?;
+            }
+            let raw = b.server_id.as_bytes();
+            let mac = format!(
+                "02:{:02x}:{:02x}:{:02x}:{:02x}:{:02x}",
+                raw[0], raw[1], raw[2], raw[3], raw[4]
+            );
+            self.incus
+                .run(
+                    &b.project,
+                    &[
+                        "import".into(),
+                        archive.to_string_lossy().into_owned(),
+                        b.instance.clone(),
+                        "--storage".into(),
+                        self.config.storage_pool.clone(),
+                        "--config".into(),
+                        format!("user.lkjmc.server-id={}", b.server_id),
+                        "--config".into(),
+                        format!(
+                            "user.lkjmc.restore-job={}",
+                            job["id"].as_str().context("Missing restore job")?
+                        ),
+                        "--config".into(),
+                        "boot.autostart=false".into(),
+                        "--device".into(),
+                        format!("eth0,ipv4.address={}", b.address),
+                        "--device".into(),
+                        format!("eth0,hwaddr={mac}"),
+                    ],
+                    None,
+                )
+                .await?;
+        }
+        let restored = self.incus.instance(b).await?;
+        self.incus.verify(b, &restored)?;
+        // This root-managed marker is published only after the helper upgrade
+        // disables autostart. Historical hashes are valid for a restore boot;
+        // the helper bytes will be upgraded before any reconciliation call.
+        ensure!(
+            restored["expanded_config"]["user.lkjmc.inspection-helper"]
+                .as_str()
+                .is_some_and(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit())),
+            "Restore reconciliation requires a disabled-autostart guest snapshot"
+        );
+        // A retry may find our temporary inspection boot still running.
+        self.incus.power(b, false).await?;
+        // A snapshot can contain an older verified import's start barrier while
+        // Core references a later import. Reconcile the snapshot's own receipt
+        // only here, under the authorized restore, never during ordinary start.
+        let reconciled = async {
+            self.ensure_guest(b, server).await?;
+            self.upgrade_helper(b).await?;
+            self.incus.helper(b, "inspection_ready", json!({})).await?;
+            self.incus
+                .helper(b, "import_restore_release", json!({}))
+                .await?;
+            Ok::<(), anyhow::Error>(())
+        }
+        .await;
+        self.incus.power(b, false).await?;
+        reconciled?;
+        let mut result = Self::status_result(b, "stopped", server);
+        result["server_id"] = json!(b.server_id);
+        result["source_server_id"] = json!(source);
+        result["backup_id"] = json!(id);
+        result["restored_new"] = json!(true);
+        Ok(result)
     }
     pub async fn observe(&self) -> Result<()> {
         let mut bindings = self.store.all::<Binding>("bindings")?;
@@ -1222,7 +1626,13 @@ impl Worker {
                     .helper(&b, "inspection_ready", json!({}))
                     .await
                     .is_ok();
-            self.client.request("/internal/v1/observations",Some(json!({"server_id":b.server_id,"machine_observed":machine,"observed":if ping.is_some(){"running"}else if running && !stopped_guest{"starting"}else{"stopped"},"players":players,"metrics":{"instance":b.instance,"isolated_vm":b.custom,"minecraft_status":ping,"memory":instance["state"]["memory"],"cpu":instance["state"]["cpu"]}}))).await?;
+            let game = if running && !stopped_guest {
+                self.incus.helper(&b, "status", json!({})).await.ok()
+            } else {
+                None
+            };
+            let observed = runtime_observed(running, stopped_guest, ping.is_some(), game.as_ref());
+            self.client.request("/internal/v1/observations",Some(json!({"server_id":b.server_id,"machine_observed":machine,"observed":observed,"players":players,"metrics":{"instance":b.instance,"isolated_vm":b.custom,"minecraft_status":ping,"memory":instance["state"]["memory"],"cpu":instance["state"]["cpu"]}}))).await?;
         }
         Ok(())
     }
@@ -1244,6 +1654,10 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .as_str()
         .with_context(|| format!("Missing {key}"))
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod regression_tests;
 
 #[cfg(test)]
 mod lease_tests {
@@ -1301,7 +1715,7 @@ else: raise Exception('Read lane attempted a VM mutation')
         let core = tokio::spawn(async move {
             let (mut stream, _) = listener.accept().await.unwrap();
             let mut request = [0; 8192];
-            stream.read(&mut request).await.unwrap();
+            assert!(stream.read(&mut request).await.unwrap() > 0);
             stream
                 .write_all(
                     format!(
@@ -1426,5 +1840,163 @@ else: raise Exception('Read lane attempted a VM mutation')
             .await;
         // Read/observation tasks have no effect lease and retain their own bounds.
         assert!(check_effect_lease().is_ok());
+    }
+}
+
+/// Old helpers, and upgraded helpers serving an old runner, have no readiness
+/// signal. Require an active service plus a Minecraft ping during that transition.
+/// An explicit false from a new runner must never take this compatibility path.
+fn helper_ready(status: &Value) -> bool {
+    status["active"] == true && (status["ready"] == true || status["ready"].is_null())
+}
+
+/// New runners need both their readiness marker and a Minecraft ping.
+fn runtime_observed(
+    vm_running: bool,
+    inspecting: bool,
+    ping: bool,
+    game: Option<&Value>,
+) -> &'static str {
+    if !vm_running || inspecting {
+        "stopped"
+    } else if ping && game.is_some_and(helper_ready) {
+        "running"
+    } else if game.is_some_and(|s| s["active"] == true) {
+        "starting"
+    } else if game.is_some_and(|s| s["failed"] == true) {
+        "error"
+    } else {
+        "unknown"
+    }
+}
+#[cfg(test)]
+mod runtime_state_tests {
+    use super::*;
+    #[test]
+    fn readiness_survives_helper_and_runner_upgrade_without_skipping_new_markers() {
+        for status in [json!({"active":true}), json!({"active":true,"ready":null})] {
+            assert_eq!(
+                runtime_observed(true, false, true, Some(&status)),
+                "running"
+            );
+            assert_eq!(
+                runtime_observed(true, false, false, Some(&status)),
+                "starting"
+            );
+        }
+        for status in [
+            json!({"active":true,"ready":false}),
+            json!({"active":false,"ready":true}),
+            json!({"active":false}),
+        ] {
+            assert_ne!(
+                runtime_observed(true, false, true, Some(&status)),
+                "running"
+            );
+            assert!(!helper_ready(&status));
+        }
+        assert_eq!(runtime_observed(true, false, true, None), "unknown");
+        assert_eq!(
+            runtime_observed(
+                true,
+                false,
+                true,
+                Some(&json!({"active":true,"ready":true}))
+            ),
+            "running"
+        );
+    }
+
+    #[test]
+    fn legacy_create_with_empty_capabilities_establishes_verified_java_ingress() {
+        let binding = Binding {
+            server_id: Uuid::new_v4(),
+            project: "fixture".into(),
+            instance: "fixture".into(),
+            address: "127.0.0.1".parse().unwrap(),
+            custom: true,
+        };
+        let preset = serde_json::from_str::<Vec<crate::config::Preset>>(include_str!(
+            "../../../ops/server-runtimes.lock.json"
+        ))
+        .unwrap()
+        .into_iter()
+        .find(|r| r.software == "paper")
+        .unwrap();
+        let server = json!({"software":"paper","runtime":null,"capabilities":{}});
+        let result = Worker::create_result(&binding, &server, Some(&preset));
+        assert_eq!(result["capabilities"]["proxy_join"], true);
+        assert_eq!(result["capabilities"]["vanilla_client"], true);
+        assert_eq!(result["capabilities"]["bedrock"], false);
+        // Starting an unprovisioned guest or creating a custom jar cannot grant ingress.
+        for result in [
+            Worker::status_result(&binding, "running", &server),
+            Worker::create_result(&binding, &server, None),
+        ] {
+            assert!(result["capabilities"]["proxy_join"].is_null());
+        }
+    }
+
+    #[test]
+    fn legacy_status_results_preserve_verified_capabilities_without_granting_new_ones() {
+        let binding = Binding {
+            server_id: Uuid::new_v4(),
+            project: "fixture".into(),
+            instance: "fixture".into(),
+            address: "127.0.0.1".parse().unwrap(),
+            custom: true,
+        };
+        for state in ["running", "stopped"] {
+            for verified in [true, false] {
+                let server = json!({"software":"paper","runtime":null,"capabilities":{
+                    "proxy_join":verified,"vanilla_client":verified,"bedrock":verified,"description":"Owner text"
+                }});
+                let result = Worker::status_result(&binding, state, &server);
+                let mut merged = server["capabilities"].clone();
+                for (key, value) in result["capabilities"].as_object().unwrap() {
+                    merged[key] = value.clone();
+                }
+                for key in ["proxy_join", "vanilla_client", "bedrock"] {
+                    assert_eq!(merged[key], verified);
+                }
+                assert_eq!(merged["description"], "Owner text");
+                assert_eq!(merged["official_progression"], false);
+            }
+        }
+        let invalid = Worker::status_result(&binding, "running", &json!({"runtime":{}}));
+        assert_eq!(invalid["capabilities"]["proxy_join"], false);
+        let catalog: Vec<crate::server_runtime::Runtime> =
+            serde_json::from_str(include_str!("../../../ops/server-runtimes.lock.json")).unwrap();
+        for runtime in catalog {
+            let result = Worker::status_result(&binding, "running", &json!({"runtime":runtime}));
+            assert_eq!(
+                result["capabilities"]["proxy_join"],
+                runtime.capabilities()["proxy_join"]
+            );
+        }
+    }
+
+    #[test]
+    fn startup_readiness_and_failure_are_distinct() {
+        assert_eq!(runtime_observed(false, false, false, None), "stopped");
+        assert_eq!(runtime_observed(true, true, false, None), "stopped");
+        assert_eq!(
+            runtime_observed(true, false, false, Some(&json!({"active":true}))),
+            "starting"
+        );
+        assert_eq!(
+            runtime_observed(true, false, true, Some(&json!({"active":true}))),
+            "running"
+        );
+        assert_eq!(
+            runtime_observed(
+                true,
+                false,
+                false,
+                Some(&json!({"active":false,"failed":true}))
+            ),
+            "error"
+        );
+        assert_eq!(runtime_observed(true, false, false, None), "unknown");
     }
 }

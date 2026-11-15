@@ -349,8 +349,7 @@ public final class SpawnPolicy implements Listener {
         player.hidePlayer(ctx.plugin(), other);
         other.hidePlayer(ctx.plugin(), player);
       }
-    player.sendMessage(
-        ctx.text(
+    player.sendMessage(ctx.say(
             player.getUniqueId(),
             "text.preparing_a_safe_starting_area_you_are_alone_in_this_waiting_area"));
   }
@@ -602,8 +601,7 @@ public final class SpawnPolicy implements Listener {
                   Player player = Bukkit.getPlayer(nativeId);
                   if (player != null && player.getWorld().equals(holding)) {
                     teleport(player, target);
-                    player.sendMessage(
-                        ctx.text(
+                    player.sendMessage(ctx.say(
                             player.getUniqueId(),
                             "text.you_have_arrived_at_your_first_starting_point"));
                   }
@@ -780,8 +778,7 @@ public final class SpawnPolicy implements Listener {
 
   private void failClosed(Player player, Exception e) {
     ctx.plugin().getLogger().severe("Spawn state failure: " + e.getMessage());
-    player.kick(
-        ctx.text(
+    player.kick(ctx.screen(
             player.getUniqueId(),
             "text.your_starting_point_could_not_be_saved_safely_contact_a_467d6c65c9"));
   }

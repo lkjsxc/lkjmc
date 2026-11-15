@@ -17,6 +17,37 @@ import {
   type FormEvent,
 } from "react";
 import { api, type Data, states } from "./api";
+import { setTheme, useTheme, type Theme } from "./theme";
+
+/** Appearance is stored on this device only. */
+export function ThemePicker() {
+  const theme = useTheme();
+  const choices: [Theme, string][] = [
+    ["system", t("text.match_device")],
+    ["light", t("text.light")],
+    ["dark", t("text.dark")],
+  ];
+  return (
+    <fieldset className="theme-picker">
+      <legend>{t("text.appearance")}</legend>
+      <div className="tabs" role="radiogroup" aria-label={t("text.appearance")}>
+        {choices.map(([value, label]) => (
+          <button
+            key={value}
+            type="button"
+            role="radio"
+            aria-checked={theme === value}
+            aria-pressed={theme === value}
+            onClick={() => setTheme(value)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <small>{t("text.saved_on_this_device_only")}</small>
+    </fieldset>
+  );
+}
 
 export function Icon({ name }: { name: string }) {
   const paths: Record<string, ReactNode> = {
@@ -128,24 +159,96 @@ export function Status({ value }: { value: string }) {
     </span>
   );
 }
+/** An address people type into Minecraft, with one obvious way to copy it.
+ * The button confirms in place; when the clipboard is unavailable the address
+ * is selected so it can still be copied by hand. */
+export function CopyAddress({
+  value,
+  label = t("text.copy"),
+  size = "normal",
+  primary = false,
+  onCopied,
+}: {
+  value: string;
+  label?: string;
+  size?: "normal" | "large";
+  primary?: boolean;
+  onCopied?: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const code = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2500);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const copy = () => {
+    const done = () => {
+      setCopied(true);
+      onCopied?.();
+    };
+    const select = () => {
+      const selection = window.getSelection();
+      if (!selection || !code.current) return;
+      selection.removeAllRanges();
+      const range = document.createRange();
+      range.selectNodeContents(code.current);
+      selection.addRange(range);
+    };
+    try {
+      navigator.clipboard.writeText(value).then(done, select);
+    } catch {
+      select();
+    }
+  };
+  return (
+    <span className={`copy-address ${size === "large" ? "large" : ""}`}>
+      <code ref={code}>{value}</code>
+      <button
+        type="button"
+        className={primary ? "primary" : undefined}
+        onClick={copy}
+      >
+        <span aria-live="polite">{copied ? t("join.copied") : label}</span>
+      </button>
+    </span>
+  );
+}
+/** "Needs mods" always travels with its plain-language meaning. */
+export function ModsTag() {
+  return (
+    <span className="tag mods" title={t("join.mods_help")}>
+      {t("text.mods_required")}
+      <span className="sr-only">. {t("join.mods_help")}</span>
+    </span>
+  );
+}
 export function Empty({ children }: { children: ReactNode }) {
   return <div className="empty">{children}</div>;
 }
+/** `quiet` keeps the heading for assistive technology when the selected tab
+ * directly above already shows the same words. */
 export function Card({
   title,
   children,
   action,
+  quiet = false,
 }: {
   title: string;
   children: ReactNode;
   action?: ReactNode;
+  quiet?: boolean;
 }) {
   return (
     <section className="card">
-      <div className="card-head">
-        <h2>{title}</h2>
-        {action}
-      </div>
+      {quiet && !action ? (
+        <h2 className="sr-only">{title}</h2>
+      ) : (
+        <div className="card-head">
+          <h2>{title}</h2>
+          {action}
+        </div>
+      )}
       {children}
     </section>
   );

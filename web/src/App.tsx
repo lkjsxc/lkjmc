@@ -39,7 +39,7 @@ import {
   type Me,
   type Data,
 } from "./api";
-import { Icon, Modal, ActionForm, Status, type Field } from "./ui";
+import { CopyAddress, Icon, Modal, ActionForm, Status, type Field } from "./ui";
 import { Timeline } from "./timeline";
 import {
   PlayHub,
@@ -69,6 +69,7 @@ import {
   type Route,
 } from "./routes";
 import { ManagedList, CreateServer, AdminHome, PageNavigation } from "./pages";
+import { joinProfile, loaderName } from "./serverProfile";
 import { Inbox, Social, Life, Market, Settings, Admin } from "./views";
 
 type DialogSpec = {
@@ -100,6 +101,8 @@ type Context = {
   go: (page: string) => void;
   showJob: (id: string, hint?: Data) => void;
   showNotice: (notice: Data) => void;
+  copyAddress: () => void;
+  showToast: (text: string | SystemMessage) => void;
   jobs: Data[];
   isWorking: (type: string, values?: Data) => boolean;
   panelsVisible: boolean;
@@ -213,8 +216,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
   const route = resolveRoute(page);
   // Directory navigation changes the file selection, not the authorized server
   // resource. Keeping this key stable preserves drafts and file-read lifetimes.
-  const resourceKey =
-    route.section === "manage-files" ? page.split("?")[0] : page;
+  const resourceKey = ["manage-files", "manage-settings"].includes(
+    route.section,
+  )
+    ? page.split("?")[0]
+    : page;
   const menuButton = useRef<HTMLButtonElement>(null);
   const sidebar = useRef<HTMLElement>(null);
   const [compact, setCompact] = useState(
@@ -665,6 +671,22 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
   useEffect(() => {
     document.getElementById("page-title")?.focus({ preventScroll: true });
   }, [route.path.split("?")[0]]);
+  useEffect(() => {
+    // Keep the current tab visible in horizontally scrolling tab bars.
+    for (const tab of document.querySelectorAll<HTMLElement>(
+      ".section-nav [aria-current=page], .task-tabs [aria-current=page], .people-tabs [aria-current=page]",
+    )) {
+      const bar = tab.parentElement!;
+      if (bar.scrollWidth > bar.clientWidth)
+        bar.scrollLeft =
+          bar.scrollLeft +
+          tab.getBoundingClientRect().left -
+          bar.getBoundingClientRect().left -
+          bar.clientLeft -
+          bar.clientWidth / 2 +
+          tab.getBoundingClientRect().width / 2;
+    }
+  }, [route.path, !!data, data?.server?.can_administer]);
   const section = route.area;
   const available = pages.filter(
     (p) => p.id !== "admin" || me.account.administrator,
@@ -688,6 +710,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
     panelsVisible: !dialog && !jobDetail && !noticeDetail && !menu,
     showJob: (id, hint) => setJobDetail({ id, hint }),
     showNotice: setNoticeDetail,
+    copyAddress,
+    showToast: (value) => {
+      setToastDetail(null);
+      setToast(value);
+    },
   };
   const components: Record<string, ReactNode> = {
     "play-hub": <PlayHub data={data ?? {}} />,
@@ -720,6 +747,18 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
     "admin-home": <AdminHome data={data ?? {}} />,
   };
   const children = childPages(route, data?.server);
+  function copyAddress() {
+    navigator.clipboard
+      .writeText(me.game_address ?? "")
+      .then(() => {
+        setToastDetail(null);
+        setToast(message("text.server_address_copied"));
+      })
+      .catch(() => {
+        setToastDetail(null);
+        setToast(me.game_address ?? "");
+      });
+  }
   return (
     <AppContext.Provider value={context}>
       <a
@@ -774,6 +813,9 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                 </a>
               ))}
           </nav>
+          <p className="nav-label" aria-hidden="true">
+            {t("text.manage")}
+          </p>
           <nav
             className="workspace-navigation"
             aria-label={t("text.workspaces")}
@@ -792,6 +834,18 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                 </a>
               ))}
           </nav>
+          {me.game_address && (
+            <div className="sidebar-address">
+              <small>{t("text.server_address")}</small>
+              <button
+                aria-label={t("text.copy_server_address_0", me.game_address)}
+                onClick={copyAddress}
+              >
+                <span>{me.game_address}</span>
+                <span aria-hidden="true">{t("text.copy")}</span>
+              </button>
+            </div>
+          )}
           <a
             className="sidebar-foot"
             href="#/account"
@@ -827,18 +881,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
             <button
               className="connection"
               disabled={!me.game_address}
-              onClick={() =>
-                navigator.clipboard
-                  .writeText(me.game_address ?? "")
-                  .then(() => {
-                    setToastDetail(null);
-                    setToast(message("text.server_address_copied"));
-                  })
-                  .catch(() => {
-                    setToastDetail(null);
-                    setToast(me.game_address ?? "");
-                  })
-              }
+              onClick={copyAddress}
             >
               <span className="connection-dot" />
               {me.game_address ?? t("text.connection_unavailable")}
@@ -857,19 +900,24 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                 <div className="hosting-identity">
                   <div className="hosting-identity-main">
                     <span>
-                      {data.server.software} {data.server.version}
+                      {joinProfile(data.server).loader ??
+                        loaderName(data.server.software)}{" "}
+                      {data.server.version}
                     </span>
+                    <span>{joinProfile(data.server).editions}</span>
                   </div>
-                  <div className="hosting-identity-status">
-                    <HostingRuntimeBadge server={data.server} />
-                  </div>
+                  {route.section !== "manage-overview" && (
+                    <div className="hosting-identity-status">
+                      <HostingRuntimeBadge server={data.server} />
+                    </div>
+                  )}
                 </div>
               )}
             <h1 className="sr-only" tabIndex={-1} id="page-title">
               {current.name}
             </h1>
             {route.area === "people" && <PeopleNavigation />}
-            {children.length > 0 && (
+            {children.length > 1 && (
               <nav className="section-nav" aria-label={t("text.page_menu")}>
                 {children.map((child) => (
                   <a
@@ -878,7 +926,11 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
                     aria-current={
                       route.path.split("?")[0] === child.path ||
                       (route.component === "expeditions" &&
-                        child.path === "/worlds/" + route.id + "/expeditions")
+                        child.path ===
+                          "/worlds/" + route.id + "/expeditions") ||
+                      (route.area === "people" &&
+                        route.path.split("?")[0] === "/people" &&
+                        child.path === "/people/friends")
                         ? "page"
                         : undefined
                     }
@@ -1108,7 +1160,7 @@ function Landing({ error }: { error: string }) {
         <LanguagePicker />
       </header>
       <main>
-        <div>
+        <div className="landing-card">
           <span className="pill">{t("text.a_place_to_play_together")}</span>
           <h1>{t("text.a_world_is_better_with_people")}</h1>
           <p className="lead">
@@ -1130,10 +1182,14 @@ function Landing({ error }: { error: string }) {
               </p>
             )}
             {address && (
-              <div>
+              <div className="landing-address">
                 <small>{t("text.minecraft_address")}</small>
-                <code>{address}</code>
-                <small>Java · Bedrock</small>
+                <CopyAddress value={address} size="large" />
+                <small>
+                  {t(
+                    "text.in_minecraft_add_a_server_with_this_address_and_join_it",
+                  )}
+                </small>
               </div>
             )}
           </div>
@@ -1142,12 +1198,6 @@ function Landing({ error }: { error: string }) {
               {error}
             </p>
           )}
-        </div>
-        <div className="world-art world-art-official" aria-hidden="true">
-          <span className="world-orbit" />
-          <span className="block block-one" />
-          <span className="block block-two" />
-          <span className="block block-three" />
         </div>
       </main>
     </div>
