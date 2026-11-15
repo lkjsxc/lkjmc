@@ -244,7 +244,7 @@ export function resolveRoute(raw: string): Route {
         backups: "text.backups",
         members: "text.members",
         settings: "text.settings",
-        import: "hosting.import_title",
+        import: "hosting.import_tab",
       };
       const section = fourth ?? "overview";
       if (names[section])
@@ -368,7 +368,7 @@ export function childPages(
               ["backups", "text.backups"],
               ["members", "text.members"],
               ["settings", "text.settings"],
-              ["import", "hosting.import_title"],
+              ["import", "hosting.import_tab"],
             ]
           : []),
       ];

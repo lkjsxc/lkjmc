@@ -43,7 +43,8 @@ test("category badges localize every Core category and follow live language chan
     ["minigames", "Minigames", "ミニゲーム"],
     ["modded", "Modded", "MOD入り"],
     ["community", "Community", "コミュニティ"],
-    ["other", "Other worlds", "その他のワールド"],
+    // "Other" says nothing about a world, so its card ends on the software.
+    ["other", "Plugins", "プラグイン"],
   ];
   const description = "Player-authored survival / 日本語の紹介";
   state.worlds = categories.map(([category], index) => ({
@@ -133,7 +134,7 @@ test("hosting loader labels and startup hints follow the sanitized listing", asy
   await expect(
     page.locator(".hosting-identity-main > span").first(),
   ).toContainText("Paper");
-  await expect(page.locator(".status-summary .notice")).toContainText(
+  await expect(page.locator(".status-summary p")).toContainText(
     "Large worlds can take a few minutes to start.",
   );
   state.server.listing = modded;
@@ -142,7 +143,7 @@ test("hosting loader labels and startup hints follow the sanitized listing", asy
   await expect(
     page.locator(".hosting-identity-main > span").first(),
   ).toContainText("NeoForge");
-  await expect(page.locator(".status-summary .notice")).toContainText(
+  await expect(page.locator(".status-summary p")).toContainText(
     "Modded worlds often take several minutes to start.",
   );
   await page.goto(url("/hosting/servers"));
@@ -176,8 +177,24 @@ test("modded worlds tell players exactly how to join", async ({
   await expect(join.locator(".join-steps li")).toHaveText([
     "Install NeoForge 21.1.77 for Minecraft 1.21.1.",
     "Install the modpack. Get the modpack",
-    "Add this proxy address in Multiplayer and join this world directly with your modded profile.",
+    "Start Minecraft with that modpack, open Multiplayer, add this address and join.",
   ]);
+  await expect(join).toContainText(
+    "This world uses mods. The normal game cannot join it",
+  );
+  await expect(join).toContainText("Prism Launcher");
+  // The address is the first thing in the card, with its copy button.
+  await expect(join.locator(".join-address code")).toHaveText(
+    "mods.example.test",
+  );
+  // "Needs mods" carries its meaning; "Modded" is not repeated beside it.
+  await page.goto(url("/worlds"));
+  await expect(card.locator(".tag.mods")).toHaveAttribute(
+    "title",
+    "Players install this world's mods before they can join.",
+  );
+  await expect(card.locator(".world-tags")).not.toContainText("Modded");
+  await card.click();
   await join.getByRole("button", { name: "Copy Minecraft address" }).click();
   await expect
     .poll(() => page.evaluate(() => (window as any).__copied))
@@ -222,8 +239,18 @@ test("Play leads with the address and the next step", async ({
   await page.goto(url("/play"));
   const panel = page.locator(".connect-panel");
   await expect(panel.locator("code")).toHaveText("example.test:25591");
-  await expect(panel).toContainText(
-    "In Minecraft, add a server with this address and join it.",
+  // Steps for each edition that can join, with the host alone for Bedrock.
+  await expect(panel.locator(".join-editions h3")).toHaveText([
+    "Java (computer)",
+    "Bedrock (phone, tablet)",
+  ]);
+  await expect(panel.locator(".join-steps").first().locator("li")).toHaveText([
+    "Open Minecraft: Java Edition.",
+    "Choose Multiplayer, then Add Server.",
+    "Paste the address into Server Address and join.",
+  ]);
+  await expect(panel.locator(".join-steps").nth(1)).toContainText(
+    "Enter example.test as the server address and keep the default port.",
   );
   await expect(
     panel.getByRole("link", { name: "Link a game account" }),
@@ -455,18 +482,25 @@ test("creation offers every pinned runtime and carries its exact build into impo
       ),
     ).toHaveCount(1);
   await software.selectOption("fabric/1.19.4/0.19.3");
-  await expect(
-    page.getByText("This runtime uses server-side mods.", { exact: false }),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Players need the same Minecraft version", { exact: false }),
-  ).toHaveCount(0);
+  const help = page.locator(".hosting-form-section .field-help").first();
+  await expect(help).toContainText(
+    "These mods run on the server only. Friends join with the normal game.",
+  );
   await software.selectOption("forge/1.20.1/47.4.10");
-  await expect(
-    page.getByText("Players need the same Minecraft version", { exact: false }),
-  ).toBeVisible();
+  await expect(help).toHaveText(
+    "For large modpacks. Everyone who joins installs the same modpack.",
+  );
+  await software.selectOption("paper/1.21.11/116");
+  await expect(help).toHaveText(
+    "The usual choice. It supports plugins, and friends join with the normal game.",
+  );
+  await software.selectOption("forge/1.20.1/47.4.10");
   await page.getByLabel("Name", { exact: true }).fill("Rehearsal pack");
   await page.getByRole("radio", { name: /Import an existing world/ }).check();
+  // The 50 GiB question is answered where storage is chosen.
+  await expect(page.locator(".import-storage-hint")).toContainText(
+    "about one and a half times the size of the server you are importing",
+  );
   await page
     .getByRole("button", { name: "Create server", exact: true })
     .click();
@@ -510,9 +544,17 @@ test("server owners see multi-gigabyte administrator import progress and no subm
     "value",
     String(8 * 1073741824),
   );
+  await expect(page.getByText("14% copied", { exact: true })).toBeVisible();
+  await expect(page.locator(".import-stages [aria-current=step]")).toHaveText(
+    "2Copy and verify",
+  );
   await expect(
-    page.getByText("A platform administrator must prepare", { exact: false }),
+    page.getByText("You can close this page; the import keeps going.", {
+      exact: false,
+    }),
   ).toBeVisible();
+  // While it runs there is nothing for the owner to hand over or submit.
+  await expect(page.getByText("Server ID", { exact: true })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Verify and import" }),
   ).toHaveCount(0);
@@ -566,7 +608,7 @@ test("server settings save the exact pack reference through the implemented meta
         },
       },
     ]);
-  await expect(page.locator(".settings-join")).toContainText(
-    "Community Create 6.0.10",
-  );
+  await expect(
+    page.getByRole("region", { name: "How players join", exact: true }),
+  ).toContainText("Community Create 6.0.10");
 });

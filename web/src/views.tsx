@@ -7,6 +7,7 @@ import { NotificationItem } from "./jobs";
 import { Achievements } from "./achievements";
 import { AdminOperations } from "./adminOperations";
 import {
+  CopyAddress,
   ActionForm,
   Card,
   Empty,
@@ -100,7 +101,7 @@ export function Inbox({ data }: { data: Data }) {
     <>
       <div className="grid two">
         <PageBlock id="invitations">
-          <Card title={t("text.invitations")}>
+          <Card quiet title={t("text.invitations")}>
             <List
               values={rows(data, "invitations")}
               empty={t("text.no_invitations_to_respond_to")}
@@ -495,7 +496,7 @@ export function Life({ data }: { data: Data }) {
         <Achievements groups={rows(data, "achievements")} />
       </PageBlock>
       <PageBlock id="coin-history">
-        <Card title={t("text.coin_history")}>
+        <Card quiet title={t("text.coin_history")}>
           <List
             values={rows(data, "ledger")}
             empty={t("text.no_coin_transactions_yet")}
@@ -1122,7 +1123,7 @@ export function Market({ data }: { data: Data }) {
         </Card>
       </PageBlock>
       <PageBlock id="materials">
-        <Card title={t("text.sell_materials")}>
+        <Card quiet title={t("text.sell_materials")}>
           <div className="section-toolbar">
             <div>
               <strong>
@@ -1287,7 +1288,7 @@ export function Settings({ data }: { data: Data }) {
     <>
       <div className="grid two">
         <PageBlock id="profile">
-          <Card title={t("text.profile")}>
+          <Card quiet title={t("text.profile")}>
             <LanguagePicker
               save={(language) => send("language", { language })}
             />
@@ -1295,10 +1296,6 @@ export function Settings({ data }: { data: Data }) {
               {t("text.your_language_is_shared_with_linked_game_accounts")}
             </p>
             <ThemePicker />
-            <label className="field">
-              {t("text.account_id")}
-              <input readOnly value={me.account.id} />
-            </label>
             <ActionForm
               fields={[
                 {
@@ -1316,10 +1313,14 @@ export function Settings({ data }: { data: Data }) {
                 })
               }
             />
+            <div className="account-reference">
+              <small>{t("text.account_id")}</small>
+              <CopyAddress value={me.account.id} />
+            </div>
           </Card>
         </PageBlock>
         <PageBlock id="privacy">
-          <Card title={t("text.privacy")}>
+          <Card quiet title={t("text.privacy")}>
             <ActionForm
               fields={[
                 {
@@ -1344,7 +1345,7 @@ export function Settings({ data }: { data: Data }) {
           </Card>
         </PageBlock>
         <PageBlock id="linking">
-          <Card title={t("text.link_game_accounts")}>
+          <Card quiet title={t("text.link_game_accounts")}>
             <p>
               {t(
                 "text.combine_web_java_and_bedrock_identities_into_one_accoun_3de05e9f6d",
@@ -1447,7 +1448,7 @@ export function Settings({ data }: { data: Data }) {
         </PageBlock>
       </div>
       <PageBlock id="blocks">
-        <Card title={t("text.blocked_players")}>
+        <Card quiet title={t("text.blocked_players")}>
           <List
             values={rows(data, "blocks")}
             empty={t("text.no_blocked_players")}
@@ -1607,7 +1608,7 @@ export function Admin({ data }: { data: Data }) {
         </Card>
       </PageBlock>
       <PageBlock id="ranks">
-        <Card title={t("text.hosting_access_tiers")}>
+        <Card quiet title={t("text.hosting_access_tiers")}>
           <p>
             {t(
               "text.administrators_approve_hosting_limits_separately_from_p_c1d96b5dc1",
@@ -1809,7 +1810,7 @@ export function Admin({ data }: { data: Data }) {
         <AdminOperations data={data} />
       </PageBlock>
       <PageBlock id="audit">
-        <Card title={t("text.audit_log")}>
+        <Card quiet title={t("text.audit_log")}>
           <List
             values={rows(data, "audit")}
             empty={t("text.no_administrative_actions_recorded")}

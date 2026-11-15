@@ -210,7 +210,7 @@ pub async fn view_section(
             crate::expeditions::view(&mut db, me).await?
         }
         "servers" => {
-            json!({"servers":crate::player_views::servers(&app, &actor, true).await?,"hosting":crate::hosting_projection::for_account(&app,me).await?})
+            json!({"servers":crate::player_views::servers(&app, &actor, true).await?,"hosting":crate::hosting_projection::for_account(&app,me).await?,"retained":crate::server_lifecycle::retained(&app.db,me).await?})
         }
         "settings" => json!({
             "blocks":if wants("blocks") { aggregate(&app,me,"SELECT coalesce(jsonb_agg(jsonb_build_object('id',b.target,'name',p.name)),'[]') FROM blocks b JOIN principals p ON p.id=b.target WHERE b.actor=$1").await? } else { json!([]) },

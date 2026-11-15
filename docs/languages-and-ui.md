@@ -48,6 +48,9 @@ is a segmented control. Tab rows scroll sideways on phones instead of wrapping.
 The sticky top bar shows the breadcrumb, whose last item is the page title.
 Layouts support 320px screens, visible keyboard focus, large touch targets, and
 reduced motion.
+Dates are absolute and the same in both languages: `2026/11/15 03:00` in the
+viewer's time zone (today's chat lines show only the time). A number Core did
+not supply shows `—`, never 0.
 
 Joining is first-class: Play starts with the community address and what to do
 next (in game, not linked, or linked), every world card shows status, edition,

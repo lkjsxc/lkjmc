@@ -286,6 +286,33 @@ intent and rolls forward on retry behind the host maintenance barrier.
 a backup that successfully resumes the game). A failed
 start leaves the revision pending and the server stopped for operator review.
 
+## In the Web
+
+Hosting → Settings has a segmented second tier: General, Game, Startup, Config
+files and Managed. Game edits `server.properties` (common keys by name and typed
+control, every other key verbatim, removal undoable until saved); Startup edits
+`-Xms`/`-Xmx` as numbers within the heap Core allows plus one JVM flag per line;
+Config files edits the leaf values of each stored mapping. One Save sends the
+complete document with the revision that was read. A server with no stored
+document (never imported or restored) shows no editor, because a save would
+replace its whole `server.properties`; it points to Files instead.
+
+A refused save is read again: a newer revision is merged with the unsaved edits
+(separate settings silently, the same setting listed with “Use theirs”, mine
+kept); an unchanged revision means the server is busy and the draft stays.
+Unsaved and applied revisions differ → a restart notice on Settings and
+Overview with the one power action that applies. Managed lists import overrides
+with imported and in-use values; redacted values show as hidden.
+
+Delete lives under Settings → General for the owner or a platform
+administrator: one confirmation in place, final backup on by default, and the
+server name typed only when the backup is skipped. The server list then shows
+the row as Deleting with its job, reports the outcome, and lists deleted
+servers that still have ready backups (`retained` in `/api/v1/view/servers`,
+with `delete_job_id` on managed rows). Backups → “Restore as a new server”
+confirms in the row and links to the server Core returns; nothing restores
+over a server.
+
 ## For the frontend
 
 - Read/edit settings through the administrative endpoint and `server_settings` command.

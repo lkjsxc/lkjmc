@@ -132,6 +132,52 @@ export function joinProfile(
   };
 }
 
+/** "Paper 1.21.11": the short name people recognise. */
+export const softwareName = (server: ListedServer) =>
+  [
+    joinProfile(server).loader ?? loaderName(server.software),
+    text(server.version),
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+/** The exact build in words: "Paper 1.21.11 · build 116",
+ * "NeoForge 1.21.1 · loader 21.1.265". Owners need it; players do not. */
+export function runtimeLabel(
+  software?: string,
+  version?: string | null,
+  build?: string | null,
+) {
+  const name = [loaderName(software), text(version)].filter(Boolean).join(" ");
+  if (!text(build)) return name;
+  return (
+    name +
+    " · " +
+    t(
+      family(software) === "modded"
+        ? "hosting.loader_version"
+        : "hosting.build",
+      { version: build },
+    )
+  );
+}
+const softwareHelpMessages: Record<string, MessageId> = {
+  paper: "hosting.software_help.paper",
+  purpur: "hosting.software_help.purpur",
+  folia: "hosting.software_help.folia",
+  fabric: "hosting.software_help.fabric",
+  quilt: "hosting.software_help.fabric",
+  forge: "hosting.software_help.forge",
+  neoforge: "hosting.software_help.forge",
+};
+/** One plain sentence about a server software, or null when we have none. */
+export const softwareHelp = (software?: string) => {
+  const id = softwareHelpMessages[String(software ?? "").toLowerCase()];
+  return id ? t(id) : null;
+};
+/** Bedrock asks for the host and the port separately. */
+export const addressHost = (address: string) => address.replace(/:\d+$/, "");
+
 /** "1.20.1 – 1.21.11" when older clients are accepted. */
 export const versionRange = (profile: JoinProfile) =>
   profile.version
