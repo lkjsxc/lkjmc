@@ -664,8 +664,8 @@ public final class LkjmcProxy {
   private void hub(Player player) {
     Session s = session(player);
     if (s != null && lobby.equals(s.serverId)) {
-      if (s.bar != null) cancelJoin(player);
-      else tellId(player, Tone.INFO, "game.hub.already");
+      // The action bar is a projection, not the authoritative pending request.
+      cancelJoin(player, true);
       return;
     }
     submitJoin(player, lobby);
@@ -1070,6 +1070,10 @@ public final class LkjmcProxy {
   }
 
   private void cancelJoin(Player player) {
+    cancelJoin(player, false);
+  }
+
+  private void cancelJoin(Player player, boolean alreadyInLobby) {
     io.execute(
         () -> {
           Session s = session(player);
@@ -1085,7 +1089,9 @@ public final class LkjmcProxy {
                   Tone.INFO,
                   result.get("cancelled").getAsInt() > 0
                       ? "text.travel_cancelled_choose_a_server_when_you_are_ready"
-                      : "text.there_is_no_waiting_travel_request_to_cancel");
+                      : alreadyInLobby
+                          ? "game.hub.already"
+                          : "text.there_is_no_waiting_travel_request_to_cancel");
           } catch (Exception e) {
             if (session(player) == s) tellId(player, Tone.WARN, "game.cancel.failed");
           }
