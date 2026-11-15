@@ -4345,9 +4345,9 @@ textarea.jvm-flags {
 progress:indeterminate {
   background: linear-gradient(
       90deg,
-      transparent 0 35%,
-      var(--accent) 35% 65%,
-      transparent 65%
+      transparent 0 44%,
+      var(--accent) 44% 56%,
+      transparent 56%
     )
     0 0 / 300% 100% var(--surface-2);
   animation: progress-slide 1.6s linear infinite;
@@ -4371,4 +4371,8 @@ progress:indeterminate::-moz-progress-bar {
     animation: none;
     background-position: 50% 0;
   }
+}
+.server-cards > li.deleting progress:indeterminate {
+  /* The card is already the track colour; keep the track visible on it. */
+  background-color: var(--border-strong);
 }
