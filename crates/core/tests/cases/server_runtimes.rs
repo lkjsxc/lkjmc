@@ -134,7 +134,7 @@ async fn whitelisted_direct_import_preserves_native_gate_without_widening_visibi
         let (_,leased) = host_http(&app,&host,"/internal/v1/poll",json!({})).await;
         let job=&leased["job"];
         assert_eq!(job["id"],queued["job_id"]);
-        let result=json!({"effect":"committed","verified":true,"game_stopped":true,"observed":"stopped","manifest_sha256":"a".repeat(64),"runtime_ref":runtime.reference(),"file_count":1,"bytes":100,"worlds":[{"path":"world/level.dat","data_version":3465,"sha256":"b".repeat(64)}],"properties":{"white-list":"true"},"identities":[]});
+        let result=json!({"effect":"committed","verified":true,"game_stopped":true,"observed":"stopped","manifest_sha256":"a".repeat(64),"runtime_ref":runtime.reference(),"file_count":1,"bytes":100,"worlds":[{"path":"world/level.dat","data_version":3465,"sha256":"b".repeat(64)}],"properties":{"white-list":"true"},"overrides":[],"settings":{"properties":{"white-list":"true"},"configs":{},"jvm_args":["-Xms256M","-Xmx512M"]},"identities":[]});
         let (status,body)=host_http(&app,&host,&format!("/internal/v1/jobs/{}/ack",id(job,"id")),json!({"lease_token":job["lease_token"],"state":"succeeded","result":result})).await;
         assert_eq!(status,StatusCode::OK,"{body}");
         let stored:String=sqlx::query_scalar("SELECT visibility FROM servers WHERE id=$1").bind(server).fetch_one(&app.db).await.unwrap();

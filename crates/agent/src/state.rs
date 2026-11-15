@@ -43,6 +43,8 @@ impl Store {
             "imports",
             "backups",
             "prunes",
+            "deletions",
+            "restores",
             "operations",
         ] {
             std::fs::create_dir_all(root.join(p))?;

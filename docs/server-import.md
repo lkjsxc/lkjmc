@@ -75,12 +75,16 @@ The destination must be a private directory outside the source snapshot.
 
 ```sh
 python3 ops/import_server.py /READ_ONLY_SNAPSHOT/SERVER /PRIVATE/BUNDLE_UUID \
-  --storage-mib 81920 --runtime-ref 'folia:1.21.11:14'
+  --storage-mib 81920 --runtime-ref 'folia:1.21.11:14' \
+  --jvm-args-json /PRIVATE/SOURCE_JVM_ARGS.json
 ```
 
 In an extracted release, the equivalent CLI is `python3 import_server.py` with
 the same arguments; its guest policy modules are bundled alongside it.
 
+The JVM argument input is a JSON array of individual flags, including explicit
+`-Xms` and `-Xmx`; omit that option only when the snapshot has `user_jvm_args.txt`.
+Capture the source service manager's actual flags without executing its scripts.
 This reads the source without changing it. It streams files into content-addressed
 8 MiB chunks and writes `manifest.json` with each file's path, size, SHA-256 and
 ordered chunk hashes, explicit empty directories, total size and exclusions.
@@ -141,16 +145,16 @@ caches/libraries, `server.jar`, and hidden paths are explicitly excluded and
 reported. Authentication lists (`ops.json`, whitelist and banned lists) are the
 administrator-only exception: their original bytes are carried and checked.
 `server.properties` is verified and retained verbatim in the private receipt
-directory; only the typed gameplay subset in `IMPORT_PROPERTIES` is installed.
-Network, RCON and authentication keys remain host-controlled; ignored keys are
-reported without values. Ambiguous properties, invalid identities and unreadable
+directory; every parsed key is installed except explicit managed overrides.
+Network, RCON and authentication keys remain host-controlled; overrides are
+reported with secret values redacted. Ambiguous properties, invalid identities and unreadable
 NBT fail the import. No source credential values are emitted in the report.
 
 ## Identity report and acceptance
 
 `GET /api/v1/servers/<id>/import-report` is available to server administrators.
 It shows verification, file count, byte count, world hashes/DataVersions,
-exclusions, ignored property keys, and current identity reservations.
+exclusions, managed setting overrides, and current identity reservations.
 Known **active native UUIDs** map to accounts; OP entries grant server `operator`
 membership (never hosting administrator), and whitelist entries grant `guest`.
 Existing administrator/operator roles are never downgraded. Source OP levels
@@ -187,7 +191,7 @@ receipts remain in use. This is a full streaming export, not incremental remote
 backup. Off-host storage and an actual 55 GiB Incus export/restore acceptance test
 are still operator work; no production backup/restore is run by development tests.
 
-Restoring a snapshot reconciles its own import start barrier before reporting
+Restoring an archive into a separate new server reconciles its own import start barrier before reporting
 success. The guest is temporarily booted with game autostart disabled, its helper
 is updated, and only a barrier backed by that snapshot's verified import receipt
 is cleared. Missing or incomplete receipts keep the barrier and fail the restore.
@@ -223,3 +227,145 @@ and identity reservations. The browser never uploads the server tree. A server o
 who is not a platform administrator sees the preparation instructions and progress;
 Core still rejects their `server_import` command. Progress survives host heartbeats and
 retries, and the final hash/identity report remains available after completion.
+
+## Preserved settings and managed overrides
+
+Imports preserve all Java properties, including unknown keys and resource packs.
+Paper global/world defaults, legacy `paper.yml`, `bukkit.yml`, `spigot.yml`, `purpur.yml`, Bukkit
+`commands.yml`, `help.yml`, `permissions.yml`, and
+per-world `paper-world.yml` files travel with the tree and are editable through
+the same settings document. YAML mappings are validated and
+serialized as JSON (valid YAML); comments remain in the private source copy.
+Ambiguous duplicate keys, aliases and unsupported YAML types fail before commit.
+The guest image must provide **python3-yaml (PyYAML 6)** before using this path.
+The helper upgrade does not install system packages.
+
+`user_jvm_args.txt` supplies individual JVM flags, including explicit `-Xms` and
+`-Xmx`. When flags live in a launch script or a service manager, supply `--jvm-args-json PATH` to the
+packer: PATH must hold a JSON array of exact JVM arguments. Scripts are never
+executed. Packing requires an explicit argument list from this file or CLI input; it never
+guesses source heap defaults. New bundles use manifest schema 2. A heap
+larger than the target's managed heap allowance fails before commit: allocate a
+larger target instead of silently reducing memory. Java version and the main
+launch template remain pinned to the selected runtime. JVM argument files and
+original configuration bytes remain available in the private import tree.
+
+The verification result's `overrides` lists path, key, old and new values for
+managed network/management ports, bind address, RCON/query, authentication,
+transfer routing and proxy forwarding. Passwords and forwarding secrets use
+redacted values; their original bytes stay private on the guest. Managed
+forwarding secrets never travel back to Core. Effective editable properties,
+configuration mappings and JVM arguments are stored on the server in Core in
+migration 0024, as well as the durable guest receipt. Import reports expose
+only the typed gameplay property projection plus these managed override records;
+settings are administrative data.
+
+## Editing settings after import
+
+Server administrators read `GET /api/v1/servers/<id>/settings`. It returns
+`settings`, `revision`, `applied_revision`, and `restart_needed`. Submit a complete
+editable document through `/api/v1/commands`:
+
+```json
+{"request_id":"NEW_UUID","command":{"type":"server_settings","id":"SERVER_UUID","expected_revision":0,"settings":{"properties":{"difficulty":"hard","level-name":"world","custom-key":"kept"},"configs":{"spigot.yml":{"world-settings":{"default":{"mob-spawn-range":6}}}},"jvm_args":["-Xms1G","-Xmx2G","-XX:+UseG1GC"]}}}
+```
+
+Properties are a full replacement of editable keys. Each supplied config is a
+full replacement of its editable mapping; omitted config files stay unchanged.
+Managed properties/forwarding keys are absent from the editable document and
+cannot be changed. `jvm_args: null` retains the existing launch arguments.
+Validation bounds properties, file sizes, paths and heap; the guest validates
+again before applying. Concurrent edits use `expected_revision`; stale edits or
+edits during host operations return conflict. Audit records actor, revision and
+document hash without copying configuration values into the audit log.
+
+Saving does not stop a running server. The next explicit stop/start applies the
+saved revision before launching Minecraft. Partial application persists its
+intent and rolls forward on retry behind the host maintenance barrier.
+`restart_needed` clears only after a successful start acknowledgement (including
+a backup that successfully resumes the game). A failed
+start leaves the revision pending and the server stopped for operator review.
+
+## For the frontend
+
+- Read/edit settings through the administrative endpoint and `server_settings` command.
+- Preserve unknown keys and config mappings; send the read revision on save.
+- Show pending/applied revisions and a restart-needed notice; offer explicit stop/start.
+- Show import overrides with old/new values and redacted secrets; surface validation/conflict errors.
+- Offer owner/platform-admin deletion with final backup on by default; track its durable job.
+- List retained backups for deleted sources; restore links to the returned new private server/job, with no overwrite action.
+
+## Delete a server
+
+The owner or platform administrator submits `server_delete` with `id` and
+optional `skip_backup` (default **false**) through `/api/v1/commands`. The target
+may be running: admission fences starts, sets desired stopped and queues a host
+operation. Close inspection and finish other host operations first. Official
+servers and unfinished provisioning cannot use this path.
+
+The worker stops the game/VM, exports and verifies a pinned final backup, then
+persists deletion intent before deleting the owned Incus instance and its disks
+and snapshots. Backup failure prevents deletion. The exported archive is retained
+independently of the guest. Binding/address reservations are released only after
+inventory proves absence. Missing guests without durable intent require operator
+reconciliation; they are never guessed to have been deleted successfully.
+
+Repeating the command returns the same job, including after completion. Retrying
+a lost reply rolls forward using the same intent; it never reuses another guest's
+resources. Core retains a tombstone, historical references, audit and backups,
+renames the tombstone, hides it from server lists and releases hosting quota only
+on the committed deletion receipt. Retained import bundles and backup archives
+are deliberately not purged. `skip_backup:true` is the explicit data-loss choice.
+
+
+## Restore into a separate server
+
+`server_restore` takes `id` (the **source** server UUID) and `backup` (its ready
+backup UUID). It returns a **new** `server_id` and `job_id`. The source owner or
+platform administrator can submit it even if the original is running or deleted.
+It never restores over the source. The new target belongs to the original owner,
+is named `<snapshot name> restore`, is private, and reserves its own quota, disk,
+VM slot and address. Existing request-UUID idempotency returns the same new target
+on retry. A different request creates a different target.
+
+New exports embed the exact runtime, resource allocation, editable settings and
+pending/applied revisions in their backup manifest. Restore requires this
+metadata; earlier archives without it are rejected instead of inferring their
+runtime from today's source. Before this rehearsal, create a fresh baseline
+backup using the upgraded agent. Existing archives are retained unchanged.
+
+The host verifies the retained archive hash, persists the target binding and
+restore intent, then uses [Incus archive import](https://linuxcontainers.org/incus/docs/main/reference/manpages/incus/import/)
+with a new instance name, server identity, static address and MAC, and disabled
+autostart. An existing target is accepted only with the matching persisted intent
+and restore-job marker. A lost reply resumes the new target rather than importing
+again. The original guest is never stopped or mutated by restore. Restoring still
+requires the snapshot's disabled-game-autostart marker and verified import
+barrier, upgrades the helper, reconciles that barrier, and leaves the new VM off.
+
+The restored native OP/whitelist/plugin/world files are intact. Core memberships
+are not cloned: the owner/platform administrator inspects the private copy and
+explicitly grants access. Explicit start and private acceptance checks are still
+required. Publishing or replacing the original route is a separate owner action.
+A restore that lacks its archive, capacity, helper marker or valid import receipt
+stays recoverable under maintenance; correct that condition and retry the job.
+`GET /api/v1/servers/<source>/backups` lists retained backups for its owner/platform
+administrator, including after deletion.
+
+
+## Operator upgrade notes
+
+Apply migrations **0024–0027** through the normal Core migration runner. They add
+settings, revision state, deletion tombstones and restore provenance without
+recreating servers or removing memberships/backups. Finish existing in-flight
+imports/host mutations before replacing helpers; repack new imports as schema 2
+with explicit JVM arguments. Install PyYAML 6 in the reviewed guest image and
+all existing custom Paper guests (including native OP management), then roll out matching Core/agent/helper code through
+the operator's normal process. Create a new baseline export before relying on
+restore-to-new: historical archives without configuration metadata remain stored
+but cannot be restored by this API. Keep old archives/snapshots for independent
+recovery. No production upgrade or real Incus restore was performed here.
+
+The source fence/reverse-sync design is [server-cutover.md](server-cutover.md).
+Automation is intentionally not implemented; the source operator must enforce
+the single-writer cutover procedure during the rehearsal.

@@ -211,31 +211,31 @@ impl Worker {
                 );
             }
         }
-        if let Some(mut s) = session {
-            if !s.closed {
-                let current = self.incus.instance(&b).await?;
-                self.incus.verify(&b, &current)?;
-                if current["status"] == "Running" {
-                    ensure!(
-                        current["expanded_config"]["user.lkjmc.inspection-id"] == id.to_string(),
-                        "Guest inspection ownership changed; refusing shutdown"
-                    );
-                    // Guest lock + stopped PID/cgroup checks refuse a newly running game.
-                    self.incus
-                        .helper(&b, "inspection_close", json!({"id":id}))
-                        .await?;
-                    if s.booted {
-                        self.incus.power(&b, false).await?;
-                    }
-                } else {
-                    ensure!(
-                        current["status"] == "Stopped",
-                        "Guest shutdown is still in progress"
-                    );
+        if let Some(mut s) = session
+            && !s.closed
+        {
+            let current = self.incus.instance(&b).await?;
+            self.incus.verify(&b, &current)?;
+            if current["status"] == "Running" {
+                ensure!(
+                    current["expanded_config"]["user.lkjmc.inspection-id"] == id.to_string(),
+                    "Guest inspection ownership changed; refusing shutdown"
+                );
+                // Guest lock + stopped PID/cgroup checks refuse a newly running game.
+                self.incus
+                    .helper(&b, "inspection_close", json!({"id":id}))
+                    .await?;
+                if s.booted {
+                    self.incus.power(&b, false).await?;
                 }
-                s.closed = true;
-                self.store.write("inspections", sid, &s)?;
+            } else {
+                ensure!(
+                    current["status"] == "Stopped",
+                    "Guest shutdown is still in progress"
+                );
             }
+            s.closed = true;
+            self.store.write("inspections", sid, &s)?;
         }
         if open {
             return Err(crate::incus::GuestFailure::system(
@@ -267,10 +267,9 @@ mod tests {
             assert!(!recovered.live());
         }
         assert!(
-            Session::admit(id, server, chrono_now() - 1, "Stopped")
+            !Session::admit(id, server, chrono_now() - 1, "Stopped")
                 .unwrap()
                 .live()
-                == false
         );
         assert!(Session::admit(id, server, chrono_now() + 300, "Starting").is_err());
     }

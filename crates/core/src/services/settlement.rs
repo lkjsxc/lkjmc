@@ -18,6 +18,34 @@ pub(super) async fn success(
     result: &Value,
 ) -> Result<()> {
     match kind {
+        "server.delete" => {
+            receipt(result)?;
+            if result["deleted"] != true
+                || result["server_id"] != json!(server)
+                || result["observed"] != "stopped"
+            {
+                return Err(Error::invalid("text.the_deployed_file_hashes_do_not_match"));
+            }
+            if payload["skip_backup"] != true {
+                let backup = &result["backup"];
+                if backup["verified"] != true
+                    || backup["backup_id"] != payload["backup_id"]
+                    || backup["server_id"] != json!(server)
+                    || backup["sha256"].as_str().is_none_or(|s| s.len() != 64)
+                {
+                    return Err(Error::invalid("text.backup_verification_is_missing"));
+                }
+                sqlx::query(
+                    "UPDATE backups SET state='ready',manifest=$2,completed_at=now() WHERE id=$1",
+                )
+                .bind(uuid(payload, "backup_id")?)
+                .bind(backup)
+                .execute(&mut *db)
+                .await?;
+            }
+            sqlx::query("UPDATE servers SET deleted_at=now(),name='deleted-'||id::text,desired='stopped',observed='stopped',address=NULL,players=0,visibility='private' WHERE id=$1 AND delete_job_id=$2")
+                .bind(server).bind(id).execute(&mut *db).await?;
+        }
         "server.import" => crate::imports::settle(db, id, server, payload, result).await?,
         "server.create" | "server.start" | "server.stop" | "server.restore" => {
             receipt(result)?;
@@ -33,6 +61,18 @@ pub(super) async fn success(
             }
             sqlx::query("UPDATE servers SET observed=$2,last_observed_at=now(),error=NULL,address=coalesce($3,address),capabilities=capabilities || coalesce($4,'{}'::jsonb),empty_since=CASE WHEN $2='running' THEN now() ELSE NULL END WHERE id=$1")
                 .bind(server).bind(expected).bind(result.get("address").and_then(Value::as_str)).bind(result.get("capabilities")).execute(&mut *db).await?;
+            if kind == "server.start" && result["settings_revision"].is_i64() {
+                sqlx::query("UPDATE servers SET settings_applied_revision=$2 WHERE id=$1 AND settings_revision=$2")
+                    .bind(server).bind(result["settings_revision"].as_i64()).execute(&mut *db).await?;
+            }
+            if kind == "server.restore"
+                && (result["restored_new"] != true
+                    || result["server_id"] != json!(server)
+                    || result["source_server_id"] != payload["source_server_id"]
+                    || result["backup_id"] != payload["backup_id"])
+            {
+                return Err(Error::invalid("text.the_deployed_file_hashes_do_not_match"));
+            }
             if kind == "server.restore" {
                 sqlx::query("UPDATE backups SET state='ready' WHERE id=$1")
                     .bind(uuid(payload, "backup_id")?)
@@ -54,6 +94,9 @@ pub(super) async fn success(
             receipt(result)?;
             if result.get("verified").and_then(Value::as_bool) != Some(true) {
                 return Err(Error::invalid("text.backup_verification_is_missing"));
+            }
+            if kind == "server.backup" && result["resumed_settings_revision"].is_i64() {
+                sqlx::query("UPDATE servers SET settings_applied_revision=$2 WHERE id=$1 AND settings_revision=$2").bind(server).bind(result["resumed_settings_revision"].as_i64()).execute(&mut *db).await?;
             }
             if kind == "official.backup" {
                 let step:Value=sqlx::query_scalar("SELECT to_jsonb(b) FROM official_backup_steps b WHERE job_id=$1 AND phase='released'").bind(id).fetch_optional(&mut *db).await?.ok_or_else(||Error::conflict("text.the_official_backup_and_service_resumption_have_not_finished"))?;
@@ -339,12 +382,12 @@ pub(super) async fn success(
         }
         "adventure.join" | "adventure.return" => {
             receipt(result)?;
-            if let Some(session) = payload.get("session") {
-                if result.get("session_id") != session.get("session_id") {
-                    return Err(Error::invalid(
-                        "text.the_expedition_travel_receipt_belongs_to_another_session",
-                    ));
-                }
+            if let Some(session) = payload.get("session")
+                && result.get("session_id") != session.get("session_id")
+            {
+                return Err(Error::invalid(
+                    "text.the_expedition_travel_receipt_belongs_to_another_session",
+                ));
             }
         }
         "home.travel" | "player.teleport" | "player.kick" | "server.console" => receipt(result)?,
@@ -370,6 +413,15 @@ pub(super) async fn failure(
     payload: &Value,
 ) -> Result<()> {
     match kind {
+        "server.delete" => {
+            sqlx::query("UPDATE servers SET delete_job_id=NULL WHERE id=$1 AND delete_job_id=$2 AND deleted_at IS NULL").bind(server).bind(id).execute(&mut *db).await?;
+            if payload["skip_backup"] != true {
+                sqlx::query("UPDATE backups SET state='failed' WHERE id=$1 AND state='queued'")
+                    .bind(uuid(payload, "backup_id")?)
+                    .execute(&mut *db)
+                    .await?;
+            }
+        }
         "server.import" => {
             // failure() is reached only with effect-free or rolled-back host
             // evidence. Remove this job's pending barrier before generic

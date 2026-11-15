@@ -204,6 +204,58 @@ pub async fn guard(config: &Config) -> Result<Value> {
     Ok(serde_json::to_value(evidence)?)
 }
 
+pub struct Attempt {
+    id: Uuid,
+    hash: String,
+}
+impl Attempt {
+    pub async fn prepare(
+        store: &Store,
+        evidence: Value,
+        job: &Value,
+        server: &Value,
+        before: Value,
+    ) -> Result<Self> {
+        let id = Uuid::new_v4();
+        let payload = json!({"schema":1,"id":id,"management":evidence,
+            "created_unix":SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs(),
+            "job_id":job["id"],"kind":job["kind"],"server_id":server["id"],
+            "requested_effect":job["payload"],"server":server,"before":before});
+        // Never overwrite an earlier attempt or take a user's path as a plan path.
+        store.write("operations", id, &payload)?;
+        let path = store.root.join("operations").join(format!("{id}.json"));
+        let hash = file_hash(&path).await?;
+        ensure!(
+            store.read::<Value>("operations", id)? == Some(payload),
+            "Saved runtime plan changed"
+        );
+        store.write(
+            "jobs",
+            job["id"].as_str().context("Missing job ID")?.parse()?,
+            &json!({"phase":"applying","attempt_id":id,"plan_sha256":hash}),
+        )?;
+        Ok(Self { id, hash })
+    }
+    pub async fn finish(&self, store: &Store, result: &Value) -> Result<()> {
+        let path = store
+            .root
+            .join("operations")
+            .join(format!("{}.json", self.id));
+        ensure!(
+            file_hash(&path).await? == self.hash,
+            "Runtime saved plan hash changed"
+        );
+        let output = store
+            .root
+            .join("operations")
+            .join(format!("{}.receipt.json", self.id));
+        crate::state::atomic(
+            &output,
+            &serde_json::to_vec(&json!({"plan_sha256":self.hash,"result":result}))?,
+        )
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -325,57 +377,5 @@ mod tests {
         );
         drop(store);
         std::fs::remove_dir_all(directory).unwrap();
-    }
-}
-
-pub struct Attempt {
-    id: Uuid,
-    hash: String,
-}
-impl Attempt {
-    pub async fn prepare(
-        store: &Store,
-        evidence: Value,
-        job: &Value,
-        server: &Value,
-        before: Value,
-    ) -> Result<Self> {
-        let id = Uuid::new_v4();
-        let payload = json!({"schema":1,"id":id,"management":evidence,
-            "created_unix":SystemTime::now().duration_since(SystemTime::UNIX_EPOCH)?.as_secs(),
-            "job_id":job["id"],"kind":job["kind"],"server_id":server["id"],
-            "requested_effect":job["payload"],"server":server,"before":before});
-        // Never overwrite an earlier attempt or take a user's path as a plan path.
-        store.write("operations", id, &payload)?;
-        let path = store.root.join("operations").join(format!("{id}.json"));
-        let hash = file_hash(&path).await?;
-        ensure!(
-            store.read::<Value>("operations", id)? == Some(payload),
-            "Saved runtime plan changed"
-        );
-        store.write(
-            "jobs",
-            job["id"].as_str().context("Missing job ID")?.parse()?,
-            &json!({"phase":"applying","attempt_id":id,"plan_sha256":hash}),
-        )?;
-        Ok(Self { id, hash })
-    }
-    pub async fn finish(&self, store: &Store, result: &Value) -> Result<()> {
-        let path = store
-            .root
-            .join("operations")
-            .join(format!("{}.json", self.id));
-        ensure!(
-            file_hash(&path).await? == self.hash,
-            "Runtime saved plan hash changed"
-        );
-        let output = store
-            .root
-            .join("operations")
-            .join(format!("{}.receipt.json", self.id));
-        crate::state::atomic(
-            &output,
-            &serde_json::to_vec(&json!({"plan_sha256":self.hash,"result":result}))?,
-        )
     }
 }

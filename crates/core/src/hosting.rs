@@ -20,7 +20,7 @@ pub async fn server_permission(
     id: Uuid,
     administer: bool,
 ) -> Result<()> {
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND (s.owner=$2 OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=$2 AND a.administrator) OR EXISTS(SELECT 1 FROM server_members m WHERE m.server_id=s.id AND m.account_id=$2 AND (m.role='administrator' OR (NOT $3 AND m.role='operator'))) OR EXISTS(SELECT 1 FROM communities c JOIN community_members m ON m.community_id=c.id WHERE c.id=s.community_id AND m.account_id=$2 AND m.administrator)))")
+    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.owner=$2 OR EXISTS(SELECT 1 FROM accounts a WHERE a.id=$2 AND a.administrator) OR EXISTS(SELECT 1 FROM server_members m WHERE m.server_id=s.id AND m.account_id=$2 AND (m.role='administrator' OR (NOT $3 AND m.role='operator'))) OR EXISTS(SELECT 1 FROM communities c JOIN community_members m ON m.community_id=c.id WHERE c.id=s.community_id AND m.account_id=$2 AND m.administrator)))")
         .bind(id).bind(actor).bind(administer).fetch_one(db).await?;
     if !allowed {
         return Err(Error::forbidden());
@@ -41,7 +41,7 @@ pub async fn can_join(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()
     Ok(())
 }
 pub async fn can_remain(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()> {
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")
+    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")
         .bind(id).bind(actor).fetch_one(db).await?;
     if !allowed {
         return Err(Error::forbidden());
@@ -60,7 +60,7 @@ async fn wake_request(
     id: Uuid,
     automatic: bool,
 ) -> Result<Value> {
-    let row = sqlx::query("SELECT * FROM servers WHERE id=$1 FOR UPDATE")
+    let row = sqlx::query("SELECT * FROM servers WHERE id=$1 AND deleted_at IS NULL AND delete_job_id IS NULL FOR UPDATE")
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
@@ -131,7 +131,7 @@ pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<
         .bind(owner)
         .fetch_one(&mut *db)
         .await?;
-    let usage = sqlx::query("SELECT count(*) AS count,coalesce(sum(memory_mib),0)::bigint AS memory,coalesce(sum(cpu_millis),0)::bigint AS cpu FROM servers WHERE owner=$1 AND id<>$2 AND (desired='running' OR inspection IS NOT NULL)").bind(owner).bind(id).fetch_one(&mut *db).await?;
+    let usage = sqlx::query("SELECT count(*) AS count,coalesce(sum(memory_mib),0)::bigint AS memory,coalesce(sum(cpu_millis),0)::bigint AS cpu FROM servers WHERE deleted_at IS NULL AND owner=$1 AND id<>$2 AND (desired='running' OR inspection IS NOT NULL)").bind(owner).bind(id).fetch_one(&mut *db).await?;
     if usage.get::<i64, _>("count") >= rank.get::<i32, _>("concurrent_servers") as i64
         || usage.get::<i64, _>("memory") + row.get::<i32, _>("memory_mib") as i64
             > rank.get::<i32, _>("memory_mib") as i64
@@ -222,7 +222,7 @@ pub async fn command(
                     .bind(me)
                     .fetch_one(&mut *db)
                     .await?;
-            let usage=sqlx::query("SELECT count(*) AS count,coalesce(sum(storage_mib),0)::bigint AS storage FROM servers WHERE owner=$1").bind(me).fetch_one(&mut *db).await?;
+            let usage=sqlx::query("SELECT count(*) AS count,coalesce(sum(storage_mib),0)::bigint AS storage FROM servers WHERE deleted_at IS NULL AND owner=$1").bind(me).fetch_one(&mut *db).await?;
             if usage.get::<i64, _>("count") >= rank.get::<i32, _>("server_count") as i64
                 || usage.get::<i64, _>("storage") + storage_mib > rank.get::<i64, _>("storage_mib")
                 || memory_mib > &rank.get::<i32, _>("memory_mib")
@@ -262,17 +262,16 @@ pub async fn command(
             {
                 return Err(Error::invalid("text.the_resource_allocation_is_too_small"));
             }
-            if let Some(pack) = modpack {
-                if pack.name.is_empty()
+            if let Some(pack) = modpack
+                && (pack.name.is_empty()
                     || pack.name.len() > 200
                     || pack.version.is_empty()
                     || pack.version.len() > 64
                     || pack.url.as_ref().is_some_and(|u| {
                         reqwest::Url::parse(u).map_or(true, |v| v.scheme() != "https")
-                    })
-                {
-                    return Err(Error::invalid("text.the_server_software_is_invalid"));
-                }
+                    }))
+            {
+                return Err(Error::invalid("text.the_server_software_is_invalid"));
             }
             sqlx::query(
                 "UPDATE servers SET capabilities=capabilities || $2,idle_seconds=$3 WHERE id=$1",
@@ -574,23 +573,7 @@ pub async fn command(
             .await
         }
         ServerRestore { id, backup } => {
-            server_permission(db, me, *id, true).await?;
-            let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM backups b JOIN servers s ON s.id=b.server_id WHERE b.id=$1 AND s.id=$2 AND b.kind='server' AND b.state='ready' AND s.kind='custom' AND s.observed='stopped' AND s.desired='stopped')").bind(backup).bind(id).fetch_one(&mut *db).await?;
-            if !exists {
-                return Err(Error::conflict(
-                    "text.select_a_completed_backup_belonging_to_this_stopped_per_efd7022c06",
-                ));
-            }
-            audit(db, me, "server.restore", id, json!({"backup":backup})).await?;
-            job(
-                db,
-                me,
-                Some(*id),
-                "host",
-                "server.restore",
-                json!({"backup_id":backup}),
-            )
-            .await
+            crate::server_lifecycle::restore(db, actor, *id, *backup).await
         }
         OfficialBackup => {
             if !actor.admin {

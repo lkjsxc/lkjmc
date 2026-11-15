@@ -25,6 +25,7 @@ class BulkImport(unittest.TestCase):
     setUp = test_guest.GuestFiles.setUp
 
     def bundle(self, large=False):
+        guest.runtime_configuration(25, 8192, 'paper')
         self.source = self.root / 'snapshot'; self.source.mkdir()
         (self.source / 'world/playerdata').mkdir(parents=True)
         (self.source / 'world/level.dat').write_bytes(level())
@@ -36,6 +37,7 @@ class BulkImport(unittest.TestCase):
         (self.source / 'banned-ips.json').write_text('[]')
         (self.source / 'server.properties').write_text('level-name=world\ndifficulty=hard\nwhite-list=true\nonline-mode=true\naccepts-transfers=false\nrcon.password=DO-NOT-APPLY\n')
         (guest.ROOT / 'server.properties').write_text('online-mode=false\nenable-rcon=false\naccepts-transfers=true\nserver-port=25565\ndifficulty=normal\n')
+        (self.source / 'user_jvm_args.txt').write_text('-Xms1G -Xmx2G -XX:+UseG1GC')
         (self.source / 'server.jar').write_bytes(b'runtime managed elsewhere')
         self.destination = self.root / 'bundle'
         self.digest = packer.pack(self.source, self.destination, 81920, 'runtime:existing-version')
@@ -74,8 +76,8 @@ class BulkImport(unittest.TestCase):
         self.assertEqual(result['file_count'], len(self.manifest['files']))
         self.assertEqual(result['excluded'], ['server.jar'])
         self.assertEqual(result['properties']['difficulty'], 'hard')
-        self.assertIn('rcon.password', result['ignored_properties'])
-        self.assertIn('accepts-transfers', result['ignored_properties'])
+        self.assertTrue(any(o['key']=='rcon.password' for o in result['overrides']))
+        self.assertTrue(any(o['key']=='accepts-transfers' for o in result['overrides']))
         self.assertNotIn('DO-NOT-APPLY', json.dumps(result))
         self.assertEqual(guest.import_finish(request), result)
         for path, data in before.items():self.assertEqual((self.source / path).read_bytes(), data)
@@ -85,6 +87,91 @@ class BulkImport(unittest.TestCase):
         with self.assertRaises(ValueError):guest.dispatch('start', {})
         guest.dispatch('import_release', request)
         self.assertFalse((guest.CONTROL / 'import-block.json').exists())
+
+    def test_complete_settings_and_managed_yaml_overrides_survive_retry(self):
+        request = self.bundle()
+        # Repack a fresh immutable bundle after adding source configuration.
+        (self.source / 'config').mkdir()
+        (self.source / 'config/paper-global.yml').write_text('chunk-system:\n  worker-threads: 3\nproxies:\n  velocity:\n    enabled: false\n    secret: source-private-fixture\n')
+        (guest.ROOT / 'config').mkdir()
+        (guest.ROOT / 'config/paper-global.yml').write_text('proxies:\n  velocity:\n    enabled: true\n    online-mode: true\n    secret: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n')
+        (self.source / 'world/paper-world.yml').write_text('entities: {spawning: {per-player-mob-spawns: false}}\n')
+        (self.source / 'commands.yml').write_text('aliases: {greet: [say hello]}\n')
+        (self.source / 'permissions.yml').write_text('# intentionally empty\n')
+        (self.source / 'help.yml').write_text('topics: {welcome: {shortText: Hello}}\n')
+        (self.source / 'purpur.yml').write_text('settings: {use-alternate-keepalive: true}\n')
+        (self.source / 'bukkit.yml').write_text('settings:\n  allow-end: false\n')
+        (self.source / 'spigot.yml').write_text('settings:\n  bungeecord: true\nworld-settings:\n  default:\n    mob-spawn-range: 6\n')
+        (self.source / 'user_jvm_args.txt').write_text('-Xms2G -Xmx4G -XX:+UseG1GC -Dexample=value')
+        with (self.source / 'server.properties').open('a') as out:out.write('resource-pack=https://example.invalid/pack\ncustom-plugin-option=preserved\n')
+        self.destination = self.root / 'new-bundle'
+        request['manifest_sha256'] = packer.pack(self.source, self.destination, 81920, request['runtime_ref'])
+        self.manifest = json.loads((self.destination / 'manifest.json').read_bytes())
+        (guest.CONTROL / 'incoming' / (request['job_id'] + '.manifest')).write_bytes((self.destination / 'manifest.json').read_bytes())
+        guest.import_begin(request); self.transfer()
+        result = guest.import_finish(request)
+        self.assertEqual(guest.import_finish(request), result)
+        self.assertEqual(result['settings']['properties']['custom-plugin-option'], 'preserved')
+        self.assertFalse(result['settings']['configs']['world/paper-world.yml']['entities']['spawning']['per-player-mob-spawns'])
+        self.assertEqual(result['settings']['configs']['permissions.yml'], {})
+        self.assertEqual(result['settings']['configs']['commands.yml']['aliases']['greet'], ['say hello'])
+        self.assertEqual(result['settings']['jvm_args'], ['-Xms2G','-Xmx4G','-XX:+UseG1GC','-Dexample=value'])
+        self.assertIn('-Xmx4G', guest.launch_command(json.loads(guest.CONFIG.read_text())))
+        installed = guest.import_yaml((guest.ROOT / 'config/paper-global.yml').read_bytes())
+        self.assertEqual(installed['chunk-system']['worker-threads'], 3)
+        self.assertTrue(installed['proxies']['velocity']['enabled'])
+        guest.verify_managed_auth((guest.ROOT/'server.properties').read_text(),(guest.ROOT/'config/paper-global.yml').read_text())
+        self.assertEqual(installed['proxies']['velocity']['secret'], 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa')
+        self.assertNotIn('private-fixture', json.dumps(result))
+        self.assertNotIn('a'*64,json.dumps(result))
+        self.assertFalse(guest.import_yaml((guest.ROOT / 'spigot.yml').read_bytes())['settings']['bungeecord'])
+        self.assertTrue((guest.CONTROL / 'imports' / request['job_id'] / 'source/config/paper-global.yml').exists())
+        (guest.ROOT / 'server.properties').write_text('custom-plugin-option=changed\n')
+        with self.assertRaises(ValueError):guest.import_finish(request)
+
+    def test_ambiguous_yaml_and_unsafe_or_oversized_jvm_fail(self):
+        for raw in (b'a: 1\na: 2', b'a: &x {}\nb: *x', b'!!python/object:bad {}'):
+            with self.assertRaises(Exception):guest.import_yaml(raw)
+        for args in (['-Xms2G','-Xmx1G'], ['-Xms1G','-Xmx20G'], ['@args'], ['-Xms1G','-Xmx2G','-jar']):
+            with self.assertRaises(ValueError):guest.validate_jvm_args(args, 4096)
+
+    def test_settings_are_stopped_only_preserve_managed_keys_and_resume_partial_apply(self):
+        guest.runtime_configuration(25,8192,'paper')
+        (guest.ROOT/'server.properties').write_text('online-mode=false\nserver-port=25565\ndifficulty=easy\n')
+        (guest.ROOT/'config').mkdir()
+        (guest.ROOT/'config/paper-global.yml').write_text('proxies: {velocity: {enabled: true, secret: private-fixture}}\n')
+        settings={'properties':{'difficulty':'hard','custom':'preserved'},'configs':{'config/paper-global.yml':{'chunk-system':{'worker-threads':4}}},'jvm_args':['-Xms1G','-Xmx2G']}
+        request={'revision':1,'settings':settings}
+        real=guest.mutation
+        calls=0
+        def crash(*args,**kwargs):
+            nonlocal calls
+            result=real(*args,**kwargs);calls+=1
+            if calls==1:raise test_guest.PowerLoss()
+            return result
+        with patch.object(guest,'mutation',crash),self.assertRaises(test_guest.PowerLoss):guest.settings_apply(request)
+        self.assertEqual(guest.settings_apply(request),{'applied_revision':1})
+        self.assertEqual(guest.settings_apply(request),{'applied_revision':1})
+        values,_=guest.import_properties((guest.ROOT/'server.properties').read_bytes())
+        self.assertEqual(values,{'online-mode':'false','server-port':'25565','difficulty':'hard','custom':'preserved'})
+        value=guest.import_yaml((guest.ROOT/'config/paper-global.yml').read_bytes())
+        self.assertEqual(value['proxies']['velocity']['secret'],'private-fixture')
+        with self.assertRaises(ValueError):guest.settings_apply({'revision':1,'settings':{**settings,'jvm_args':None}})
+        with patch.object(guest,'server_stopped',side_effect=ValueError('running')):
+            with self.assertRaises(ValueError):guest.settings_apply({'revision':2,'settings':settings})
+        for bad in ({**settings,'properties':{'online-mode':'true'}},{**settings,'configs':{'spigot.yml':{'settings':{'bungeecord':True}}}}):
+            with self.assertRaises(ValueError):guest.settings_apply({'revision':2,'settings':bad})
+
+    def test_packer_requires_explicit_complete_launch_settings(self):
+        self.bundle()
+        (self.source/'user_jvm_args.txt').unlink()
+        with self.assertRaisesRegex(ValueError,'explicit'):
+            packer.pack(self.source,self.root/'no-launch',81920,'runtime:existing-version')
+        for args in (['-Xmx2G'],['-Xms1G','-Xmx2G','--module=other/main']):
+            with self.assertRaises(ValueError):packer.pack(self.source,self.root/uuid.uuid4().hex,81920,'runtime:existing-version',args)
+        packer.pack(self.source,self.root/'explicit-launch',81920,'runtime:existing-version',['-Xms1G','-Xmx2G'])
+        values,_=guest.import_properties('custom=first\u2028second\u0085third\n'.encode())
+        self.assertEqual(values['custom'],'first\u2028second\u0085third')
 
     def test_corrupt_chunk_is_rejected_then_resume_repairs_partial_bytes(self):
         request = self.bundle(); guest.import_begin(request)
@@ -230,7 +317,7 @@ class BulkImport(unittest.TestCase):
         files = [{'path':'world/region/large.mca', 'bytes':size, 'sha256':checksum,
                   'chunks':[{'sha256':checksum, 'bytes':guest.IMPORT_CHUNK}] * (size // guest.IMPORT_CHUNK)},
                  {'path':'world/level.dat', 'bytes':0, 'sha256':hashlib.sha256(b'').hexdigest(), 'chunks':[]}]
-        value = {'schema':1, 'runtime_ref':'runtime:old', 'bytes':size, 'directories':['world','world/region'], 'files':files, 'excluded':[]}
+        value = {'schema':2, 'jvm_args':['-Xms1G','-Xmx2G'], 'runtime_ref':'runtime:old', 'bytes':size, 'directories':['world','world/region'], 'files':files, 'excluded':[]}
         guest.import_manifest(value, 81920, 'runtime:old')
         with self.assertRaises(ValueError):guest.import_manifest(value, 32768, 'runtime:old')
 
@@ -241,7 +328,8 @@ class BulkImport(unittest.TestCase):
         values, ignored = guest.import_properties(b'level-type=minecraft\\:normal\nmotd=Hello\\u0020world\\nsecond line\nresource-pack=https\\://example.invalid\n')
         self.assertEqual(values['level-type'], 'minecraft:normal')
         self.assertEqual(values['motd'], 'Hello world\nsecond line')
-        self.assertEqual(ignored, ['resource-pack'])
+        self.assertEqual(ignored, [])
+        self.assertEqual(values['resource-pack'], 'https://example.invalid')
         encoded = ('\n'.join(k+'='+guest.import_property_encode(v) for k,v in values.items())+'\n').encode()
         self.assertEqual(guest.import_properties(encoded)[0], values)
 

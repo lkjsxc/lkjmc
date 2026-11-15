@@ -376,7 +376,7 @@ async fn official_barrier_exports_and_restores_a_real_postgresql_dump(pool: PgPo
         .execute(&app.db)
         .await
         .unwrap();
-    let options = sqlx::postgres::PgConnectOptions::from_str(&url.to_string()).unwrap();
+    let options = sqlx::postgres::PgConnectOptions::from_str(url.as_ref()).unwrap();
     let restore = std::process::Command::new(app.config.pg_dump.with_file_name("pg_restore"))
         .args(["--exit-on-error", "--no-owner", "--no-privileges"])
         .arg("--dbname")

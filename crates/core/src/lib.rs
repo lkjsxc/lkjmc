@@ -15,9 +15,11 @@ pub mod pages;
 pub mod player_views;
 pub mod presets;
 pub mod queries;
+pub mod server_lifecycle;
 pub mod server_listing;
 #[path = "../../server_runtime.rs"]
 pub mod server_runtime;
+pub mod server_settings;
 pub mod server_tools;
 pub mod services;
 pub mod social;
@@ -96,6 +98,11 @@ pub fn router(app: App) -> axum::Router {
         .route("/auth/logout", post(auth::logout))
         .route("/api/v1/me", get(queries::me))
         .route("/api/v1/server-presets", get(presets::list))
+        .route(
+            "/api/v1/servers/{id}/backups",
+            get(server_lifecycle::backups),
+        )
+        .route("/api/v1/servers/{id}/settings", get(server_settings::read))
         .route("/api/v1/home", get(pages::home))
         .route("/api/v1/timeline", get(timeline::read))
         .route("/api/v1/rooms", get(timeline::room_list))
