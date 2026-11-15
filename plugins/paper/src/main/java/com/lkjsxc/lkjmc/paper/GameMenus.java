@@ -897,6 +897,11 @@ public final class GameMenus implements Listener {
   void servers(Player p) { servers(p, null); }
 
   void servers(Player p, String district) {
+    if (district != null) {
+      // A lectern owns this gesture, including its swing packet and queued launcher task.
+      launcherPending.remove(p.getUniqueId());
+      launcherOpens.put(p.getUniqueId(), System.nanoTime());
+    }
     // Bedrock: the proxy shows the same list as a button form (no tooltips, no chat clicks).
     if (bedrock(p) && ctx.proxyDirectory(p, district)) return;
     fetch(
@@ -3262,7 +3267,7 @@ public final class GameMenus implements Listener {
         .runTask(
             ctx.plugin(),
             () -> {
-              launcherPending.remove(id, session);
+              if (!launcherPending.remove(id, session)) return;
               if (validPlayer(player, session)
                   && player.getOpenInventory().getTopInventory() == top
                   && !ctx.departing(id)

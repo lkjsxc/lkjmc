@@ -15,19 +15,26 @@ import org.bukkit.inventory.EquipmentSlot;
 final class LobbyHooks implements Listener {
   private final LobbyManifest manifest;
   private final World world;
-  private final GameMenus menus;
+  private final java.util.function.BiConsumer<Player, String> menus;
   private final LkjmcPaper plugin;
 
   LobbyHooks(LkjmcPaper plugin, GameMenus menus) throws IOException {
-    this.menus = menus;
-    this.plugin = plugin;
+    this(plugin, menus::servers, load(plugin), null);
+  }
+  private static LobbyManifest load(LkjmcPaper plugin) throws IOException {
     String path = plugin.getConfig().getString("lobby-manifest-file", "");
     try (Reader reader = path.isBlank()
         ? new InputStreamReader(Objects.requireNonNull(plugin.getResource("lobby-manifest.json")), StandardCharsets.UTF_8)
         : Files.newBufferedReader(Path.of(path))) {
-      manifest = LobbyManifest.read(reader);
+      return LobbyManifest.read(reader);
     }
-    world = Objects.requireNonNull(Bukkit.getWorld(manifest.world), "Lobby manifest world is not loaded");
+  }
+  LobbyHooks(LkjmcPaper plugin, java.util.function.BiConsumer<Player, String> menus,
+      LobbyManifest manifest, World loaded) {
+    this.plugin = plugin;
+    this.menus = menus;
+    this.manifest = manifest;
+    world = loaded == null ? Objects.requireNonNull(Bukkit.getWorld(manifest.world), "Lobby manifest world is not loaded") : loaded;
     world.setSpawnLocation(spawn());
     world.setDifficulty(Difficulty.PEACEFUL);
   }
@@ -63,7 +70,7 @@ final class LobbyHooks implements Listener {
       player.sendActionBar(
           Chat.bar(
               com.lkjsxc.lkjmc.common.Tone.INFO,
-              GameText.rescued(plugin.language(id), manifest.fell(to.getY()))));
+              GameText.rescued(plugin == null ? "en" : plugin.language(id), manifest.fell(to.getY()))));
       return;
     }
     String district = manifest.near(to.getX(), to.getY(), to.getZ());
@@ -80,7 +87,7 @@ final class LobbyHooks implements Listener {
       player.sendActionBar(
           Chat.bar(
               com.lkjsxc.lkjmc.common.Tone.INFO,
-              GameText.lectern(plugin.language(id), district, bedrock(player))));
+              GameText.lectern(plugin == null ? "en" : plugin.language(id), district, bedrock(player))));
     }
   }
   @EventHandler
@@ -141,10 +148,13 @@ final class LobbyHooks implements Listener {
   }
   @EventHandler(priority = EventPriority.HIGHEST)
   public void arrive(PlayerJoinEvent event) {
-    event.getPlayer().setFlying(false);
-    event.getPlayer().setAllowFlight(false);
-    event.getPlayer().teleport(spawn());
-    clearFall(event.getPlayer());
+    returnToArrival(event.getPlayer());
+  }
+  void returnToArrival(Player player) {
+    player.setFlying(false);
+    player.setAllowFlight(false);
+    player.teleport(spawn());
+    clearFall(player);
   }
   @EventHandler(priority = EventPriority.HIGHEST)
   public void damage(EntityDamageEvent event) {
@@ -161,6 +171,6 @@ final class LobbyHooks implements Listener {
     if (district == null) return;
     event.setCancelled(true);
     if (event.getAction() == org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK || event.getAction() == org.bukkit.event.block.Action.LEFT_CLICK_BLOCK)
-      menus.servers(event.getPlayer(), district);
+      menus.accept(event.getPlayer(), district);
   }
 }

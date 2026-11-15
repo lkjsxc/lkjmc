@@ -24,10 +24,49 @@ public final class TestFixture extends JavaPlugin {
     getCommand("lkjmcfixture").setExecutor(this);
   }
 
+  private void lobbyInstall(CommandSender sender) throws Exception {
+    World world = Objects.requireNonNull(Bukkit.getWorld("lobby"));
+    JavaPlugin adapter = (JavaPlugin) Objects.requireNonNull(Bukkit.getPluginManager().getPlugin("Lkjmc"));
+    byte[] manifest;
+    try (var in = Objects.requireNonNull(adapter.getResource("lobby-manifest.json"))) { manifest = in.readAllBytes(); }
+    var permit = adapter.getDataFolder().toPath().resolve("fixture-install.json");
+    var hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(manifest));
+    java.nio.file.Files.writeString(permit, CoreClient.object("manifest_sha256",hash,
+        "world_uuid",world.getUID(),"snapshot","ux-20000101T000000Z-00000000").toString());
+    var template = Bukkit.getServer().getLevelDirectory().resolve("datapacks/lkjmc-lobby/data/lkjmc/structure/lobby.nbt");
+    adapter.getConfig().set("lobby-installation-file",permit.toAbsolutePath().toString());
+    adapter.getConfig().set("lobby-template-file",template.toAbsolutePath().toString());
+    Class<?> installer = Class.forName("com.lkjsxc.lkjmc.paper.LobbyInstallation",true,adapter.getClass().getClassLoader());
+    var install = installer.getDeclaredMethod("install",adapter.getClass(),World.class); install.setAccessible(true);
+    install.invoke(null,adapter,world);
+    var receipt = adapter.getDataFolder().toPath().resolve("lobby-placement.json");
+    byte[] first = java.nio.file.Files.readAllBytes(receipt);
+    int entities = world.getEntities().size();
+    var sentinel = world.getBlockAt(-70,71,0); sentinel.setType(Material.GLASS,false);
+    install.invoke(null,adapter,world);
+    if (!java.util.Arrays.equals(first,java.nio.file.Files.readAllBytes(receipt))
+        || entities != world.getEntities().size() || sentinel.getType()!=Material.GLASS)
+      throw new IllegalStateException("Repeated placement changed world or receipt");
+    sentinel.setType(Material.AIR,false);
+    byte[] bytes=java.nio.file.Files.readAllBytes(template);
+    try {
+      java.nio.file.Files.write(template,new byte[]{0});
+      try { install.invoke(null,adapter,world); throw new IllegalStateException("Corrupt template admitted"); }
+      catch(java.lang.reflect.InvocationTargetException expected) {
+        if (!expected.getCause().getMessage().contains("checksum")) throw expected;
+      }
+    } finally { java.nio.file.Files.write(template,bytes); }
+    sender.sendMessage("FIXTURE_LOBBY_INSTALL_OK hash="+hash+" entities="+entities);
+  }
+
   @Override
   public boolean onCommand(CommandSender sender, Command command, String label, String[] a) {
     if (!(sender instanceof ConsoleCommandSender)) return false;
     try {
+      if (a[0].equals("lobby-install")) {
+        lobbyInstall(sender);
+        return true;
+      }
       World world = Objects.requireNonNull(Bukkit.getWorld("living"));
       int x = Integer.parseInt(a[1]), y = Integer.parseInt(a[2]), z = Integer.parseInt(a[3]);
       if (a[0].equals("pet")) {

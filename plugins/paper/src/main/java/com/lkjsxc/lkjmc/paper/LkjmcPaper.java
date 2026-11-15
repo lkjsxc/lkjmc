@@ -75,6 +75,11 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     }
   }
 
+  @Override
+  public void returnToLobby(org.bukkit.entity.Player player) {
+    if (!official() && lobbyHooks != null) lobbyHooks.returnToArrival(player);
+  }
+
   private void initialize() throws Exception {
     refresh();
     JsonArray identities =
@@ -153,8 +158,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
               menus = new GameMenus(this, claims);
               Bukkit.getPluginManager().registerEvents(menus, this);
               if (!official()) {
+                LobbyInstallation.install(this, Objects.requireNonNull(Bukkit.getWorld("lobby")));
                 lobbyHooks = new LobbyHooks(this, menus);
                 Bukkit.getPluginManager().registerEvents(lobbyHooks, this);
+                LobbySafety safety = new LobbySafety(lobbyHooks.spawn().getWorld());
+                safety.configure();
+                Bukkit.getPluginManager().registerEvents(safety, this);
               }
               for (String command :
                   List.of(

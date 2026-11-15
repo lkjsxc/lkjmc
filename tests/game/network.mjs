@@ -11,6 +11,7 @@ import { fileURLToPath } from "node:url";
 import { setTimeout as sleep } from "node:timers/promises";
 import mineflayer from "mineflayer";
 import minecraftProtocol from "minecraft-protocol";
+import { Vec3 } from "vec3";
 import { protocolDatabase, protocolSql } from "./scope.mjs";
 import { msg } from "./messages.mjs";
 import { playerMenuChecks, smpMenuChecks, launcherChecks, sleepingJoinChecks, failedJoinChecks, timeoutJoinChecks, sameWorldPlayerChecks } from "./menu-join.mjs";
@@ -210,14 +211,9 @@ try {
   initialOfficial.stdin.write("stop\n");
   await until(() => initialOfficial.exitCode !== null, "initial Paper saved and stopped");
   const lobby = await start("lobby");
-  const manifest = JSON.parse(await fs.readFile(path.join(root, "worlds/lobby/manifest.json"), "utf8"));
-  const [x, y, z] = manifest.structure.origin;
-  const [sx, , sz] = manifest.structure.size;
-  await consoleCommand(lobby, `forceload add ${x} ${z} ${x + sx - 1} ${z + sz - 1}`);
-  await sleep(4000);
   const placedAfter = lobby.lines.length;
-  await consoleCommand(lobby, `place template lkjmc:lobby ${x} ${y} ${z}`);
-  await until(() => lobby.lines.slice(placedAfter).some(line => line.includes('Loaded template "lkjmc:lobby" at')), "generated lobby template placed");
+  await consoleCommand(lobby, "lkjmcfixture lobby-install");
+  await until(() => lobby.lines.slice(placedAfter).some(line => line.includes("FIXTURE_LOBBY_INSTALL_OK")), "release installer places exact lobby, skips repeat and refuses corrupt bytes");
   const proxy = await start("proxy");
   const ping = await new Promise((resolve,reject) => minecraftProtocol.ping({host:"127.0.0.1",port:25693},(error,result) => error ? reject(error) : resolve(result)));
   assert.equal(typeof ping.description === "string" ? ping.description : ping.description.text, "A Minecraft Server");
@@ -229,10 +225,41 @@ try {
     async () => (await session(a)).server_id === ids.lobby,
     "initial lobby",
   );
-  assert(Math.hypot(a.bot.entity.position.x, a.bot.entity.position.z) < 30);
+  assert(a.positions.some(p => p.x === 0.5 && p.y === 71 && p.z === 0.5), "exact lobby arrival on the wire");
+  const healthBeforeFall = a.bot.health;
+  const fallenAfter = a.positions.length;
+  await consoleCommand(lobby, `tp ${a.name} 70 46 0`);
+  await until(() => a.positions.slice(fallenAfter).some(p => p.x === .5 && p.y === 71 && p.z === .5), "void fall rescued to exact arrival");
+  assert.equal(a.bot.health, healthBeforeFall, "void rescue takes no damage");
+  await consoleCommand(lobby, `tp ${a.name} 10 71 0`);
+  await until(() => a.bot.entity.position.x > 9, "fixture away from arrival");
+  const hubAfter = a.positions.length;
+  a.bot.chat("/hub");
+  await until(() => a.positions.slice(hubAfter).some(p => p.x === .5 && p.y === 71 && p.z === .5), "hub while already in lobby returns to arrival");
+  console.log("PASS release placement, exact arrival, void rescue without damage and local hub return");
   console.log(
     "PASS initial login always enters lobby through modern forwarding",
   );
+  await until(() => a.bot.inventory.slots[36]?.name === "nether_star", "lobby launcher ready");
+  a.bot.setQuickBarSlot(0);
+  for (const [district, standing, marker] of [
+    ["survival",[-3.5,69,-26.5],[-3,70,-29]],
+    ["modded",[26.5,69,-3.5],[29,70,-3]],
+    ["creative",[-26.5,69,3.5],[-29,70,3]],
+  ]) {
+    await consoleCommand(lobby, `tp ${a.name} ${standing.join(" ")}`);
+    await until(() => a.bot.entity.position.distanceTo(new Vec3(...standing)) < 1, "lectern approach " + district);
+    const markerBlock = await until(() => a.bot.blockAt(new Vec3(...marker)), "lectern chunk " + district);
+    assert.equal(markerBlock.name,"lectern");
+    const opened = new Promise(resolve => a.bot.once("windowOpen",resolve));
+    a.bot.activateBlock(markerBlock);
+    const window = await Promise.race([opened,sleep(15000).then(()=>{throw new Error("lectern did not open " + district);})]);
+    assert(JSON.stringify(window.title).includes(msg("game.dir.category." + district)), "lectern category title " + district);
+    a.bot.closeWindow(window);
+    await until(()=>!a.bot.currentWindow,"lectern closed");
+  }
+  a.bot.chat("/hub");
+  await until(()=>Math.abs(a.bot.entity.position.x-.5)<.1 && Math.abs(a.bot.entity.position.z-.5)<.1,"arrival after lectern checks");
   await playerMenuChecks(a, { until, session });
   a = await launcherChecks(a, { until, consoleCommand, lobby, reconnect });
   const sleeping = await sleepingJoinChecks(a, { until, submit, job, session, ids, fixtureSql, reconnect,

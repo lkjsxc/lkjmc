@@ -47,3 +47,10 @@ val checkLobby = tasks.register<JavaExec>("checkLobby") {
     workingDir(rootProject.projectDir.parentFile)
 }
 tasks.check { dependsOn(checkLobby) }
+val checkLobbyHandlers = tasks.register<JavaExec>("checkLobbyHandlers") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.paper.LobbyHandlersTest")
+    workingDir(rootProject.projectDir.parentFile)
+}
+tasks.check { dependsOn(checkLobbyHandlers) }

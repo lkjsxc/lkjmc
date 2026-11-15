@@ -89,6 +89,12 @@ public final class DepartureGate implements Listener, PluginMessageListener {
           leaving.remove(player.getUniqueId());
         return;
       }
+      if (request.get("op").getAsString().equals("lobby-arrival")) {
+        seen.values().removeIf(expiry -> expiry < System.currentTimeMillis());
+        if (seen.putIfAbsent(nonce, request.get("expires_at").getAsLong()) == null)
+          ctx.returnToLobby(player);
+        return;
+      }
       if (!request.get("op").getAsString().equals("prepare")) return;
       seen.values().removeIf(expiry -> expiry < System.currentTimeMillis());
       if (seen.putIfAbsent(nonce, request.get("expires_at").getAsLong()) != null) return;
