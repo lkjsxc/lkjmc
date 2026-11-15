@@ -11,7 +11,6 @@ import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Consumer;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.*;
 import org.bukkit.command.*;
@@ -304,6 +303,7 @@ public final class GameMenus implements Listener {
         true);
     long request = requests.merge(p.getUniqueId(), 1L, Long::sum);
     Inventory expectedView = p.getOpenInventory().getTopInventory();
+    Menu placeholder = current.get(p.getUniqueId());
     ctx.async(
         () -> {
           try {
@@ -312,8 +312,13 @@ public final class GameMenus implements Listener {
                 () -> {
                   if (validPlayer(p, expectedSession)
                       && p.getOpenInventory().getTopInventory() == expectedView
-                      && Objects.equals(requests.get(p.getUniqueId()), request))
+                      && Objects.equals(requests.get(p.getUniqueId()), request)) {
                     render.accept(data);
+                    // A result that only wrote to chat must not leave "Loading" on screen.
+                    if (current.get(p.getUniqueId()) == placeholder
+                        && p.getOpenInventory().getTopInventory() == expectedView)
+                      p.closeInventory();
+                  }
                   return null;
                 });
           } catch (Exception e) {
@@ -323,10 +328,35 @@ public final class GameMenus implements Listener {
                     () -> {
                       if (validPlayer(p, expectedSession)
                           && p.getOpenInventory().getTopInventory() == expectedView
-                          && Objects.equals(requests.get(p.getUniqueId()), request)) error(p, e);
+                          && Objects.equals(requests.get(p.getUniqueId()), request))
+                        failed(p, name, query, render, e);
                     });
           }
         });
+  }
+
+  /** Loading failed: say so in the menu itself and offer one click to try again. */
+  private void failed(
+      Player p, String name, JsonObject query, Consumer<JsonObject> render, Exception e) {
+    selectedLanguages.remove(p.getUniqueId());
+    render(
+        p,
+        tr(p, "game.dir.failed"),
+        List.of(
+            entry(
+                Material.PAPER,
+                tr(p, "game.dir.failed"),
+                Messages.error(effectiveLanguage(p), e) + "\n" + tr(p, "game.dir.failed_hint"),
+                null),
+            new Entry(
+                Material.CLOCK,
+                tr(p, "game.dir.retry"),
+                "",
+                () -> fetch(p, name, query, render),
+                tr(p, "game.dir.retry_hint"))),
+        0,
+        false,
+        true);
   }
 
   private void back(Player p) {
@@ -380,13 +410,14 @@ public final class GameMenus implements Listener {
                   if (!validPlayer(p, CoreClient.uuid(submittedSession, "session_id"))) return null;
                   teleportReceipt(p, command, result);
                   if (join) {
-                    inform(
-                        p,
-                        tr(
-                            p,
-                            "text.travel_to_0_is_queued_stay_connected_progress_will_appe_d7984d2d4f",
-                            CoreClient.string(
-                                result, "server_name", command.get("id").getAsString())));
+                    p.sendMessage(
+                        Chat.line(
+                            Tone.WAIT,
+                            tr(
+                                p,
+                                "text.travel_to_0_is_queued_stay_connected_progress_will_appe_d7984d2d4f",
+                                CoreClient.string(
+                                    result, "server_name", command.get("id").getAsString()))));
                     return null;
                   }
                   if (!command.get("type").getAsString().equals("teleport_request")
@@ -861,16 +892,16 @@ public final class GameMenus implements Listener {
   void servers(Player p) { servers(p, null); }
 
   void servers(Player p, String district) {
+    // Bedrock: the proxy shows the same list as a button form (no tooltips, no chat clicks).
+    if (bedrock(p) && ctx.proxyDirectory(p, district)) {
+      p.closeInventory();
+      return;
+    }
     fetch(
         p,
         "play",
         data -> {
-          String client;
-          try {
-            client = CoreClient.string(ctx.session(p.getUniqueId()), "client", "java");
-          } catch (Exception e) {
-            client = "java";
-          }
+          String client = bedrock(p) ? "bedrock" : "java";
           String here = ctx.serverId() == null ? null : ctx.serverId().toString();
           List<Directory.Entry> worlds = new ArrayList<>();
           for (JsonElement value : data.getAsJsonArray("servers")) {
@@ -882,7 +913,8 @@ public final class GameMenus implements Listener {
           Map<String, Directory.Entry> byId = new HashMap<>();
           worlds.forEach(w -> byId.put(w.id(), w));
           List<Entry> list = new ArrayList<>();
-          for (DirectoryRows.Row row : DirectoryRows.rows(effectiveLanguage(p), worlds)) {
+          for (DirectoryRows.Row row :
+              DirectoryRows.rows(effectiveLanguage(p), worlds, district == null)) {
             Directory.Entry world = byId.get(row.id());
             Runnable action =
                 switch (row.action()) {
@@ -895,23 +927,31 @@ public final class GameMenus implements Listener {
                     Material.valueOf(row.icon()), row.title(), row.description(), action, row.hint()));
           }
           if (list.isEmpty())
-            list.add(entry(Material.GRAY_DYE, tr(p, "game.dir.empty"), "", null));
-          menu(p, tr(p, district == null ? "game.dir.title" : "game.dir.category." + district), list, 0);
+            list.add(
+                entry(
+                    Material.GRAY_DYE, tr(p, "game.dir.empty"), tr(p, "game.dir.empty_hint"), null));
+          menu(p, DirectoryForm.title(effectiveLanguage(p), district), list, 0);
         });
   }
 
-  /** How to reach a modded world: the same card as in chat, sent when its menu item is clicked. */
+  private boolean bedrock(Player p) {
+    try {
+      return CoreClient.string(ctx.session(p.getUniqueId()), "client", "java").equals("bedrock");
+    } catch (Exception e) {
+      return false;
+    }
+  }
+
+  /** How to reach a modded world: the menu closes and the steps stay in chat to follow. */
   private void showCard(Player p, Directory.Entry world) {
     p.closeInventory();
-    boolean canTransfer = false;
-    try {
-      canTransfer =
-          ctx.plugin().getConfig().getString("role", "official").equals("lobby")
-              && !CoreClient.string(ctx.session(p.getUniqueId()), "client", "bedrock")
-                  .equals("bedrock");
-    } catch (Exception ignored) {
+    if (bedrock(p)) {
+      warn(p, tr(p, "game.modded.bedrock", world.name()));
+      return;
     }
-    Chat.card(p, ModdedCard.lines(effectiveLanguage(p), world, canTransfer));
+    for (Component line :
+        Chat.card(ModdedCard.lines(effectiveLanguage(p), world, lobbyLauncher())))
+      p.sendMessage(line);
   }
 
   void life(Player p, String section) {
@@ -3159,14 +3199,14 @@ public final class GameMenus implements Listener {
     ItemStack item = new ItemStack(Material.NETHER_STAR);
     item.editMeta(
         meta -> {
-          meta.displayName(Component.text(tr(player, "text.game_menu"), NamedTextColor.AQUA));
+          meta.displayName(MenuStyle.name(tr(player, "text.game_menu"), MenuStyle.Kind.ACTION));
           meta.lore(
-              List.of(
-                  Component.text(
-                      tr(
-                          player,
-                          "text.left_right_click_or_click_this_item_in_your_inventory_t_d462da7e22"),
-                      NamedTextColor.GRAY)));
+              MenuStyle.lore(
+                  "",
+                  MenuStyle.Kind.ACTION,
+                  tr(
+                      player,
+                      "text.left_right_click_or_click_this_item_in_your_inventory_t_d462da7e22")));
           meta.getPersistentDataContainer()
               .set(launcherKey(), org.bukkit.persistence.PersistentDataType.BYTE, (byte) 1);
         });
@@ -3327,6 +3367,10 @@ public final class GameMenus implements Listener {
                       && menu.player.getOpenInventory().getTopInventory().getHolder() == menu
                       && !ctx.departing(menu.player.getUniqueId())
                       && !ctx.mustIsolate(menu.player.getUniqueId())) action.run();
+                  // Every action that changes something closes or replaces the menu. One that
+                  // only wrote to chat leaves it open, so Back and Close must keep working.
+                  if (menu.player.getOpenInventory().getTopInventory().getHolder() == menu)
+                    menu.consumed = false;
                 });
       } else if (event.getWhoClicked() == menu.player
           && event.getRawSlot() >= 0

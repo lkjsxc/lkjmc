@@ -47,12 +47,21 @@ public interface PaperContext {
     return Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, plain(player, message));
   }
 
-  /** Disconnect screen: a title, then what happened and what to do. */
+  /** Disconnect screen for a player who was in: a title, then what to do. */
   default net.kyori.adventure.text.Component screen(UUID player, String message) {
     String language = language(player);
     return Chat.screen(
-        com.lkjsxc.lkjmc.common.Messages.text(language, "game.disconnect.title"),
+        com.lkjsxc.lkjmc.common.Messages.text(language, "game.screen.title"),
         com.lkjsxc.lkjmc.common.Messages.error(language, message));
+  }
+
+  /**
+   * Asks the proxy to show a Bedrock player the directory as a button form.
+   *
+   * @return false when there is no proxy to ask; the caller then opens the chest menu
+   */
+  default boolean proxyDirectory(org.bukkit.entity.Player player, String district) {
+    return false;
   }
 
   default String plain(UUID player, String message) {

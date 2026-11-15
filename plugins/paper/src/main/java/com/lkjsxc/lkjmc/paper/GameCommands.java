@@ -89,26 +89,18 @@ final class GameCommands implements CommandExecutor, TabCompleter {
   private static final List<String> SUBCOMMANDS =
       List.of("help", "menu", "worlds", "people", "timeline", "language");
 
-  /** One short list of what players can type, with the same wording everywhere. */
+  /** One short list of what players can type here, with the same wording everywhere. */
   private void help(Player p) {
     p.sendMessage(Chat.line(Tone.INFO, m.tr(p, "game.help.header")));
-    String[][] rows = {
-      {"menu", "menu"},
-      {"worlds", "worlds"},
-      {"go", "go"},
-      {"hub", "hub"},
-      {"home", "home"},
-      {"claim", "claim"},
-      {"tpa", "tpa"},
-      {"expedition", "expedition"},
-      {"lkjmc people", "people"},
-      {"lkjmc language", "language"}
-    };
-    for (String[] row : rows)
+    for (GameText.Help row : GameText.help(ctx.official()))
       p.sendMessage(
-          Component.text("  /" + row[0], net.kyori.adventure.text.format.TextColor.color(Tone.ACTION_RGB))
-              .clickEvent(net.kyori.adventure.text.event.ClickEvent.suggestCommand("/" + row[0] + " "))
-              .append(Chat.muted(" - " + m.tr(p, "game.help." + row[1]))));
+          Component.text("  ")
+              .append(
+                  Chat.action(row.command())
+                      .clickEvent(
+                          net.kyori.adventure.text.event.ClickEvent.suggestCommand(
+                              row.command() + " ")))
+              .append(Chat.muted(" - " + m.tr(p, row.id()))));
     p.sendMessage(Chat.muted("  " + m.tr(p, "game.help.footer")));
   }
 

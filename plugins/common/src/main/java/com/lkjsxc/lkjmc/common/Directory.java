@@ -92,6 +92,8 @@ public final class Directory {
     boolean proxyJoin = "proxy".equals(string(listing, "connection_mode"));
     boolean bedrockOk = flag(listing, "bedrock") && !modded;
     boolean allowed = flag(join, "allowed");
+    // Core's own word for why joining is closed: maintenance, provisioning or observation_stale.
+    String reason = string(join, "reason");
     boolean maintenance = flag(server, "maintenance");
     String minVersion = string(listing, "min_version");
     String observed = string(server, "observed");
@@ -103,8 +105,12 @@ public final class Directory {
     else if (bedrockClient && !bedrockOk) state = "no_bedrock";
     else if (!bedrockClient && !VersionGate.atLeast(clientVersion, minVersion)) state = "too_old";
     else if (id != null && id.equals(current)) state = "here";
-    else if (maintenance) state = "maintenance";
-    else if (!allowed) state = observed.equals("starting") ? "starting" : "unavailable";
+    else if (maintenance || "maintenance".equals(reason)) state = "maintenance";
+    else if (!allowed)
+      state =
+          "provisioning".equals(reason)
+              ? "provisioning"
+              : observed.equals("starting") ? "starting" : "unavailable";
     else
       state =
           observed.equals("running")
@@ -148,6 +154,21 @@ public final class Directory {
     if (version == null) return name;
     return name == null ? version : name + " " + version;
   }
+
+  /**
+   * Which lobby lectern lists this world. Modded worlds have their own district; creative and
+   * minigames share one; everything else is with survival. No district means the full list.
+   */
+  public static boolean inDistrict(String district, String category, boolean modded) {
+    if (district == null) return true;
+    if (district.equals("modded")) return modded || category.equals("modded");
+    if (modded || category.equals("modded")) return false;
+    boolean creative = Set.of("creative", "minigames").contains(category);
+    return district.equals("creative") ? creative : district.equals("survival") && !creative;
+  }
+
+  /** The lobby districts, in the order a full list names them. */
+  public static final List<String> DISTRICTS = List.of("survival", "creative", "modded");
 
   /** Entries grouped in category order; empty categories are left out. */
   public static LinkedHashMap<String, List<Entry>> group(Collection<Entry> entries) {
