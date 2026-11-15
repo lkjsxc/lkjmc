@@ -369,3 +369,11 @@ recovery. No production upgrade or real Incus restore was performed here.
 The source fence/reverse-sync design is [server-cutover.md](server-cutover.md).
 Automation is intentionally not implemented; the source operator must enforce
 the single-writer cutover procedure during the rehearsal.
+
+### Offline CI compatibility
+
+Guest filesystem tests use the unmodified, hash-verified PyYAML 6.0.3 parser in
+`tests/vendor/pyyaml`. This keeps the existing accepted offline runner usable
+without changing its host image. The real YAML tests run; they are not skipped.
+The parser is a test input, not a production release payload. Production image
+and existing guest installation of PyYAML 6 remain explicit deployment gates.
