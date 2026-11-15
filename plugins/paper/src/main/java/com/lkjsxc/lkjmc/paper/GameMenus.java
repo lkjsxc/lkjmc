@@ -2120,7 +2120,7 @@ public final class GameMenus implements Listener {
                     teamPermissions(p, team, member, draft, false);
                   }
                   : null,
-              tr(p, "game.teams.permission_toggle")));
+              editable ? tr(p, "game.teams.permission_toggle") : null));
     }
     permissions.add(
         entry(
