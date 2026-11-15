@@ -141,8 +141,10 @@ public final class InitialConnectionTest {
       } else {
         Component expected =
             Chat.screen(
-                Messages.text(language, "game.disconnect.title"),
-                Messages.text(language, expectedId));
+                Messages.text(language, "game.screen.refused"),
+                expectedId.equals("game.modded.bedrock")
+                    ? Messages.text(language, expectedId, "Modded world")
+                    : Messages.text(language, expectedId));
         if (!expected.equals(disconnected.get()))
           throw new AssertionError(
               "Wrong disconnect screen for "

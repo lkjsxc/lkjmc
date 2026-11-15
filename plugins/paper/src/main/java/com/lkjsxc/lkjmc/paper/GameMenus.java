@@ -893,10 +893,7 @@ public final class GameMenus implements Listener {
 
   void servers(Player p, String district) {
     // Bedrock: the proxy shows the same list as a button form (no tooltips, no chat clicks).
-    if (bedrock(p) && ctx.proxyDirectory(p, district)) {
-      p.closeInventory();
-      return;
-    }
+    if (bedrock(p) && ctx.proxyDirectory(p, district)) return;
     fetch(
         p,
         "play",
@@ -929,7 +926,10 @@ public final class GameMenus implements Listener {
           if (list.isEmpty())
             list.add(
                 entry(
-                    Material.GRAY_DYE, tr(p, "game.dir.empty"), tr(p, "game.dir.empty_hint"), null));
+                    Material.GRAY_DYE,
+                    tr(p, "game.dir.empty"),
+                    tr(p, district == null ? "game.worlds.empty" : "game.dir.empty_hint"),
+                    null));
           menu(p, DirectoryForm.title(effectiveLanguage(p), district), list, 0);
         });
   }

@@ -49,18 +49,18 @@ public final class DirectoryForm {
     for (var group : Directory.group(entries).entrySet())
       for (Directory.Entry e : group.getValue()) {
         asleep |= e.joinable() && e.state().equals("asleep");
+        // Two short lines: a Bedrock button does not grow with its text.
         buttons.add(
             new Button(
-                e.name() + "\n" + DirectoryText.summary(language, e),
+                Lines.clip(e.name(), Lines.SHORT_NAME) + "\n" + DirectoryText.summary(language, e),
                 e.joinable() ? Kind.JOIN : Kind.DETAIL,
                 e.id()));
       }
     String content;
     if (buttons.isEmpty())
       content =
-          Messages.text(language, "game.dir.empty")
-              + "\n"
-              + Messages.text(language, "game.dir.empty_hint");
+          Messages.text(
+              language, district == null ? "game.worlds.empty" : "game.worlds.empty_district");
     else
       content =
           Messages.text(language, "game.form.pick")
@@ -74,11 +74,11 @@ public final class DirectoryForm {
     List<String> lines = new ArrayList<>();
     String blocked = DirectoryText.blocked(language, e, true, have);
     lines.add(blocked == null ? DirectoryText.state(language, e) : blocked);
-    if (e.description() != null && !e.description().isBlank()) lines.add(e.description());
+    if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
     return new Form(
-        e.name(),
+        Lines.clip(e.name(), Lines.NAME),
         String.join("\n\n", lines),
         List.of(
             new Button(Messages.text(language, "game.form.back"), Kind.BACK, null),

@@ -13,10 +13,12 @@ final class GameText {
 
   /**
    * Chat lines for arriving in the lobby. The very first time gets a short orientation: where you
-   * are, how to pick a world, where the menu is. Every later arrival gets one line.
+   * are, how to pick a world, where the menu is. Every later arrival gets the one line that
+   * matters, how to pick a world: the tab list already says "Lobby", and after a lost connection
+   * the proxy has just said what happened.
    */
   static List<String> greeting(String language, boolean first) {
-    if (!first) return List.of(Messages.text(language, "game.lobby.back"));
+    if (!first) return List.of(Messages.text(language, "game.lobby.first_worlds"));
     return List.of(
         Messages.text(language, "game.lobby.first_welcome"),
         Messages.text(language, "game.lobby.first_worlds"),

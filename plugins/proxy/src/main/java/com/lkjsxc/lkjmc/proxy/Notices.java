@@ -54,20 +54,27 @@ final class Notices {
             : Messages.text(language, "game.screen.kicked_reason", reason.strip()));
   }
 
-  /** "Survival からのメッセージ: ..." or, without one, "Survival に接続を断られました。" */
+  /**
+   * "Survival からのメッセージ: ...": what a world said when it turned the player away, in its
+   * own words. What to do next follows as the move's failure line.
+   */
   static Component refused(String language, String world, Component reason) {
-    if (reason == null)
-      return Chat.line(Tone.WARN, Messages.text(language, "game.join.refused", world));
     return Chat.line(Tone.WARN, Messages.text(language, "game.join.message", world) + " ")
         .append(reason);
   }
 
-  /** The player was put back in the lobby because their world went away. */
+  /**
+   * The player was put back in the lobby because their world went away. Only what happened: the
+   * lobby itself then says how to pick a world, so that is not said twice.
+   */
   static Component fallback(String language, String world, Component reason) {
     Component line =
         Chat.line(
             Tone.WARN,
-            Messages.text(language, "text.your_server_connection_ended_returning_to_the_lobby"));
+            world.isEmpty()
+                ? Messages.text(
+                    language, "text.your_server_connection_ended_returning_to_the_lobby")
+                : Messages.text(language, "game.fallback.lost", world));
     if (reason == null || world.isEmpty()) return line;
     return line.append(Component.newline())
         .append(Chat.muted("  " + Messages.text(language, "game.join.message", world) + " "))
@@ -80,7 +87,10 @@ final class Notices {
 
   static Component tabFooter(String language, String place) {
     return Component.text()
-        .append(Component.text(Messages.text(language, "game.tab.here", place), Chat.BODY))
+        .append(
+            Component.text(
+                Messages.text(language, "game.tab.here", Lines.clip(place, Lines.NAME)),
+                Chat.BODY))
         .append(Component.newline())
         .append(Chat.muted(Messages.text(language, "game.tab.commands")))
         .build();
@@ -89,6 +99,46 @@ final class Notices {
   /** Which wording the waiting line uses after this many seconds. */
   static String barId(String id, long seconds) {
     return seconds >= SLOW_SECONDS && !id.equals("game.bar.moving") ? "game.bar.slow" : id;
+  }
+
+  /** The line above the hotbar while a move is in progress: one line, however long the name. */
+  static Component bar(String language, String id, String world, long seconds) {
+    return Chat.bar(
+        Tone.WAIT,
+        Messages.text(
+            language,
+            barId(id, seconds),
+            Lines.clip(world, Lines.SHORT_NAME),
+            Choices.clock(seconds)));
+  }
+
+  /**
+   * Which chat line, if any, a step of a move gets. The line above the hotbar already shows every
+   * step live, so chat keeps only what a player may want to read again: one line when the wait
+   * will be long (the world is asleep or still starting), then the arrival or the failure.
+   *
+   * @param waited true when this move already has its waiting line
+   */
+  static boolean inChat(String phase, boolean waited) {
+    return switch (phase) {
+      case "waking", "preparing" -> !waited;
+      case "registering", "connecting", "confirming" -> false;
+      default -> true;
+    };
+  }
+
+  /** Arrival: a short fixed title with the world's name under it, so a long name still fits. */
+  static net.kyori.adventure.title.Title arrived(String language, String world) {
+    return net.kyori.adventure.title.Title.title(
+        Component.text(
+            Messages.text(language, "game.title.arrived"),
+            Chat.color(Tone.SUCCESS),
+            net.kyori.adventure.text.format.TextDecoration.BOLD),
+        Component.text(Lines.clip(world, Lines.NAME), Chat.BODY),
+        net.kyori.adventure.title.Title.Times.times(
+            java.time.Duration.ofMillis(300),
+            java.time.Duration.ofSeconds(2),
+            java.time.Duration.ofMillis(600)));
   }
 
   /**
@@ -104,19 +154,11 @@ final class Notices {
       out.add(
           Chat.line(
               Tone.INFO,
-              district == null
-                  ? Messages.text(language, "game.worlds.empty")
-                  : Messages.text(language, "game.dir.empty")
-                      + " "
-                      + Messages.text(language, "game.dir.empty_hint")));
+              Messages.text(
+                  language, district == null ? "game.worlds.empty" : "game.worlds.empty_district")));
       return out;
     }
-    out.add(
-        Chat.line(
-            Tone.INFO,
-            district == null
-                ? Messages.text(language, "game.worlds.header")
-                : DirectoryForm.title(language, district)));
+    out.add(Chat.line(Tone.INFO, DirectoryForm.title(language, district)));
     var groups = Directory.group(entries);
     for (var group : groups.entrySet()) {
       if (groups.size() > 1)
@@ -133,14 +175,14 @@ final class Notices {
                             Chat.muted(
                                 w.modded()
                                     ? Messages.text(language, "game.dir.click_info")
-                                    : Messages.text(language, "game.worlds.hover", w.name()))))
+                                    : DirectoryText.joinHint(language, w))))
                 : Component.text(w.name(), Chat.BODY);
         out.add(
             Component.text("    ")
                 .append(name)
                 .append(Chat.muted("  " + DirectoryText.summary(language, w))));
         if (w.description() != null && !w.description().isBlank())
-          out.add(Chat.muted("      " + w.description()));
+          out.add(Chat.muted("      " + Lines.clip(w.description(), Lines.DESCRIPTION)));
       }
     }
     out.add(

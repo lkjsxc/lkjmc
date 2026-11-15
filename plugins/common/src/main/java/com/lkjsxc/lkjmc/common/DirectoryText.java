@@ -41,9 +41,15 @@ public final class DirectoryText {
         : java;
   }
 
-  /** True when choosing this world starts a move (possibly after waking it). */
-  public static boolean opens(Directory.Entry e) {
-    return e.joinable();
+  /** What choosing a world that can be entered does: join, wake and join, or join once started. */
+  public static String joinHint(String language, Directory.Entry e) {
+    return Messages.text(
+        language,
+        switch (e.state()) {
+          case "asleep" -> "game.dir.click_wake";
+          case "starting" -> "game.dir.click_starting";
+          default -> "game.dir.click_join";
+        });
   }
 
   /**

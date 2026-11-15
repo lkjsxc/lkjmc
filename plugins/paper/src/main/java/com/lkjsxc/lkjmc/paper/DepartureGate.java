@@ -56,7 +56,18 @@ public final class DepartureGate implements Listener, PluginMessageListener {
               session.get("session_id").getAsString(),
               "expires_at",
               System.currentTimeMillis() + 15_000);
-      player.sendPluginMessage(ctx.plugin(), SignedBridge.CHANNEL, bridge.encode(request));
+      byte[] frame = bridge.encode(request);
+      // A Bedrock client drops a form that arrives while a chest is still on screen, so the menu
+      // is closed first and the request follows a moment later.
+      player.closeInventory();
+      org.bukkit.Bukkit.getScheduler()
+          .runTaskLater(
+              ctx.plugin(),
+              () -> {
+                if (player.isOnline())
+                  player.sendPluginMessage(ctx.plugin(), SignedBridge.CHANNEL, frame);
+              },
+              4L);
       return true;
     } catch (Exception e) {
       return false;

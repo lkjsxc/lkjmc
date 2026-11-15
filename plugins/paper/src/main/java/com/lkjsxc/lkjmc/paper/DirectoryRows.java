@@ -51,7 +51,7 @@ final class DirectoryRows {
   static Row row(String language, String category, Directory.Entry e) {
     List<String> lines = new ArrayList<>();
     lines.add(DirectoryText.state(language, e));
-    if (e.description() != null && !e.description().isBlank()) lines.add(e.description());
+    if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
     String editions = DirectoryText.editions(language, e);
@@ -64,13 +64,17 @@ final class DirectoryRows {
     Action action = e.modded() ? Action.INFO : e.joinable() ? Action.JOIN : Action.NONE;
     String hint =
         switch (action) {
-          case JOIN ->
-              Messages.text(
-                  language, e.state().equals("asleep") ? "game.dir.click_wake" : "game.dir.click_join");
+          case JOIN -> DirectoryText.joinHint(language, e);
           case INFO -> Messages.text(language, "game.dir.click_info");
           // The Paper menu is only shown to Java players; Bedrock gets the proxy's form.
           case NONE -> DirectoryText.blocked(language, e, false, null);
         };
-    return new Row(icon(e), e.name(), String.join("\n", lines), action, e.id(), hint);
+    return new Row(
+        icon(e),
+        com.lkjsxc.lkjmc.common.Lines.clip(e.name(), com.lkjsxc.lkjmc.common.Lines.NAME),
+        String.join("\n", lines),
+        action,
+        e.id(),
+        hint);
   }
 }

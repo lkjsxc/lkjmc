@@ -22,7 +22,6 @@ import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.TextDecoration;
 import org.geysermc.floodgate.api.FloodgateApi;
 import org.slf4j.Logger;
 
@@ -1208,25 +1207,22 @@ public final class LkjmcProxy {
       }
     }
     synchronized (s.notices) {
+      // A step is said once per move, and a move gets one waiting line: polling must not repeat
+      // it, and the steps between are on the line above the hotbar.
       Notice old = s.notices.get(id);
-      if (old != null
-          && old.phase.equals(phase)
-          && (Set.of("succeeded", "failed", "cancelled").contains(phase)
-              || now - old.at < TimeUnit.SECONDS.toNanos(20))) return;
+      if (old != null && old.phase.equals(phase)) return;
+      boolean waited = old != null && old.waited;
+      boolean say = Notices.inChat(phase, waited);
       if (s.notices.size() >= 64 && !s.notices.containsKey(id))
         s.notices.remove(s.notices.keySet().iterator().next());
-      s.notices.put(id, new Notice(phase, now));
+      s.notices.put(id, new Notice(phase, waited || say && tone == Tone.WAIT));
+      if (!say) return;
     }
     // Returning to the lobby is greeted by the lobby itself; a second welcome is only noise.
     if (key.equals("text.arrived_at_0") && lobby.equals(CoreClient.uuid(job, "server_id"))) return;
     tell(s.player, tone, Messages.render(language(s.player), SystemMessage.of(key, values)));
     if (key.equals("text.arrived_at_0"))
-      s.player.showTitle(
-          net.kyori.adventure.title.Title.title(
-              Component.text(name, Chat.color(Tone.SUCCESS), TextDecoration.BOLD),
-              Chat.muted(Messages.text(language(s.player), "game.title.arrived")),
-              net.kyori.adventure.title.Title.Times.times(
-                  Duration.ofMillis(300), Duration.ofSeconds(2), Duration.ofMillis(600))));
+      s.player.showTitle(Notices.arrived(language(s.player), name));
   }
 
   /**
@@ -1250,8 +1246,7 @@ public final class LkjmcProxy {
         s.slowTold = bar.since();
         tellId(s.player, Tone.WARN, "game.wait.slow", bar.name());
       }
-      s.player.sendActionBar(
-          Chat.bar(Tone.WAIT, Messages.text(language, id, bar.name(), Choices.clock(seconds))));
+      s.player.sendActionBar(Notices.bar(language, bar.id(), bar.name(), seconds));
     }
   }
 
@@ -1448,7 +1443,7 @@ public final class LkjmcProxy {
                 && result.getStatus() == ConnectionRequestBuilder.Status.SERVER_DISCONNECTED) {
               // The world itself said no (whitelist, ban, full). Its words come first.
               Component reason = Chat.quoted(result.getReasonComponent().orElse(null));
-              if (!attempt.reasonShown.getAndSet(true) && session(s.player) == s)
+              if (reason != null && !attempt.reasonShown.getAndSet(true) && session(s.player) == s)
                 s.player.sendMessage(Notices.refused(language(s.player), targetName, reason));
               why = SystemMessage.of("game.join.refused_next");
             }
@@ -1784,7 +1779,8 @@ public final class LkjmcProxy {
     }
   }
 
-  private record Notice(String phase, long at) {}
+  /** The last step said for one move, and whether the move already has its waiting line. */
+  private record Notice(String phase, boolean waited) {}
 
   /** What the action bar shows while the player waits for a world. */
   private record BarState(String id, String name, long since) {}
