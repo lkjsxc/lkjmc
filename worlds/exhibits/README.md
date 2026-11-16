@@ -144,3 +144,31 @@ See the finished tool trial's `worlds/lobby/landscape/TOOLS.md` and `TRIALS.md`
 No assets with unresolved serving rights are included. The original geometry,
 assembly scripts and protection plugin are covered by [MIT](LICENSE); this does
 not replace the separate grants for incorporated artwork above.
+
+## Bedrock entry without changing the application
+
+The managed runtime descriptor currently returns `bedrock:false` on every state
+settlement, even for the lobby's exact Paper version. Production therefore uses
+the ordinary custom-JAR option with the **same physical Paper26.2-129 artifact**,
+SHA256 `b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083`.
+Its platform runtime is null; the operator-supplied import reference remains
+`paper:26.2:129`. This is a platform engine-label difference, not a game-version
+or geometry change. The legacy status path preserves independently verified
+ingress grants.
+
+During a normal construction inspection (game inactive), the root operator uses
+the installed guest bootstrap/install helpers to install the pinned JAR and the
+same managed Paper Velocity-forwarding configuration. The custom launcher remains
+Java25 with a jar launch and no descriptor; import retains these protected
+network values. No host/Core credential enters this VM; only the ordinary game
+forwarding secret is installed. Close the inspection, import the immutable
+schema2 world bundle and leave the VM stopped. Do not edit Core records directly.
+
+The actual deployed Geyser JAR has SHA256
+`3ef64b8afe8778873c06e55e89a73f8109214781ab1f964636031a52d2eee619`;
+its embedded MinecraftCodec declares Java26.2/protocol776, matching the Paper
+runtime. No additional translator is needed for this tuple. Verify backend776,
+proxy status, every dimension/plate destination, adventure protection and the
+installed runtime hash before a truthful host observation grants `proxy_join`,
+`vanilla_client` and `bedrock`. Then publish public/Creative with the supplied
+name/description. Unverified construction is not a Bedrock acceptance claim.
