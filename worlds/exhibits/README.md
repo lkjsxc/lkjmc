@@ -112,6 +112,7 @@ See the finished tool trial's `worlds/lobby/landscape/TOOLS.md` and `TRIALS.md`
 - **Kenney Castle Kit2.0**, Kenney / <https://kenney.nl/assets/castle-kit>, CC0-1.0.
   GLB modules from mirror revision `83e2f3c1cb8e88cac430f7098006d8c5ae36f126`
   were voxelized in the mesh trial; no separately sourced textures were added.
+  [Kit license retained](notices/Kenney-Castle-Kit.txt).
 - **Nucleation0.12.3**, copyright2025 Schem-at, MIT, inspected source
   `f2fb59f7708a4715878f349d0612bf8ba2b069ec`,
   <https://github.com/Schem-at/Nucleation>. Used for mesh/SDF/oak conversion;
@@ -137,6 +138,8 @@ See the finished tool trial's `worlds/lobby/landscape/TOOLS.md` and `TRIALS.md`
   height. The trial used **Three.js0.167.1**, copyright2010–2024 three.js authors,
   MIT, <https://github.com/mrdoob/three.js/tree/r167>.
   Neither software nor bark/leaf photographs are included in this gallery.
+  Full [ez-tree](notices/ez-tree-MIT.txt) and [Three.js](notices/three-MIT.txt)
+  copyright/permission notices are retained alongside these generated assets.
 
 No assets with unresolved serving rights are included. The original geometry,
 assembly scripts and protection plugin are covered by [MIT](LICENSE); this does
