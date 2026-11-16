@@ -10,6 +10,7 @@ pub mod hosting;
 pub mod hosting_limits;
 pub mod hosting_projection;
 pub mod imports;
+pub mod maintenance;
 pub mod operations;
 pub mod pages;
 pub mod player_views;

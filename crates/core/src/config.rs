@@ -54,6 +54,15 @@ pub struct Config {
 #[derive(Clone, clap::Subcommand)]
 pub enum Action {
     Api,
+    /// Local root maintenance; no browser or player session is created.
+    AdminCommand {
+        #[arg(long)]
+        account: uuid::Uuid,
+        #[arg(long)]
+        request: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     Migrate,
     Deployment {
         #[arg(value_enum)]

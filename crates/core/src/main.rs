@@ -22,8 +22,22 @@ async fn main() -> anyhow::Result<()> {
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())
         .init();
     let config = Config::parse();
+    if let Action::AdminCommand {
+        request, output, ..
+    } = &config.action
+    {
+        lkjmc_core::maintenance::preflight(request, output)?;
+    }
     let app = App::connect(config.clone()).await?;
     match config.action {
+        Action::AdminCommand {
+            account,
+            request,
+            output,
+        } => {
+            let id = lkjmc_core::maintenance::run(&app, account, &request, &output).await?;
+            println!("LKJMC_ADMIN_REQUEST={id}");
+        }
         Action::Migrate => println!("Migrations applied"),
         Action::Deployment { action, owner } => {
             let result = lkjmc_core::deployment::control(&app.db, action, owner).await?;

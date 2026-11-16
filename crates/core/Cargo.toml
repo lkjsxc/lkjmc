@@ -13,6 +13,7 @@ clap.workspace = true
 futures.workspace = true
 hex.workspace = true
 jsonwebtoken.workspace = true
+libc.workspace = true
 openidconnect.workspace = true
 percent-encoding.workspace = true
 rand.workspace = true
