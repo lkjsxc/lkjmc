@@ -108,7 +108,7 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
                     x==-half-1||x==half+1||z==-3||z==9?"deepslate_bricks":"air";
                 set(main,x,y,z,b);
             }
-            for(int x=-half;x<=half;x++)for(int y=65;y<=69;y++)set(main,x,y,-1,"deepslate_bricks");
+            for(int x=-half;x<=half;x++)for(int y=65;y<=69;y++)for(int z=-2;z<=-1;z++)set(main,x,y,z,"deepslate_bricks");
             for(int i=0;i<order.size();i++) {
                 String key=order.get(i); int x=-15+i*6;
                 for(int dx=-1;dx<=1;dx++)for(int z=-2;z<=-1;z++)for(int y=65;y<=67;y++)set(main,x+dx,y,z,"air");
@@ -198,6 +198,8 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
         if(!(sender instanceof ConsoleCommandSender))return true;
         int min=15; int bad=0; World w=hall.getWorld();
         for(int x=-half;x<=half;x++)for(int z=0;z<=8;z++) min=Math.min(min,w.getBlockAt(x,65,z).getLightFromBlocks());
+        for(int i=0;i<order.size();i++)for(int dx=-1;dx<=1;dx++)for(int z=-2;z<=-1;z++)
+            min=Math.min(min,w.getBlockAt(-15+i*6+dx,65,z).getLightFromBlocks());
         for(Location a:arrivals.values()) { a.getChunk().load(); if(!standable(a))bad++; }
         for(var e:destinations.entrySet()) { Location a=e.getValue(); a.getChunk().load(); if(!standable(a))bad++; }
         getLogger().info("AUDIT worlds="+arrivals.size()+" plates="+destinations.size()+" unsafe="+bad+" hall_min_block_light="+min);
