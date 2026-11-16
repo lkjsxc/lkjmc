@@ -69,6 +69,7 @@ fn allowed(command: &Command) -> bool {
         command,
         Command::HostingAllowance { .. }
             | Command::ServerCreate { .. }
+            | Command::ServerDelete { .. }
             | Command::ServerImport { .. }
             | Command::ServerSettings { .. }
             | Command::ServerStart { .. }
@@ -156,6 +157,10 @@ mod tests {
     #[test]
     fn local_root_cannot_impersonate_player_actions() {
         assert!(allowed(&Command::ServerStop { id: Uuid::nil() }));
+        assert!(allowed(&Command::ServerDelete {
+            id: Uuid::nil(),
+            skip_backup: true
+        }));
         assert!(!allowed(&Command::FriendRequest {
             target: Uuid::nil()
         }));
