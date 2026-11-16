@@ -1,0 +1,11 @@
+name: FailedAttempts
+version: 1.0.0
+main: com.lkjsxc.exhibits.FailedAttempts
+api-version: '26.2'
+load: STARTUP
+commands:
+  exhibits-audit:
+    permission: exhibits.console
+permissions:
+  exhibits.console:
+    default: op

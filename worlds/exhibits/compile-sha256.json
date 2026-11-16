@@ -1,0 +1,30 @@
+[
+  {
+    "file": "adventure-api-5.2.0.jar",
+    "sha256": "7e52fe7190be3e87b3b3f71712cfa12315fcd27109f302a7b440c12f01fae827"
+  },
+  {
+    "file": "adventure-key-5.2.0.jar",
+    "sha256": "0184d173200e2eef8fbc791f622d1d58fd459f8930c616b5a4fe79e83eda6c55"
+  },
+  {
+    "file": "annotations-26.1.0.jar",
+    "sha256": "ebc7aec252ed0c7d2d04c039d7f00e69f7b86b1f493c741d67b3ef31b986b054"
+  },
+  {
+    "file": "error_prone_annotations-2.48.0.jar",
+    "sha256": "b49c5c958316ed67a09c699dda9aa749caf434d51d863dea599ef36a49b9c855"
+  },
+  {
+    "file": "guava-33.6.0-jre.jar",
+    "sha256": "dc573e1fca4fd5454f4a5fd3d7da2df03002876a4175bafc14a95980dd7713b3"
+  },
+  {
+    "file": "j2objc-annotations-3.1.jar",
+    "sha256": "84d3a150518485f8140ea99b8a985656749629f6433c92b80c75b36aba3b099b"
+  },
+  {
+    "file": "paper-api-26.2.build.129-stable.jar",
+    "sha256": "f469d110d164a4ee7cb2428710cd6e433108eca8d8e0aebd6452547f408469a6"
+  }
+]
