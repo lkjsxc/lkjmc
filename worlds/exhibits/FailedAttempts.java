@@ -25,6 +25,8 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
     final Map<String, Location> destinations = new HashMap<>();
     final Map<UUID, Long> cooldown = new HashMap<>();
     final List<String> order = List.of("pass31", "pass59", "mesh", "sdf", "cliff", "trees");
+    List<String> south=List.of();
+    int southWall=9;
     Location hall;
     int half;
     boolean ready;
@@ -71,11 +73,12 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
         }
         s.update(true,false);
     }
-    List<String> wrap(String text) {
+    List<String> wrap(String text) { return wrap(text,18); }
+    List<String> wrap(String text,int limit) {
         List<String> lines=new ArrayList<>(); StringBuilder b=new StringBuilder(); int width=0;
         for(int c:text.codePoints().toArray()) {
             int cw=c<128?1:2;
-            if(width+cw>18) { lines.add(b.toString()); b.setLength(0); width=0; }
+            if(width+cw>limit) { lines.add(b.toString()); b.setLength(0); width=0; }
             b.appendCodePoint(c); width+=cw;
         }
         if(!b.isEmpty())lines.add(b.toString());
@@ -91,6 +94,9 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
     void initialize() {
         try {
             half=getConfig().getInt("hall.half");
+            south=getConfig().getStringList("hall.south");
+            if(south.size()>6 || new HashSet<>(south).size()!=south.size())throw new IllegalStateException("Invalid south bays");
+            southWall=south.isEmpty()?9:11;
             World main=Bukkit.getWorlds().getFirst();
             hall=location(main,getConfig().getList("hall.arrival"));
             protect(main,6000); main.setSpawnLocation(hall);
@@ -98,14 +104,24 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
                 var c=getConfig().getConfigurationSection("exhibits."+key);
                 World w=new WorldCreator("exhibit_"+key).generator(new VoidGenerator()).generateStructures(false).createWorld();
                 if(w==null)throw new IllegalStateException("World load failed: "+key);
+                // Original new-world build step only. Export strips this private bake plan.
+                if(key.equals("isles") && getConfig().getBoolean("generation.enabled",false)) {
+                    int grown=0;
+                    for(Object row:getConfig().getList("generation.native_oaks",List.of())) {
+                        List<?> t=(List<?>)row;
+                        if(w.generateTree(location(w,t),new Random(((Number)t.get(3)).longValue()),TreeType.TREE))grown++;
+                    }
+                    if(grown<3)throw new IllegalStateException("Native oak generation failed");
+                    getLogger().info("Native oak build: "+grown);
+                }
                 protect(w,c.getLong("time"));
                 Location a=location(w,c.getList("arrival")); arrivals.put(w.getName(),a); w.setSpawnLocation(a);
             }
             // Deterministic hall. Six 3-wide bays cannot fit on a 9-wide north wall;
             // the 9-block interior depth is kept, and the north wall is lengthened.
-            for(int x=-half-1;x<=half+1;x++)for(int z=-3;z<=9;z++)for(int y=64;y<=70;y++) {
+            for(int x=-half-1;x<=half+1;x++)for(int z=-3;z<=southWall;z++)for(int y=64;y<=70;y++) {
                 String b=y==64?"polished_deepslate":y==70?"dark_oak_planks":
-                    x==-half-1||x==half+1||z==-3||z==9?"deepslate_bricks":"air";
+                    x==-half-1||x==half+1||z==-3||z==southWall?"deepslate_bricks":"air";
                 set(main,x,y,z,b);
             }
             for(int x=-half;x<=half;x++)for(int y=65;y<=69;y++)for(int z=-2;z<=-1;z++)set(main,x,y,z,"deepslate_bricks");
@@ -118,8 +134,20 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
                 sign(main,x,68,0,"dark_oak_wall_sign[facing=south,waterlogged=false]",wrap(c.getString("line")));
                 set(main,x,68,2,"iron_chain[axis=y,waterlogged=false]"); set(main,x,69,2,"iron_chain[axis=y,waterlogged=false]");
                 set(main,x,67,2,"lantern[hanging=true,waterlogged=false]");
-                set(main,x,68,7,"iron_chain[axis=y,waterlogged=false]"); set(main,x,69,7,"iron_chain[axis=y,waterlogged=false]");
-                set(main,x,67,7,"lantern[hanging=true,waterlogged=false]");
+                set(main,x,68,south.isEmpty()?7:6,"iron_chain[axis=y,waterlogged=false]"); set(main,x,69,south.isEmpty()?7:6,"iron_chain[axis=y,waterlogged=false]");
+                set(main,x,67,south.isEmpty()?7:6,"lantern[hanging=true,waterlogged=false]");
+            }
+            if(!south.isEmpty()) {
+                for(int x=-half;x<=half;x++)for(int z=9;z<=10;z++)for(int y=65;y<=69;y++)set(main,x,y,z,"deepslate_bricks");
+                for(int i=0;i<south.size();i++) {
+                    String key=south.get(i); int x=-15+i*6;
+                    if(!arrivals.containsKey("exhibit_"+key))throw new IllegalStateException("Unknown south exhibit");
+                    for(int dx=-1;dx<=1;dx++)for(int z=9;z<=10;z++)for(int y=65;y<=67;y++)set(main,x+dx,y,z,"air");
+                    plate(main,x,65,10,arrivals.get("exhibit_"+key));
+                    var c=getConfig().getConfigurationSection("exhibits."+key);
+                    sign(main,x+1,68,8,"dark_oak_wall_sign[facing=north,waterlogged=false]",wrap(c.getString("title")));
+                    sign(main,x,68,8,"dark_oak_wall_sign[facing=north,waterlogged=false]",wrap(c.getString("line"),20));
+                }
             }
             // End lights cover the five clear blocks beyond the last bay on each end.
             for(int x:new int[]{-21,21})for(int z:new int[]{1,6}) {
@@ -147,7 +175,7 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
                 for(Player p:Bukkit.getOnlinePlayers()) {
                     p.setFoodLevel(20); p.setSaturation(20); p.setFireTicks(0); p.setFallDistance(0);
                     Location a=arrivals.get(p.getWorld().getName());
-                    if(a!=null) { Location l=p.getLocation(); if(l.getY() < -63 || Math.hypot(l.getX()-a.getX(),l.getZ()-a.getZ())>150)travel(p,a); }
+                    if(a!=null) { Location l=p.getLocation(); if(l.getY() < getConfig().getDouble("exhibits."+p.getWorld().getName().substring(8)+".minimum_y",-63) || Math.hypot(l.getX()-a.getX(),l.getZ()-a.getZ())>150)travel(p,a); }
                 }
             },1,10);
             getLogger().info("Exhibits ready: "+arrivals.size()+" dimensions, "+destinations.size()+" plates");
@@ -161,7 +189,7 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
     @EventHandler public void respawn(PlayerRespawnEvent e) { e.setRespawnLocation(hall); }
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e) {
         Player p=e.getPlayer(); Location l=e.getTo();
-        if(l.getWorld().equals(hall.getWorld()) && (l.getY()<65 || l.getY()>69 || l.getX()<-half || l.getX()>half+1 || l.getZ()<-2.7 || l.getZ()>9)) { e.setTo(hall); return; }
+        if(l.getWorld().equals(hall.getWorld()) && (l.getY()<65 || l.getY()>69 || l.getX()<-half || l.getX()>half+1 || l.getZ()<-2.7 || l.getZ()>southWall)) { e.setTo(hall); return; }
         if(cooldown.getOrDefault(p.getUniqueId(),0L)>System.currentTimeMillis())return;
         Location d=destinations.get(blockKey(l.getBlock())); if(d==null)d=destinations.get(blockKey(l.clone().subtract(0,.05,0).getBlock()));
         if(d!=null)travel(p,d);
@@ -200,8 +228,10 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
         for(int x=-half;x<=half;x++)for(int z=0;z<=8;z++) min=Math.min(min,w.getBlockAt(x,65,z).getLightFromBlocks());
         for(int i=0;i<order.size();i++)for(int dx=-1;dx<=1;dx++)for(int z=-2;z<=-1;z++)
             min=Math.min(min,w.getBlockAt(-15+i*6+dx,65,z).getLightFromBlocks());
-        for(Location a:arrivals.values()) { a.getChunk().load(); if(!standable(a))bad++; }
-        for(var e:destinations.entrySet()) { Location a=e.getValue(); a.getChunk().load(); if(!standable(a))bad++; }
+        for(int i=0;i<south.size();i++)for(int dx=-1;dx<=1;dx++)for(int z=9;z<=10;z++)
+            min=Math.min(min,w.getBlockAt(-15+i*6+dx,65,z).getLightFromBlocks());
+        for(Location a:arrivals.values()) { a.getChunk().load(); if(!standable(a)) { bad++; getLogger().warning("UNSAFE "+a); } }
+        for(var e:destinations.entrySet()) { Location a=e.getValue(); a.getChunk().load(); if(!standable(a)) { bad++; getLogger().warning("UNSAFE "+a); } }
         getLogger().info("AUDIT worlds="+arrivals.size()+" plates="+destinations.size()+" unsafe="+bad+" hall_min_block_light="+min);
         return true;
     }

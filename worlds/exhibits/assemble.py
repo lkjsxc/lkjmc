@@ -43,6 +43,64 @@ def save_level(level,path):
     raw=io.BytesIO();level.write(raw)
     path.write_bytes(gzip.compress(raw.getvalue(),mtime=0))
 
+def prepare_exhibit(key,title,line,s,out):
+    from anvil import Reader, region_dir
+    import nbtlib as n
+    world=Path(s['world']).resolve(); shots=json.loads(Path(s['shots']).read_text())
+    shot=next(x for x in shots if x['name']==s['shot']); reader=Reader(world)
+    x,z=math.floor(shot['x']),math.floor(shot['z'])
+    # Ground the camera on the existing standable surface nearest its recorded altitude.
+    def ground_at(x,z,near):
+        candidates=[]
+        for y in range(max(-63,math.floor(near)-12), min(318,math.ceil(near)+6)):
+            base=reader.block(x,y,z).split('[',1)[0]
+            if base in ('minecraft:air','minecraft:cave_air','minecraft:void_air','minecraft:water','minecraft:lava','minecraft:grass') or any(t in base for t in ('leaves','vine','short_grass','tall_grass','fern','flower','lantern','chain')): continue
+            if all(reader.block(x,yy,z).split('[',1)[0] in ('minecraft:air','minecraft:cave_air','minecraft:void_air','minecraft:grass','minecraft:short_grass','minecraft:tall_grass','minecraft:fern','minecraft:large_fern') for yy in (y+1,y+2)):
+                candidates.append(y)
+        return min(candidates,key=lambda y:abs(y+1-near)) if candidates else None
+    floors=[ground_at(xx,zz,shot['y']) for xx in {math.floor(shot['x']-.3),math.floor(shot['x']+.3)} for zz in {math.floor(shot['z']-.3),math.floor(shot['z']+.3)}]
+    floor=max((y for y in floors if y is not None),default=None)
+    assert floor is not None,(key,'arrival is not standable')
+    arrival=[shot['x'],float(floor+1),shot['z'],shot['yaw'],shot['pitch']]
+    yaw=math.radians(shot['yaw']); bx=round(shot['x']+3*math.sin(yaw)-.5); bz=round(shot['z']-3*math.cos(yaw)-.5)
+    candidates=[]
+    for dx in range(-6,7):
+        for dz in range(-6,7):
+            px,pz=bx+dx,bz+dz
+            if (px+.5-shot['x'])**2+(pz+.5-shot['z'])**2>36: continue
+            if (px==x and pz==z) or abs(px-x)+abs(pz-z)<2: continue
+            py=ground_at(px,pz,arrival[1])
+            if py is None or abs(py-floor)>6: continue
+            # Choose a clear neighboring supported sign, preserving arrival ground.
+            for sx,sz in ((px+1,pz),(px-1,pz),(px,pz+1),(px,pz-1)):
+                if sx==x and sz==z:continue
+                if reader.block(sx,py,sz).split('[',1)[0] in ('minecraft:air','minecraft:water','minecraft:lava'):continue
+                if not reader.block(sx,py+1,sz).endswith(':air'):continue
+                candidates.append(((px-bx)**2+(pz-bz)**2,abs(py-floor),px,py,pz,sx,sz));break
+    assert candidates,(key,'no return position within six')
+    _,_,px,py,pz,sx,sz=min(candidates)
+    dest=out/('exhibit_'+key); dest.mkdir()
+    shutil.copy2(world/'level.dat',dest/'level.dat')
+    if (world/'data/minecraft/world_gen_settings.dat').exists():
+        (dest/'data/minecraft').mkdir(parents=True)
+        shutil.copy2(world/'data/minecraft/world_gen_settings.dat',dest/'data/minecraft/world_gen_settings.dat')
+    relative=region_dir(world).relative_to(world)
+    receipt=crop(region_dir(world),dest/relative,shot)
+    level=n.load(dest/'level.dat'); data=level.get('Data',level)
+    data.pop('Player',None); data['LevelName']=n.String('exhibit_'+key)
+    # New native world UUID will be allocated by Paper; no source player/session data.
+    save_level(level,dest/'level.dat')
+    extra={}
+    if key=='trees':
+        for ox,oz in ((px-2,pz),(px,pz+2),(px,pz-2)):
+            oy=ground_at(ox,oz,py+1)
+            if oy is not None and abs(oy-py)<=1 and reader.block(ox+1,oy+1,oz).endswith(':air') and reader.block(ox+1,oy,oz).split('[',1)[0] not in ('minecraft:air','minecraft:water','minecraft:lava'):
+                extra['oak_plate']=[ox,oy+1,oz];break
+        assert extra,(key,'no oak plate surface')
+    config={'title':title,'line':line,'arrival':arrival,'return':[px,py+1,pz], 'return_sign':[sx,py+1,sz], 'time':shot.get('time',6000),'minimum_y':-63,**extra}
+    receipt={'source':str(world),'shot':shot,'grounded_arrival':arrival,'return':[px,py+1,pz],**receipt}
+    return config,receipt
+
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('--sources',type=Path,required=True)
     ap.add_argument('--output',type=Path,required=True); a=ap.parse_args()
@@ -54,59 +112,7 @@ def main():
     config={'exhibits':{},'hall':{'half':21,'arrival':[0.5,65.0,7.5,180.0,0.0]}}
     receipts={}
     for key,title,line in COPY+[('oak','','')]:
-        s=specs[key]; world=Path(s['world']).resolve(); shots=json.loads(Path(s['shots']).read_text())
-        shot=next(x for x in shots if x['name']==s['shot']); reader=Reader(world)
-        x,z=math.floor(shot['x']),math.floor(shot['z'])
-        # Ground the camera on the existing standable surface nearest its recorded altitude.
-        def ground_at(x,z,near):
-            candidates=[]
-            for y in range(max(-63,math.floor(near)-12), min(318,math.ceil(near)+6)):
-                base=reader.block(x,y,z).split('[',1)[0]
-                if base in ('minecraft:air','minecraft:cave_air','minecraft:void_air','minecraft:water','minecraft:lava') or any(t in base for t in ('leaves','vine','short_grass','tall_grass','fern','flower','lantern','chain')): continue
-                if all(reader.block(x,yy,z).split('[',1)[0] in ('minecraft:air','minecraft:cave_air','minecraft:void_air') for yy in (y+1,y+2)):
-                    candidates.append(y)
-            return min(candidates,key=lambda y:abs(y+1-near)) if candidates else None
-        floors=[ground_at(xx,zz,shot['y']) for xx in {math.floor(shot['x']-.3),math.floor(shot['x']+.3)} for zz in {math.floor(shot['z']-.3),math.floor(shot['z']+.3)}]
-        floor=max((y for y in floors if y is not None),default=None)
-        assert floor is not None,(key,'arrival is not standable')
-        arrival=[shot['x'],float(floor+1),shot['z'],shot['yaw'],shot['pitch']]
-        yaw=math.radians(shot['yaw']); bx=round(shot['x']+3*math.sin(yaw)-.5); bz=round(shot['z']-3*math.cos(yaw)-.5)
-        candidates=[]
-        for dx in range(-6,7):
-            for dz in range(-6,7):
-                px,pz=bx+dx,bz+dz
-                if (px+.5-shot['x'])**2+(pz+.5-shot['z'])**2>36: continue
-                if (px==x and pz==z) or abs(px-x)+abs(pz-z)<2: continue
-                py=ground_at(px,pz,arrival[1])
-                if py is None or abs(py-floor)>6: continue
-                # Choose a clear neighboring supported sign, preserving arrival ground.
-                for sx,sz in ((px+1,pz),(px-1,pz),(px,pz+1),(px,pz-1)):
-                    if sx==x and sz==z:continue
-                    if reader.block(sx,py,sz).split('[',1)[0] in ('minecraft:air','minecraft:water','minecraft:lava'):continue
-                    if not reader.block(sx,py+1,sz).endswith(':air'):continue
-                    candidates.append(((px-bx)**2+(pz-bz)**2,abs(py-floor),px,py,pz,sx,sz));break
-        assert candidates,(key,'no return position within six')
-        _,_,px,py,pz,sx,sz=min(candidates)
-        dest=out/('exhibit_'+key); dest.mkdir()
-        shutil.copy2(world/'level.dat',dest/'level.dat')
-        if (world/'data/minecraft/world_gen_settings.dat').exists():
-            (dest/'data/minecraft').mkdir(parents=True)
-            shutil.copy2(world/'data/minecraft/world_gen_settings.dat',dest/'data/minecraft/world_gen_settings.dat')
-        relative=region_dir(world).relative_to(world)
-        receipt=crop(region_dir(world),dest/relative,shot)
-        level=n.load(dest/'level.dat'); data=level.get('Data',level)
-        data.pop('Player',None); data['LevelName']=n.String('exhibit_'+key)
-        # New native world UUID will be allocated by Paper; no source player/session data.
-        save_level(level,dest/'level.dat')
-        extra={}
-        if key=='trees':
-            for ox,oz in ((px-2,pz),(px,pz+2),(px,pz-2)):
-                oy=ground_at(ox,oz,py+1)
-                if oy is not None and abs(oy-py)<=1 and reader.block(ox+1,oy+1,oz).endswith(':air') and reader.block(ox+1,oy,oz).split('[',1)[0] not in ('minecraft:air','minecraft:water','minecraft:lava'):
-                    extra['oak_plate']=[ox,oy+1,oz];break
-            assert extra,(key,'no oak plate surface')
-        config['exhibits'][key]={'title':title,'line':line,'arrival':arrival,'return':[px,py+1,pz], 'return_sign':[sx,py+1,sz], 'time':shot.get('time',6000),'minimum_y':-63,**extra}
-        receipts[key]={'source':str(world),'shot':shot,'grounded_arrival':arrival,'return':[px,py+1,pz],**receipt}
+        config['exhibits'][key],receipts[key]=prepare_exhibit(key,title,line,specs[key],out)
     # Empty default world; the pinned plugin's void generator builds its enclosed hall.
     (out/'world').mkdir()
     level=n.load(out/'exhibit_pass31/level.dat');data=level.get('Data',level)

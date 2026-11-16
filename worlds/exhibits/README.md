@@ -5,8 +5,10 @@ description `ボツになったロビー案を、そのまま歩けます。`. T
 no extra locale table is introduced. English if a locale table is added later:
 `Gallery of Failed Attempts` / `Lobby drafts that did not make it, left as they were.`
 
-The six bays lead to independent dimensions in table order. The last bay leads to
-baobabs; its second gold plate leads to the oak, whose return leads to the hall.
+The six north bays retain their independent dimensions and original arrivals.
+The south bays add proto, last, forest, town, isles and maze, west to east. The
+north trees bay leads to baobabs; its second gold plate leads to the oak, whose
+return leads to the hall. Twelve exhibits therefore use thirteen dimensions.
 The only changes inside exhibits are the specified return/transfer plates, their
 polished deepslate support blocks and waxed signs. No terrain is translated or
 recomposed. Visitors use Adventure mode, can fly inside exhibits, and cannot edit,
@@ -17,10 +19,12 @@ Paper 26.2 build129 (the lobby runtime) loads these Bukkit-created worlds as
 native independent dimensions. Its 26.2 world-folder migration is allowed on the
 assembled copy. The small original MIT plugin performs loading and protection;
 no external world manager is installed. The hall is the default void world.
-Six 3-wide bays plus five clear blocks at either end cannot fit a 9-wide north
-wall. The hall therefore has a 43-block x interior and a 9-block z interior,
-five-high deepslate brick walls and a dark oak ceiling. Lanterns over the bays,
-plus south/end lights, give floor block light at least8 (measured on Paper).
+The hall has a43-block x interior and a9-block z interior, with3-wide recesses
+two blocks deep in each long wall, five-high deepslate brick walls and a dark
+oak ceiling. Arrival is(-20.5,65,4.5), facing east. North bay plates remain at
+x=-15,-9,-3,3,9,15,z=-2; south plates mirror them at z=10. Lanterns over the
+bays and at both ends cover the floor, including recesses. Audit every reachable
+floor block on Paper after loading its chunks; the required block light is8.
 
 ## Inputs and reproduction
 
@@ -65,7 +69,8 @@ on the existing surface. At integer x=-100 the mesh/SDF camera straddles a
 four-block terrace edge, requiring feetY117; no block is added under arrival.
 All pictures use time6000, including pass59's arrival (the separate night picture
 is not an exhibit). Weather stays clear. Leaving a150-block horizontal radius
-or descending belowY-63 returns the visitor to that exhibit's arrival.
+or descending below its recorded terrain threshold returns the visitor to that exhibit's arrival. Historical terrain usesY-63; the generated void exhibits use their
+lowest solid terrain altitude.
 
 | Bay | Source | Arrival shot |
 | --- | --- | --- |
@@ -75,6 +80,70 @@ or descending belowY-63 returns the visitor to that exhibit's arrival.
 | sdf | finished trial `sdf-world` | `sdf-shots.json:sdf-eye` |
 | cliff | stamped `tectonic-world`, not generated9216-chunk source | `tectonic-shots.json:tectonic-eye` |
 | trees | `human-world` and `eztree-world` | `human-eye`, `eztree-eye` |
+
+## Additional sources and deterministic generation
+
+`prepare-additional.py --landscape /read-only/landscape --trials /read-only/trial
+--template .local/exhibits/server-v8/exhibit_pass31 --output /new/output` rebuilds
+only its own detached worktrees, under the supplied output. Run it with the pinned
+Python requirements installed. It records exact commits and elapsed times.
+
+| South bay | Source | Arrival |
+| --- | --- | --- |
+| proto | `fa8a1e926d427fcc165148d16b44c2608d4ac5f0` | `shots.json:arrival` |
+| last | `595ea6a7cd004b216490e249f7538ec55f7a7362`, pass99 | `shots.json:arrival` |
+| forest | original trial `human-world`, eight small trees | `human-forest-shots.json:human-forest-east-eye` |
+| town | original landscape trial `placement-world`, thirty small houses | `placement-shots.json:citygen-terrace-arrival` |
+| isles | original `generate-isles.py`, seed202611160817 | generated `isles-eye` |
+| maze | original `generate-maze.py`, seed202611160818 | generated `maze-eye` |
+
+The requested prototype commit136c967 contains only the tool document and no
+builder. The authorized fallback fa8a1e9 is the earliest available prototype
+builder. The last pass number99 is recorded in that commit's `PASSES.md`.
+The east forest photograph faces a different patch; the baobab crossing is hidden
+behind foliage and buildings when looking back. The western forest photographs
+show the baobab, so they are not used for arrival. Only the composed world is
+served; no extracted schematic or asset collection is included.
+
+`mill` is skipped: its camera is at Y128.6 over groundY59. There is no standable
+surface near its photographic eye position. A new arrival platform is prohibited.
+The prescribed first reserve, maze, fills that bay after isles. `source` is omitted:
+unchanged Tectonic terrain is another tool's output, rather than our arrangement.
+No downloaded finished map or large finished build is added.
+
+The islands use seeded three-dimensional cubic value noise, bounded by analytic
+ellipsoid envelopes and rough top caps. Exposed top voxels become grass and dirt;
+stone remains underneath. Seeded oak positions are emitted as a private build plan.
+The pinned Paper rig calls Minecraft's actual oak feature with explicit Java Random
+seeds, before visitor protections are registered. This is a one-time build step;
+export removes the plan. Production startup only loads the baked trees. The maze
+uses a seeded iterative recursive backtracker on900 cells within61 by61 blocks,
+three-block leaf walls and a central lantern post. A breadth-first traversal checks
+that the center is reachable from the entrance. Neither new exhibit downloads parts.
+
+Run `extend-server.py --base /six-source --sources /additional-sources.json
+--output /new-gallery` to copy the original seven dimensions byte for byte before
+Paper loads them. It checks file hashes, preserves every old arrival/return position,
+and emits a lossless crop receipt. Build the pinned plugin into that copy, then
+use `serve-rig.py` and the existing real-client rig for native acceptance. Stop it
+cleanly and run `export-source.py --rig /accepted-rig --output /clean-import-source`.
+The exporter requires the released session lock and a clean save, strips player and
+session files and the one-time generation plan, and retains the native dimension
+registry and region files. No coordinate rewriting occurs.
+
+Paper26.2 consolidates dimensions below `world/dimensions/minecraft/`. Freeze
+normal joins for the update and inspect the target's start history before choosing
+an export. A never-started six-world target retains legacy Bukkit folders: use
+`export-source.py ... --legacy-base /new-gallery` to keep that layout and all seven
+historical worlds byte-identical, carrying only the new islands' baked native
+regions back into their original child folder. A fully started target has migrated
+folders: use the default native export. A mixed or interrupted layout requires a
+normal replacement server. Paper refuses to overwrite competing legacy/native
+region files, as the disposable overlay acceptance check confirms. Do not combine
+the layouts. No direct deletion of live world folders is part of the update.
+
+In the native export the root `level.dat` and dimension registry carry all the
+dimensions; an import report with one world root does not mean one exhibit exists.
 
 Use the canonical GitOps schema2 packer (`ops/minecraft-migrate.py`), with the
 assembled source mounted read-only, and runtime `paper:26.2:129`. The guest must
@@ -95,7 +164,9 @@ light across the hall floor. Wait for a client to load the hall before reading
 lighting; unloaded light sections initially report0. Test actual walking plate
 transfers with the existing Mojang26.2 client rig before production import.
 A startup error shuts down the server rather than admitting unprotected visitors.
-The plugin is optional on private client rigs only; it is required in production.
+The longest descriptions use all four native lines of the right sign, within the
+90-pixel text width; their exact characters are retained. The plugin is required
+in production. The ordinary proxy implements `/hub`, independently of this plugin.
 
 ## Sources, credits and rights
 
@@ -105,10 +176,19 @@ See the finished tool trial's `worlds/lobby/landscape/TOOLS.md` and `TRIALS.md`
 - **minecraft-citygen**, its contributors, revision
   `58ef3c8a70c7b0aa6f82b22c0f7cbae64dd949ac`,
   <https://github.com/chengmarc/minecraft-citygen>, Apache-2.0.
-  Pass59 and the trial base worlds incorporate medieval pieces extracted from its
+  Pass59, pass99, town and the trial base worlds incorporate medieval pieces extracted from its
   bundled world, mirrored/recolored and placed by the original trial scripts.
   [Full license](notices/minecraft-citygen-Apache-2.0.txt) is retained. No NOTICE
   file exists in the pinned source. The gallery only crops these derived worlds.
+- **minecraft-build-design**, copyright2026 yimeng-YM and contributors, MIT,
+  revision `e6b2b65d83ba28e67d49406579f3bc68749d0db4`,
+  <https://github.com/yimeng-YM/minecraft-build-design>.
+  The town trial world also retains the original tool-generated windmill and house;
+  it is served unchanged even though an independent mill bay is skipped.
+  [MIT notice](notices/minecraft-build-design-MIT.txt) and
+  [upstream third-party notices](notices/minecraft-build-design-THIRD-PARTY.md)
+  are retained. No viewer bundle, Gradle wrapper, texture, game binary or font from
+  that tool is distributed in the gallery bundle.
 - **Kenney Castle Kit2.0**, Kenney / <https://kenney.nl/assets/castle-kit>, CC0-1.0.
   GLB modules from mirror revision `83e2f3c1cb8e88cac430f7098006d8c5ae36f126`
   were voxelized in the mesh trial; no separately sourced textures were added.
@@ -171,4 +251,8 @@ runtime. No additional translator is needed for this tuple. Verify backend776,
 proxy status, every dimension/plate destination, adventure protection and the
 installed runtime hash before a truthful host observation grants `proxy_join`,
 `vanilla_client` and `bedrock`. Then publish public/Creative with the supplied
-name/description. Unverified construction is not a Bedrock acceptance claim.
+name/description. If the owner's hour-long RAM/priority gate expires, retain explicit
+local artifact, import and compatibility evidence, publish asleep under that
+authorized exception, and record that production Done and native acceptance remain
+unmeasured. Never manufacture a production runtime receipt. Actual authenticated
+Java and Bedrock client acceptance is a separate measurement.
