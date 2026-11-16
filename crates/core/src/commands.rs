@@ -363,6 +363,29 @@ pub async fn http_command(
     execute(&app, &actor, request).await.map(Json)
 }
 pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value> {
+    execute_checked(app, actor, request, false).await
+}
+
+pub(crate) async fn execute_administrator(
+    app: &App,
+    account: Uuid,
+    request: Request,
+) -> Result<Value> {
+    let actor = Actor {
+        id: account,
+        admin: false,
+        csrf: String::new(),
+        session_hash: String::new(),
+    };
+    execute_checked(app, &actor, request, true).await
+}
+
+async fn execute_checked(
+    app: &App,
+    actor: &Actor,
+    request: Request,
+    administrator_required: bool,
+) -> Result<Value> {
     let mut tx = app.db.begin().await?;
     crate::deployment::enter(&mut tx).await?;
     // Linking and transfers lock every participating account in the same order. A stale
@@ -386,6 +409,9 @@ pub async fn execute(app: &App, actor: &Actor, request: Request) -> Result<Value
     if current.get::<Option<Uuid>, _>("merged_into").is_some()
         || current.get::<Option<bool>, _>("banned") == Some(true)
     {
+        return Err(Error::forbidden());
+    }
+    if administrator_required && !current.get::<bool, _>("administrator") {
         return Err(Error::forbidden());
     }
     let actor = &Actor {

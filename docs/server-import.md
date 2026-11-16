@@ -416,3 +416,31 @@ Guest filesystem tests use the unmodified, hash-verified PyYAML 6.0.3 parser in
 without changing its host image. The real YAML tests run; they are not skipped.
 The parser is a test input, not a production release payload. Production image
 and existing guest installation of PyYAML 6 remain explicit deployment gates.
+
+## Local root hosting maintenance
+
+The trusted control guest's `lkjmc-core admin-command` is a separate local root
+entrypoint for unattended administration. It accepts a root-owned private request
+file, an existing platform administrator account UUID and a new root-private
+receipt path. It never creates browser/player sessions and never treats a host or
+game credential as a browser bearer. No HTTP route or browser authentication
+policy changes. Only hosting commands are accepted; player/social/world actions
+are rejected. The dispatcher rechecks administrator status, bans, merges and the
+deployment gate in its normal account-locked transaction and retains the same
+idempotency records and host-job path.
+
+Run only the deployed, verified binary with its existing root-only service
+environment, under the canonical host writer lock and reviewed saved plan:
+
+```sh
+lkjmc-core admin-command --account EXISTING_ADMIN_UUID \
+  --request /root/maintenance/request.json --output /root/maintenance/receipt.json
+```
+
+Parents must be root-owned without shared write access; the request must be a
+single-link regular file, mode0600, at most64 KiB. The receipt is created
+exclusively with mode0600. Its contents remain private, while stdout contains only
+the request UUID. If interrupted after submission, inspect the receipt and retry
+the same request UUID/content with a new receipt path; never invent a replacement
+request when the first result is unknown. This channel grants no capacity bypass,
+autostart, source-world access, host socket or management credentials to tenants.
