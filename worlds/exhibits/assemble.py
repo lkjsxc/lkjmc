@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Crop existing Anvil payloads without decoding/re-encoding any retained chunk."""
-import argparse, hashlib, json, math, shutil, struct
+import argparse, gzip, hashlib, io, json, math, shutil, struct
 from pathlib import Path
 
 COPY = [
@@ -38,6 +38,10 @@ def crop(src, dst, arrival):
         if payload: (dst/path.name).write_bytes(header+payload)
     return {'chunks':count, 'payload_sha256':digest.hexdigest(), 'chunk_bounds':[lo_x,hi_x,lo_z,hi_z]}
 
+
+def save_level(level,path):
+    raw=io.BytesIO();level.write(raw)
+    path.write_bytes(gzip.compress(raw.getvalue(),mtime=0))
 
 def main():
     ap=argparse.ArgumentParser(); ap.add_argument('--sources',type=Path,required=True)
@@ -93,7 +97,7 @@ def main():
         level=n.load(dest/'level.dat'); data=level.get('Data',level)
         data.pop('Player',None); data['LevelName']=n.String('exhibit_'+key)
         # New native world UUID will be allocated by Paper; no source player/session data.
-        level.save()
+        save_level(level,dest/'level.dat')
         extra={}
         if key=='trees':
             for ox,oz in ((px-2,pz),(px,pz+2),(px,pz-2)):
@@ -107,7 +111,7 @@ def main():
     (out/'world').mkdir()
     level=n.load(out/'exhibit_pass31/level.dat');data=level.get('Data',level)
     data['LevelName']=n.String('world');data['SpawnX']=n.Int(0);data['SpawnY']=n.Int(65);data['SpawnZ']=n.Int(7)
-    level.save(out/'world/level.dat')
+    save_level(level,out/'world/level.dat')
     if (out/'exhibit_pass31/data/minecraft/world_gen_settings.dat').exists():
         (out/'world/dimensions/minecraft/overworld/data/minecraft').mkdir(parents=True)
         shutil.copy2(out/'exhibit_pass31/data/minecraft/world_gen_settings.dat',out/'world/dimensions/minecraft/overworld/data/minecraft/world_gen_settings.dat')

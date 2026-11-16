@@ -47,7 +47,9 @@ python -m unittest discover -s worlds/exhibits -p 'test_*.py' -v
 The compiler inputs are pinned in `compile-sha256.json`; the API is Paper
 `26.2.build.129-stable`, with Adventure5.2.0, JetBrains annotations26.1.0 and
 Guava33.6.0-jre. These are compile-only dependencies, never bundled in the JAR.
-The build uses a fixed archive timestamp and stable entry order.
+The build uses a fixed archive timestamp and stable entry order. Generated NBT
+gzip headers also use timestamp0, so identical saved inputs produce identical
+payload bytes.
 
 `assemble.py` preserves each retained compressed Anvil chunk's exact payload and
 timestamp, discarding chunks beyond a bounding square of150 walking blocks plus
