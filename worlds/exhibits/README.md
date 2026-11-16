@@ -79,7 +79,7 @@ or descending belowY-63 returns the visitor to that exhibit's arrival.
 Use the canonical GitOps schema2 packer (`ops/minecraft-migrate.py`), with the
 assembled source mounted read-only, and runtime `paper:26.2:129`. The guest must
 have the platform's minimum standard profile:4096MiB RAM,2000CPU millis; the
-source JVM uses512MiB initial/2GiB maximum heap. An8192MiB disk holds the small
+source JVM uses512MiB initial/2GiB maximum heap. The reviewed VM image imposes a16384MiB minimum disk, which holds the small
 world bundle and managed runtime. Import never starts Minecraft. Use normal
 root-only `admin-command` requests for creation/import/power, preserving request
 UUIDs and receipts. Publish public visibility and Creative metadata through the
