@@ -802,14 +802,24 @@ def run():
  signal.signal(signal.SIGINT,lambda *_:send('stop'))
  code=child.wait();output_thread.join();FIFO.unlink(missing_ok=True);return code
 
+GUEST_LOCK_WAIT_SECONDS=2.0
+
 @contextlib.contextmanager
 def guest_lock():
  CONTROL.mkdir(parents=True,exist_ok=True)
  fd=os.open(CONTROL/'operations.lock',os.O_RDWR|os.O_CREAT|os.O_NOFOLLOW|os.O_NONBLOCK,0o600)
  try:
   regular(fd,1024)
-  try:fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB)
-  except BlockingIOError:raise ValueError('Another guest operation is still running; wait and retry')
+  # Status observations and bounded import chunks share this inode. Brief
+  # contention must not abort an entire resumable import and power-cycle its VM.
+  deadline=time.monotonic()+GUEST_LOCK_WAIT_SECONDS
+  while True:
+   try:
+    fcntl.flock(fd,fcntl.LOCK_EX|fcntl.LOCK_NB);break
+   except BlockingIOError:
+    remaining=deadline-time.monotonic()
+    if remaining<=0:raise ValueError('Another guest operation is still running; wait and retry')
+    time.sleep(min(0.02,remaining))
   yield
  finally:os.close(fd)
 
