@@ -175,7 +175,7 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
                 for(Player p:Bukkit.getOnlinePlayers()) {
                     p.setFoodLevel(20); p.setSaturation(20); p.setFireTicks(0); p.setFallDistance(0);
                     Location a=arrivals.get(p.getWorld().getName());
-                    if(a!=null) { Location l=p.getLocation(); if(l.getY() < getConfig().getDouble("exhibits."+p.getWorld().getName().substring(8)+".minimum_y",-63) || Math.hypot(l.getX()-a.getX(),l.getZ()-a.getZ())>150)travel(p,a); }
+                    if(a!=null) { Location l=p.getLocation(); if(l.getY() < getConfig().getDouble("exhibits."+p.getWorld().getName().substring(8)+".minimum_y",-63) || Bounds.lost(a.getX(),a.getZ(),l.getX(),l.getZ()))travel(p,a); }
                 }
             },1,10);
             getLogger().info("Exhibits ready: "+arrivals.size()+" dimensions, "+destinations.size()+" plates");
@@ -190,6 +190,11 @@ public final class FailedAttempts extends JavaPlugin implements Listener, Comman
     @EventHandler(ignoreCancelled=true) public void move(PlayerMoveEvent e) {
         Player p=e.getPlayer(); Location l=e.getTo();
         if(l.getWorld().equals(hall.getWorld()) && (l.getY()<65 || l.getY()>69 || l.getX()<-half || l.getX()>half+1 || l.getZ()<-2.7 || l.getZ()>southWall)) { e.setTo(hall); return; }
+        // The edge of an exhibit holds the visitor where they stand; it never sends them back to the arrival.
+        Location a=arrivals.get(l.getWorld().getName()), f=e.getFrom();
+        if(a!=null && Bounds.refuses(a.getX(),a.getZ(),f.getX(),f.getZ(),l.getX(),l.getZ())) {
+            Location back=f.clone(); back.setYaw(l.getYaw()); back.setPitch(l.getPitch()); e.setTo(back); return;
+        }
         if(cooldown.getOrDefault(p.getUniqueId(),0L)>System.currentTimeMillis())return;
         Location d=destinations.get(blockKey(l.getBlock())); if(d==null)d=destinations.get(blockKey(l.clone().subtract(0,.05,0).getBlock()));
         if(d!=null)travel(p,d);

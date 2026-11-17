@@ -500,3 +500,27 @@ async fn server_tools_settlement_validates_effect_and_bounds_read_retention(pool
     );
     run(&app, &owner, Command::ServerStop { id: server }).await; // bounded reads never use the action allowance
 }
+
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn local_artifact_upload_uses_normal_storage_and_rechecks_administrator(pool: PgPool) {
+    use axum::extract::{FromRequest,Multipart};
+    async fn multipart() -> Multipart {
+        let body=b"--testboundary\r\nContent-Disposition: form-data; name=\"file\"; filename=\"FailedAttempts.jar\"\r\nContent-Type: application/java-archive\r\n\r\nreviewed plugin bytes\r\n--testboundary--\r\n";
+        let req=HttpRequest::builder().method("POST").header("content-type","multipart/form-data; boundary=testboundary").body(Body::from(body.as_slice())).unwrap();
+        Multipart::from_request(req,&()).await.unwrap()
+    }
+    let app=app(pool);let admin=account(&app,"Artifact administrator",true).await;
+    let server=custom_server(&app,admin.id).await;
+    tokio::fs::create_dir_all(app.config.storage.join("artifacts")).await.unwrap();
+    let result=lkjmc_core::hosting::upload_administrator(app.clone(),admin.id,server,multipart().await).await.unwrap().0;
+    assert_eq!(result["kind"],"jar");assert_eq!(result["bytes"],21);
+    let artifact=id(&result,"id");
+    assert_eq!(tokio::fs::read(app.config.storage.join("artifacts").join(artifact.to_string())).await.unwrap(),b"reviewed plugin bytes");
+    let counts:(i64,i64)=sqlx::query_as("SELECT (SELECT count(*) FROM sessions),(SELECT count(*) FROM game_sessions)").fetch_one(&app.db).await.unwrap();assert_eq!(counts,(0,0));
+    // Being the owner is insufficient for the local administrator-only transport.
+    sqlx::query("UPDATE accounts SET administrator=false WHERE id=$1").bind(admin.id).execute(&app.db).await.unwrap();
+    let result=lkjmc_core::hosting::upload_administrator(app.clone(),admin.id,server,multipart().await).await;
+    assert_eq!(result.unwrap_err().status,StatusCode::FORBIDDEN);
+    let count:i64=sqlx::query_scalar("SELECT count(*) FROM artifacts WHERE server_id=$1").bind(server).fetch_one(&app.db).await.unwrap();assert_eq!(count,1);
+}

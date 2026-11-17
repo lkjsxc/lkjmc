@@ -8,7 +8,7 @@ lock={r['file']:r['sha256'] for r in json.loads((here/'compile-sha256.json').rea
 for name,digest in lock.items():
  assert hashlib.sha256((a.libraries/name).read_bytes()).hexdigest()==digest,name
 with tempfile.TemporaryDirectory() as tmp:
- subprocess.run([str(a.jdk/'bin/javac'),'-encoding','UTF-8','--release','25','-cp',':'.join(str(a.libraries/x) for x in lock),'-d',tmp,str(here/'FailedAttempts.java')],check=True)
+ subprocess.run([str(a.jdk/'bin/javac'),'-encoding','UTF-8','--release','25','-cp',':'.join(str(a.libraries/x) for x in lock),'-d',tmp,*[str(f) for f in sorted(here.glob('*.java'))]],check=True)
  a.output.parent.mkdir(parents=True,exist_ok=True)
  with zipfile.ZipFile(a.output,'w',zipfile.ZIP_DEFLATED) as z:
   for path,name in [(here/'plugin.yml','plugin.yml')]+[(f,str(f.relative_to(tmp))) for f in sorted(Path(tmp).rglob('*.class'))]:

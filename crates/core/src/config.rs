@@ -63,6 +63,17 @@ pub enum Action {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Root-only bounded artifact upload through the normal owner upload handler.
+    AdminArtifact {
+        #[arg(long)]
+        account: uuid::Uuid,
+        #[arg(long)]
+        server: uuid::Uuid,
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     Migrate,
     Deployment {
         #[arg(value_enum)]
@@ -107,6 +118,11 @@ pub enum Action {
     },
 }
 impl Config {
+    /// The Java address players are shown. Minecraft assumes 25565, so that
+    /// port is left out; every display derives from this one value.
+    pub fn public_game_address(&self) -> Option<&str> {
+        self.game_address.as_deref().map(without_default_port)
+    }
     pub fn validate(&self) -> anyhow::Result<()> {
         if let Some(address) = &self.game_address {
             anyhow::ensure!(
@@ -154,5 +170,27 @@ impl Config {
             }
         }
         Ok(())
+    }
+}
+fn without_default_port(address: &str) -> &str {
+    address
+        .strip_suffix(":25565")
+        .filter(|host| !host.is_empty())
+        .unwrap_or(address)
+}
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn players_see_the_java_address_without_the_default_port() {
+        for (configured, shown) in [
+            ("lkjsxc.com", "lkjsxc.com"),
+            ("lkjsxc.com:25565", "lkjsxc.com"),
+            ("[::1]:25565", "[::1]"),
+            ("lkjsxc.com:25591", "lkjsxc.com:25591"),
+            ("127.0.0.1:25693", "127.0.0.1:25693"),
+            (":25565", ":25565"),
+        ] {
+            assert_eq!(super::without_default_port(configured), shown);
+        }
     }
 }

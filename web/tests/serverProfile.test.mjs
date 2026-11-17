@@ -17,7 +17,7 @@ await module.link(
     }),
 );
 await module.evaluate();
-const { joinProfile } = module.namespace;
+const { joinProfile, bedrockEndpoint } = module.namespace;
 const cases = JSON.parse(
   await readFile(
     new URL("../../tests/contracts/server-listing.json", import.meta.url),
@@ -70,5 +70,15 @@ test("a modded proxy without a forced host never sends a modded client through t
       "lobby.example.test",
     ).address,
     null,
+  );
+});
+test("Bedrock uses 19132 at the default entrance and shares a custom port", () => {
+  assert.deepEqual(
+    { ...bedrockEndpoint("play.example.test") },
+    { host: "play.example.test", port: "19132" },
+  );
+  assert.deepEqual(
+    { ...bedrockEndpoint("play.example.test:25591") },
+    { host: "play.example.test", port: "25591" },
   );
 });

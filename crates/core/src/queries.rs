@@ -17,13 +17,13 @@ pub use teams::{TeamQuery, detail as team};
 pub async fn ready(State(app): State<App>) -> Result<Json<Value>> {
     sqlx::query("SELECT 1").execute(&app.db).await?;
     Ok(Json(
-        json!({"ready":true,"version":env!("CARGO_PKG_VERSION"),"login_configured":app.config.oidc_issuer.is_some(),"deployment_gate_supported":true,"game_address":app.config.game_address}),
+        json!({"ready":true,"version":env!("CARGO_PKG_VERSION"),"login_configured":app.config.oidc_issuer.is_some(),"deployment_gate_supported":true,"game_address":app.config.public_game_address()}),
     ))
 }
 pub async fn me(State(app): State<App>, actor: Actor) -> Result<Json<Value>> {
     let account:Value=sqlx::query_scalar("SELECT jsonb_build_object('id',a.id,'name',p.name,'administrator',a.administrator,'language',a.language,'rank',to_jsonb(r),'dm_policy',a.dm_policy,'activity_policy',a.activity_policy,'profile',(SELECT to_jsonb(f) FROM profiles f WHERE f.account_id=a.id AND f.status<>'archived'),'identities',(SELECT coalesce(jsonb_agg(jsonb_build_object('issuer',i.issuer,'display_name',i.display_name)),'[]') FROM identities i WHERE i.account_id=a.id)) FROM accounts a JOIN principals p ON p.id=a.id JOIN trust_ranks r ON r.id=a.trust_rank WHERE a.id=$1").bind(actor.id).fetch_one(&app.db).await?;
     Ok(Json(
-        json!({"account":account,"csrf":actor.csrf,"game_address":app.config.game_address,"voice_available":app.config.voice_url.is_some(),"development":app.config.development}),
+        json!({"account":account,"csrf":actor.csrf,"game_address":app.config.public_game_address(),"voice_available":app.config.voice_url.is_some(),"development":app.config.development}),
     ))
 }
 async fn aggregate(app: &App, actor: Uuid, sql: &str) -> Result<Value> {

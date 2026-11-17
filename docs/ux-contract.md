@@ -69,6 +69,9 @@ hidden activity, and inaccessible private destinations do not reveal presence.
 
 The public Minecraft ingress comes from `LKJMC_GAME_ADDRESS` in `/health/ready`
 and `/api/v1/me`. An unconfigured address is null, not a guessed connection target.
+Every displayed address derives from that one value. Core omits Java's default
+port 25565. The Bedrock steps show the same host with port 19132 when the address
+has no port, and with the address's own port otherwise.
 
 `GET /api/v1/expeditions` returns at most 25 participant-visible journal rows and
 `next_cursor`. Cursors are bounded and account-scoped, with timestamp/UUID ordering.

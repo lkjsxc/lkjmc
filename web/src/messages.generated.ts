@@ -735,7 +735,7 @@ export interface MessageParameters {
   "text.the_lobby_stays_running_use_the_host_maintenance_proced_2ee344616e": Record<string, never>;
   "text.wait_for_world_operations_to_finish_before_stopping": Record<string, never>;
   "text.this_server_does_not_yet_support_joining_through_the_lo_230baeb850": Record<string, never>;
-  "text.connect_to_lkjsxc_com_25591_first_and_wait_in_the_lobby": Record<string, never>;
+  "text.connect_to_0_first_and_wait_in_the_lobby": { "0": MessageParameter };
   "text.the_role_is_invalid": Record<string, never>;
   "text.send_console_commands_one_line_at_a_time": Record<string, never>;
   "text.stop_the_server_before_applying_files": Record<string, never>;
@@ -1914,7 +1914,7 @@ export interface MessageParameters {
   "join.java_step_add": Record<string, never>;
   "join.java_step_paste": Record<string, never>;
   "join.bedrock_step_add": Record<string, never>;
-  "join.bedrock_step_address": { "host": MessageParameter };
+  "join.bedrock_step_address": { "host": MessageParameter; "port": MessageParameter };
   "join.bedrock_step_join": Record<string, never>;
   "join.lobby_step": { "name": MessageParameter };
   "join.asleep_note": Record<string, never>;
@@ -2830,7 +2830,7 @@ export interface MessageArguments {
   "text.the_lobby_stays_running_use_the_host_maintenance_proced_2ee344616e": [];
   "text.wait_for_world_operations_to_finish_before_stopping": [];
   "text.this_server_does_not_yet_support_joining_through_the_lo_230baeb850": [];
-  "text.connect_to_lkjsxc_com_25591_first_and_wait_in_the_lobby": [];
+  "text.connect_to_0_first_and_wait_in_the_lobby": [MessageParameter] | [MessageParameters["text.connect_to_0_first_and_wait_in_the_lobby"]];
   "text.the_role_is_invalid": [];
   "text.send_console_commands_one_line_at_a_time": [];
   "text.stop_the_server_before_applying_files": [];

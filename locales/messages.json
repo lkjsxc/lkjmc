@@ -2961,9 +2961,11 @@
     "source": "This server does not yet support joining through the lobby. Check its version, mods, and connection method.",
     "params": []
   },
-  "text.connect_to_lkjsxc_com_25591_first_and_wait_in_the_lobby": {
-    "source": "Connect to lkjsxc.com:25591 first and wait in the lobby.",
-    "params": []
+  "text.connect_to_0_first_and_wait_in_the_lobby": {
+    "source": "Connect to {0} first and wait in the lobby.",
+    "params": [
+      "0"
+    ]
   },
   "text.the_role_is_invalid": {
     "source": "The role is invalid.",
@@ -7867,9 +7869,10 @@
     "params": []
   },
   "join.bedrock_step_address": {
-    "source": "Enter {host} as the server address and keep the default port.",
+    "source": "Enter {host} as the server address and {port} as the port.",
     "params": [
-      "host"
+      "host",
+      "port"
     ]
   },
   "join.bedrock_step_join": {
