@@ -1,0 +1,98 @@
+# Forgejo ignores GitHub's `permissions:` block; the job token's capabilities come
+# from the repository's Authorized Integrations. This job needs branch push and
+# pull-request creation there. It only moves pins and never releases or deploys.
+name: lkjmc-proxy-components
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+concurrency:
+  group: lkjmc-proxy-components
+  cancel-in-progress: false
+jobs:
+  refresh:
+    runs-on: lkjmc-validation
+    timeout-minutes: 30
+    steps:
+      - name: Resolve proxy pins and propose one pull request
+        env:
+          CI_REPOSITORY: ${{ github.repository }}
+          CI_COMMIT: ${{ github.sha }}
+          CI_JOB_TOKEN: ${{ github.token }}
+          CI_SERVER_URL: ${{ github.server_url }}
+        run: |
+          set -euo pipefail
+          umask 077
+          [[ -n ${CI_JOB_TOKEN:?} ]]
+          [[ -z $(find . -mindepth 1 -maxdepth 1 -print -quit) ]]
+          askpass=$(mktemp)
+          cleanup() { rm -f -- "$askpass"; }
+          trap cleanup EXIT
+          cat >"$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            *Username*) printf '%s\n' x-access-token ;;
+            *Password*) printf '%s\n' "$CI_JOB_TOKEN" ;;
+            *) exit 1 ;;
+          esac
+          ASKPASS
+          chmod 0700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          unset GIT_TRACE GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_SSL_NO_VERIFY GIT_CONFIG_COUNT
+          git clone --quiet "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" .
+          git checkout --quiet "$CI_COMMIT"
+          git config user.name "lkjmc proxy components"
+          git config user.email "proxy-components@lkjsxc.invalid"
+          python3 scripts/proxy_components.py > proxy-components-summary.json
+          cat proxy-components-summary.json
+          if git diff --quiet -- ops/component-candidates.json; then
+            echo "No proxy component pin moved."
+            exit 0
+          fi
+          date=$(date -u +%Y-%m-%d)
+          branch="build/proxy-components-${date}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
+            echo "Branch $branch already exists; leaving the existing pull request alone."
+            exit 0
+          fi
+          git checkout -b "$branch"
+          git add ops/component-candidates.json
+          git commit -m "build: proxy components ${date}"
+          git push --quiet origin "$branch"
+          python3 - "$branch" "$date" <<'PY'
+          import json
+          import os
+          import sys
+          import urllib.request
+
+          branch, date = sys.argv[1], sys.argv[2]
+          summary = json.load(open('proxy-components-summary.json'))
+          lines = [f"- `{item['name']}`: {item['old']} -> {item['new']}"
+                   for item in summary.get('moved', [])]
+          held = summary.get('held', [])
+          if held:
+              lines.extend(['', 'Held:'])
+              lines.extend(f"- `{item['name']}`: {item['selected']} ({item['reason']})"
+                           for item in held)
+          body = '\n'.join(lines)
+          body += ('\n\nThis pull request only moves proxy component pins. '
+                   'It does not release or deploy anything.\n')
+          payload = json.dumps({
+              'head': branch,
+              'base': 'main',
+              'title': f'build: proxy components {date}',
+              'body': body,
+          }).encode()
+          request = urllib.request.Request(
+              f"{os.environ['CI_SERVER_URL'].rstrip('/')}/api/v1/repos/"
+              f"{os.environ['CI_REPOSITORY']}/pulls",
+              data=payload,
+              method='POST',
+              headers={
+                  'Authorization': f"token {os.environ['CI_JOB_TOKEN']}",
+                  'Content-Type': 'application/json',
+              })
+          with urllib.request.urlopen(request, timeout=60) as response:
+              print(response.read().decode())
+          PY
