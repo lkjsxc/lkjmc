@@ -1,3 +1,14 @@
+# 2026-11-17 cutover: measured Bedrock ingress grants
+
+Custom runtime creation still defaults to `bedrock=false`: forwarding alone does
+not establish protocol translation. Once the operator verifies the shared
+proxy's pinned Geyser and translator deployment, the existing authenticated host
+observation API can record a measured `bedrock` grant for a vanilla-compatible
+server. Normal agent start/stop/status results preserve that explicit grant.
+They never create one. Client-modpack runtimes and invalid descriptors still
+explicitly deny Bedrock. This change installs no plugin and claims no real-client
+acceptance; deployment and real-client checks are separate evidence.
+
 # Minecraft migration readiness — integration/20261114
 
 Assessed locally on 2026-11-14 against the consolidation plan in
