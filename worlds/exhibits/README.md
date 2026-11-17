@@ -68,8 +68,11 @@ the unchanged x/z/yaw/pitch and grounds the player's0.6-block-wide collision box
 on the existing surface. At integer x=-100 the mesh/SDF camera straddles a
 four-block terrace edge, requiring feetY117; no block is added under arrival.
 All pictures use time6000, including pass59's arrival (the separate night picture
-is not an exhibit). Weather stays clear. Leaving a150-block horizontal radius
-or descending below its recorded terrain threshold returns the visitor to that exhibit's arrival. Historical terrain usesY-63; the generated void exhibits use their
+is not an exhibit). Weather stays clear. A step that would leave the150-block
+horizontal radius is refused: the visitor stays where they stood and can turn or
+walk back, and is never sent to the arrival for reaching the edge (`Bounds.java`).
+Descending below the recorded terrain threshold still returns the visitor to that
+exhibit's arrival, as does being found more than eight blocks outside the radius. Historical terrain usesY-63; the generated void exhibits use their
 lowest solid terrain altitude.
 
 | Bay | Source | Arrival shot |
