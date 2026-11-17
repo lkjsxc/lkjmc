@@ -861,3 +861,50 @@ async fn join_ten_minute_deadline_includes_queue_and_startup(pool: PgPool) {
         "deadline cannot restart queue work"
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn first_java_and_bedrock_join_survives_host_start_maintenance(pool: PgPool) {
+    let app = app(pool);
+    let proxy = join_proxy(&app).await;
+    let host = host_token(&app).await;
+    let target = join_server(&app, "official", "stopped").await;
+    for client in ["java", "bedrock"] {
+        let native = if client == "bedrock" { Uuid::from_u128(2535412345678902) } else { Uuid::new_v4() };
+        let player = join_connect(&app, &proxy, native, client).await;
+        sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1")
+            .bind(target).execute(&app.db).await.unwrap();
+        let first = join_submit(&app, &proxy, &player, target, Uuid::new_v4()).await;
+        let start = join_lease(&app, &host).await;
+        assert_eq!(start["kind"], "server.start");
+        let path = format!("/internal/v1/jobs/{}/context", id(&start,"id"));
+        let (status, context) = host_http(&app,&host,&path,json!({"lease_token":start["lease_token"]})).await;
+        assert_eq!(status, StatusCode::OK, "{context}");
+        assert!(context["rejected"].is_null(), "{context}");
+        let maintenance: bool = sqlx::query_scalar("SELECT maintenance FROM servers WHERE id=$1").bind(target).fetch_one(&app.db).await.unwrap();
+        assert!(maintenance, "exercise the actual host context fence");
+        let join = join_lease(&app, &proxy).await;
+        for _ in 0..2 {
+            let (status, route) = host_http(&app,&proxy,"/internal/v1/game/route",join_request(&player,&join,"check")).await;
+            assert_eq!(status, StatusCode::OK, "{route}");
+            assert_eq!(route["ready"],false);
+            assert_eq!(route["startup"]["state"],"leased");
+        }
+        assert_eq!(join_submit(&app,&proxy,&player,target,Uuid::new_v4()).await["job_id"],first["job_id"]);
+        // The exception is tied to this exact active start, not any maintenance job.
+        for kind in ["server.backup", "server.restore", "server.stop"] {
+            sqlx::query("UPDATE jobs SET kind=$2 WHERE id=$1").bind(id(&start,"id")).bind(kind).execute(&app.db).await.unwrap();
+            let (status, _) = host_http(&app,&proxy,"/internal/v1/game/route",join_request(&player,&join,"check")).await;
+            assert_eq!(status,StatusCode::SERVICE_UNAVAILABLE, "{kind}");
+        }
+        sqlx::query("UPDATE jobs SET kind='server.start' WHERE id=$1").bind(id(&start,"id")).execute(&app.db).await.unwrap();
+        let path=format!("/internal/v1/jobs/{}/ack",id(&start,"id"));
+        let (status,result)=host_http(&app,&host,&path,json!({"lease_token":start["lease_token"],"state":"succeeded","result":{"effect":"committed","observed":"running","address":"10.0.0.5:25565","capabilities":{"proxy_join":true,"bedrock":true,"adapter_ready":true}}})).await;
+        assert_eq!(status,StatusCode::OK,"{result}");
+        let (status,route)=host_http(&app,&proxy,"/internal/v1/game/route",join_request(&player,&join,"connect")).await;
+        assert_eq!(status,StatusCode::OK,"{route}");assert_eq!(route["ready"],true);
+        let (status,heartbeat)=host_http(&app,&proxy,"/internal/v1/game/heartbeat",json!({"account_id":player["account_id"],"session_id":player["session_id"],"server_id":target})).await;
+        assert_eq!(status,StatusCode::OK,"{heartbeat}");
+        let (status,result)=host_http(&app,&proxy,"/internal/v1/game/route",join_request(&player,&join,"complete")).await;
+        assert_eq!(status,StatusCode::OK,"{result}");assert_eq!(result["state"],"succeeded");
+    }
+}

@@ -142,7 +142,17 @@ pub fn project(server: &Value) -> Value {
     serde_json::to_value(Listing {
         description: text(&capabilities["description"], 200),
         category,
-        min_version: version(&capabilities["min_version"]),
+        // A measured shared-proxy translator handles the client's protocol;
+        // the proxy checks the actual path before connecting. Keep the native
+        // minimum in metadata, but do not disable translated directory entries.
+        min_version: if capabilities["protocol_translation"] == true
+            && supports_proxy(capabilities)
+            && !requires_client_mods
+        {
+            None
+        } else {
+            version(&capabilities["min_version"])
+        },
         loader,
         loader_version: version(&capabilities["loader_version"]),
         modpack: if modpack_name.is_some() || modpack_version.is_some() || modpack_link.is_some() {
@@ -171,6 +181,22 @@ pub fn project(server: &Value) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_translation_removes_only_the_proxy_native_minimum_gate() {
+        let mut server = json!({"software":"fabric","capabilities":{"proxy_join":true,"vanilla_client":true,"min_version":"1.19.4","protocol_translation":true}});
+        assert!(project(&server)["min_version"].is_null());
+        for (key, value) in [
+            ("proxy_join", false),
+            ("requires_client_mods", true),
+            ("protocol_translation", false),
+        ] {
+            let original = server["capabilities"][key].clone();
+            server["capabilities"][key] = json!(value);
+            assert_eq!(project(&server)["min_version"], "1.19.4");
+            server["capabilities"][key] = original;
+        }
+    }
 
     #[test]
     fn shared_public_contract() {

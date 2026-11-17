@@ -31,14 +31,21 @@ pub async fn can_join(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()
     can_remain(db, actor, id).await?;
     let maintenance: bool = sqlx::query_scalar("SELECT maintenance FROM servers WHERE id=$1")
         .bind(id)
-        .fetch_one(db)
+        .fetch_one(&mut *db)
         .await?;
-    if maintenance {
+    if maintenance && !join_start_in_progress(db, id).await? {
         return Err(Error::unavailable(
             "text.saving_stopping_or_maintenance_is_in_progress_please_wa_e376ea519e",
         ));
     }
     Ok(())
+}
+// Only the exact host-authorized start may keep a queued join waiting through
+// the maintenance fence. Backups, restores, inspections, stops and manual
+// maintenance remain closed. The route still requires fresh runtime readiness.
+async fn join_start_in_progress(db: &mut PgConnection, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s JOIN jobs j ON j.id=s.maintenance_job_id AND j.server_id=s.id WHERE s.id=$1 AND s.desired='running' AND s.inspection IS NULL AND j.worker='host' AND j.kind='server.start' AND j.state IN ('leased','waiting') AND j.host_authorized_at IS NOT NULL)")
+        .bind(id).fetch_one(db).await?)
 }
 pub async fn can_remain(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()> {
     let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")
@@ -81,7 +88,10 @@ async fn wake_request(
             .await?;
         sqlx::query("UPDATE jobs SET state='cancelled',result='{\"effect\":\"superseded\"}'::jsonb,progress='{\"phase\":\"cancelled\"}'::jsonb,updated_at=now() WHERE server_id=$1 AND kind='server.inspection' AND state IN ('queued','waiting')").bind(id).execute(&mut *db).await?;
     }
-    if row.get::<bool, _>("maintenance") && inspection.is_none() {
+    if row.get::<bool, _>("maintenance")
+        && inspection.is_none()
+        && !(automatic && join_start_in_progress(db, id).await?)
+    {
         return Err(Error::unavailable("text.this_server_is_under_maintenance"));
     }
     let observed: String = row.get("observed");
