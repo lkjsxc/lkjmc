@@ -1,9 +1,10 @@
 plugins { java }
 dependencies {
     implementation(project(":common"))
-    // Match the accepted offline toolchain and production Velocity 4.2.1-SNAPSHOT.
-    // Cached snapshot 20261018.134934-11 has the same published JAR bytes as 4.3.1;
-    // dependency-sha256.json pins those bytes even though the snapshot name can move.
+    // The runtime pin is Velocity 4.3.1 (ops/component-candidates.json). Its published
+    // API JAR is byte-identical to the cached 4.2.1-SNAPSHOT JAR (SHA-256 c0c662...),
+    // and the offline CI image only has that coordinate. Keep the cached coordinate;
+    // dependency-sha256.json pins the reviewed 4.3.1 API bytes.
     // Replace velocity-brigadier with released Mojang Brigadier for lockable compilation;
     // Velocity supplies Brigadier at runtime.
     for (configuration in listOf("compileOnly", "annotationProcessor")) {

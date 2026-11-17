@@ -1,5 +1,5 @@
 {
-  "resolved_at": "2026-10-01",
+  "resolved_at": "2026-11-17",
   "purpose": "Development compatibility candidates; not a production acceptance record",
   "latest_java_release": "26.3",
   "latest_stable_paper": "26.2",
@@ -11,11 +11,11 @@
     "url": "https://fill-data.papermc.io/v1/objects/b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083/paper-26.2-129.jar"
   },
   "velocity": {
-    "version": "4.2.1-SNAPSHOT",
-    "build": 36,
+    "version": "4.3.1",
+    "build": 45,
     "channel": "STABLE",
-    "sha256": "62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c",
-    "url": "https://fill-data.papermc.io/v1/objects/62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c/velocity-4.2.1-SNAPSHOT-36.jar"
+    "sha256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75",
+    "url": "https://fill-data.papermc.io/v1/objects/0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75/velocity-4.3.1-45.jar"
   },
   "worldedit": "7.4.5",
   "worldguard": "7.0.19",
@@ -35,9 +35,9 @@
   },
   "geyser": {
     "version": "2.11.3",
-    "build": 1247,
-    "sha256": "3ef64b8afe8778873c06e55e89a73f8109214781ab1f964636031a52d2eee619",
-    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.11.3/builds/1247/downloads/velocity"
+    "build": 1254,
+    "sha256": "c8105a75dd177ebf155d503b5a37d8913d1b4b50ca735e7dd4da820267ba7705",
+    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.11.3/builds/1254/downloads/velocity"
   },
   "ambassador": {
     "version": "1.4.5",
