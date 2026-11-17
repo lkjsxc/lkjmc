@@ -5,7 +5,7 @@ import { t, message } from "./i18n";
 import { hostingActionReasons } from "./hostingStatus";
 import { Card, CopyAddress, Empty, Icon, ModsTag, Status } from "./ui";
 import {
-  addressHost,
+  bedrockEndpoint,
   categoryLabel,
   familyLabel,
   joinProfile,
@@ -123,9 +123,7 @@ function JoinSteps({
             <ol className="join-steps">
               <li>{t("join.bedrock_step_add")}</li>
               <li>
-                {t("join.bedrock_step_address", {
-                  host: addressHost(address),
-                })}
+                {t("join.bedrock_step_address", bedrockEndpoint(address))}
               </li>
               <li>{t("join.bedrock_step_join")}</li>
             </ol>

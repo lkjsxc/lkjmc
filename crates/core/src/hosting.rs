@@ -341,7 +341,13 @@ pub async fn command(
             .fetch_optional(&mut *db)
             .await?
             .ok_or_else(|| {
-                Error::conflict("text.connect_to_lkjsxc_com_25591_first_and_wait_in_the_lobby")
+                Error::conflict(match app.config.public_game_address() {
+                    Some(address) => crate::system_message::SystemMessage::new(
+                        "text.connect_to_0_first_and_wait_in_the_lobby",
+                    )
+                    .with("0", address),
+                    None => "text.connect_to_the_lobby_first".into(),
+                })
             })?;
             let session_id: Uuid = session.get("session_id");
             if actor

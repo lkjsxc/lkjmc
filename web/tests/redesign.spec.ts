@@ -239,7 +239,7 @@ test("Play leads with the address and the next step", async ({
   await page.goto(url("/play"));
   const panel = page.locator(".connect-panel");
   await expect(panel.locator("code")).toHaveText("example.test:25591");
-  // Steps for each edition that can join, with the host alone for Bedrock.
+  // Steps for each edition that can join, with host and port apart for Bedrock.
   await expect(panel.locator(".join-editions h3")).toHaveText([
     "Java (computer)",
     "Bedrock (phone, tablet)",
@@ -250,7 +250,7 @@ test("Play leads with the address and the next step", async ({
     "Paste the address into Server Address and join.",
   ]);
   await expect(panel.locator(".join-steps").nth(1)).toContainText(
-    "Enter example.test as the server address and keep the default port.",
+    "Enter example.test as the server address and 25591 as the port.",
   );
   await expect(
     panel.getByRole("link", { name: "Link a game account" }),

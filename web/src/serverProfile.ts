@@ -175,8 +175,16 @@ export const softwareHelp = (software?: string) => {
   const id = softwareHelpMessages[String(software ?? "").toLowerCase()];
   return id ? t(id) : null;
 };
-/** Bedrock asks for the host and the port separately. */
-export const addressHost = (address: string) => address.replace(/:\d+$/, "");
+/** Bedrock asks for the host and the port separately. An address without a
+ * port is the default entrance (Java 25565, Bedrock 19132); a custom port
+ * serves both editions. */
+export const bedrockEndpoint = (address: string) => {
+  const port = /:(\d+)$/.exec(address);
+  return {
+    host: port ? address.slice(0, port.index) : address,
+    port: port ? port[1] : "19132",
+  };
+};
 
 /** "1.20.1 – 1.21.11" when older clients are accepted. */
 export const versionRange = (profile: JoinProfile) =>
