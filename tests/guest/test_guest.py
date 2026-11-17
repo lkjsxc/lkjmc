@@ -1,5 +1,8 @@
 """Filesystem fault tests. Does not run Incus, systemd, Java, or a production guest."""
 import hashlib
+import fcntl
+import threading
+import time
 import importlib.util
 import io
 import json
@@ -26,6 +29,39 @@ spec = importlib.util.spec_from_file_location(
 )
 guest = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(guest)
+
+
+class GuestLock(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix="lkjmc-lock-test-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.enterContext(patch.object(guest, "CONTROL", self.root))
+        self.fd = os.open(self.root / "operations.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        self.addCleanup(os.close, self.fd)
+        fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_brief_observer_contention_waits_then_keeps_exclusive_lock(self):
+        release = threading.Timer(0.05, lambda: fcntl.flock(self.fd, fcntl.LOCK_UN))
+        release.start()
+        self.addCleanup(release.join)
+        with guest.guest_lock():
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_long_contention_is_bounded_and_does_not_enter_operation(self):
+        entered = False
+        started = time.monotonic()
+        with patch.object(guest, "GUEST_LOCK_WAIT_SECONDS", 0.05):
+            with self.assertRaisesRegex(ValueError, "Another guest operation is still running"):
+                with guest.guest_lock():
+                    entered = True
+        self.assertFalse(entered)
+        self.assertLess(time.monotonic() - started, 1.0)
+        fcntl.flock(self.fd, fcntl.LOCK_UN)
+        with guest.guest_lock():
+            pass
 
 
 class PowerLoss(BaseException):
