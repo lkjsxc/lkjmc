@@ -1,0 +1,17 @@
+{
+  "project_id": "geyser",
+  "version": "2.11.3",
+  "builds": [
+    {
+      "build": 1254,
+      "time": "2026-10-14T21:40:01.370Z",
+      "channel": "default",
+      "downloads": {
+        "velocity": {
+          "name": "Geyser-Velocity.jar",
+          "sha256": "c8105a75dd177ebf155d503b5a37d8913d1b4b50ca735e7dd4da820267ba7705"
+        }
+      }
+    }
+  ]
+}

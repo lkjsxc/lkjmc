@@ -1,0 +1,16 @@
+[
+  {
+    "id": 49,
+    "time": "2026-11-10T15:28:20.704Z",
+    "channel": "BETA",
+    "downloads": {
+      "server:default": {
+        "name": "velocity-4.3.2-SNAPSHOT-49.jar",
+        "checksums": {
+          "sha256": "74fa2a58d9c25aaff0354ae5c20be0a63b30391f8a3d0895ed517f354e3720ee"
+        },
+        "url": "https://fill-data.papermc.io/v1/objects/74fa2a58d9c25aaff0354ae5c20be0a63b30391f8a3d0895ed517f354e3720ee/velocity-4.3.2-SNAPSHOT-49.jar"
+      }
+    }
+  }
+]
