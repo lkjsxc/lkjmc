@@ -259,3 +259,19 @@ Local verification logs are retained under ignored `.local/integration-rust.log`
 `integration-web-state.log`, `integration-web-fixture.log`, `integration-ci.log`,
 `integration-screens.log` and `integration-signin-screens.log`. The screenshot gallery
 is `tmp/screens/index.md`; it and the synthetic databases/sessions are not Git inputs.
+
+## Root artifact transport for the owner exhibit correction
+
+The existing root hosting CLI now permits `ServerInstall`, with the ordinary
+stopped-custom-server checks and host installation job. A separate local-root
+`admin-artifact --account UUID --server UUID --file /root/FailedAttempts.jar
+--output /root/new-receipt.json` accepts only a bounded64KiB, root-private,
+non-linked JAR from protected parents. It feeds that file into the same multipart
+upload implementation as the normal owner API, preserving permissions, quotas,
+generated object IDs and hash records. Current administrator/ban/merge state is
+locked and rechecked in the upload transaction. No HTTP authentication path or
+browser/player session is added. A PostgreSQL regression verifies exact bytes,
+zero sessions and refusal after demotion even when the account owns the server.
+This supplies the missing binary-artifact path for the requested exhibit plugin;
+source approval, stopped inspection and actual production install receipts remain
+separate requirements. No world/config change is implied by an artifact upload.

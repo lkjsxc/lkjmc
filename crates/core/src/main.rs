@@ -28,6 +28,9 @@ async fn main() -> anyhow::Result<()> {
     {
         lkjmc_core::maintenance::preflight(request, output)?;
     }
+    if let Action::AdminArtifact { file, output, .. } = &config.action {
+        lkjmc_core::maintenance::preflight(file, output)?;
+    }
     let app = App::connect(config.clone()).await?;
     match config.action {
         Action::AdminCommand {
@@ -37,6 +40,15 @@ async fn main() -> anyhow::Result<()> {
         } => {
             let id = lkjmc_core::maintenance::run(&app, account, &request, &output).await?;
             println!("LKJMC_ADMIN_REQUEST={id}");
+        }
+        Action::AdminArtifact {
+            account,
+            server,
+            file,
+            output,
+        } => {
+            lkjmc_core::maintenance::artifact(&app, account, server, &file, &output).await?;
+            println!("LKJMC_ADMIN_ARTIFACT=recorded");
         }
         Action::Migrate => println!("Migrations applied"),
         Action::Deployment { action, owner } => {

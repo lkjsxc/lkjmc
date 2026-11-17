@@ -628,10 +628,46 @@ pub async fn upload(
     State(app): State<App>,
     actor: Actor,
     Path(server): Path<Uuid>,
+    multipart: Multipart,
+) -> Result<Json<Value>> {
+    upload_checked(app, actor, server, multipart, false).await
+}
+
+/// Local-root transport only; the normal multipart permission/quota/storage path is shared.
+/// No HTTP route or credential accepts this administrator flag.
+pub async fn upload_administrator(
+    app: App,
+    account: Uuid,
+    server: Uuid,
+    multipart: Multipart,
+) -> Result<Json<Value>> {
+    let actor = Actor {
+        id: account,
+        admin: false,
+        csrf: String::new(),
+        session_hash: String::new(),
+    };
+    upload_checked(app, actor, server, multipart, true).await
+}
+async fn upload_checked(
+    app: App,
+    actor: Actor,
+    server: Uuid,
     mut multipart: Multipart,
+    administrator_required: bool,
 ) -> Result<Json<Value>> {
     let mut db = app.db.begin().await?;
     crate::deployment::enter(&mut db).await?;
+    if administrator_required {
+        let current=sqlx::query("SELECT administrator,merged_into,banned_until>now() AS banned FROM accounts WHERE id=$1 FOR UPDATE")
+            .bind(actor.id).fetch_optional(&mut *db).await?.ok_or_else(Error::unauthorized)?;
+        if !current.get::<bool, _>("administrator")
+            || current.get::<Option<Uuid>, _>("merged_into").is_some()
+            || current.get::<Option<bool>, _>("banned") == Some(true)
+        {
+            return Err(Error::forbidden());
+        }
+    }
     server_permission(&mut db, actor.id, server, true).await?;
     let quota: i64 = sqlx::query_scalar(
         "SELECT storage_mib*1024*1024 FROM servers WHERE id=$1 AND kind='custom'",

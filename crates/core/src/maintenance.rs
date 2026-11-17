@@ -79,6 +79,7 @@ fn allowed(command: &Command) -> bool {
             | Command::ServerBackup { .. }
             | Command::ServerRestore { .. }
             | Command::ServerFileWrite { .. }
+            | Command::ServerInstall { .. }
             | Command::ServerFiles { .. }
             | Command::ServerFileRead { .. }
             | Command::ServerLogs { .. }
@@ -134,6 +135,73 @@ pub async fn run(app: &App, account: Uuid, request: &Path, output: &Path) -> Res
     File::open(output.parent().expect("absolute parent"))?.sync_all()?;
     result?;
     Ok(id)
+}
+
+/// Store a small reviewed plugin JAR as an ordinary server-owned artifact.
+/// Installation remains a separate stopped-server command and host job.
+pub async fn artifact(
+    app: &App,
+    account: Uuid,
+    server: Uuid,
+    source: &Path,
+    output: &Path,
+) -> Result<()> {
+    use axum::{
+        body::Body,
+        extract::{FromRequest, Multipart},
+        http::Request,
+    };
+    preflight(source, output)?;
+    let mut raw = Vec::new();
+    request_file(source)?
+        .take(MAX_REQUEST + 1)
+        .read_to_end(&mut raw)?;
+    ensure!(
+        !raw.is_empty() && raw.len() as u64 <= MAX_REQUEST,
+        "Artifact exceeds the private input bound"
+    );
+    let name = source.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    ensure!(
+        name.ends_with(".jar")
+            && name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || ".-_".contains(c)),
+        "Use a plain plugin JAR filename"
+    );
+    let mut receipt = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(output)?;
+    let boundary = format!("lkjmc-{}", Uuid::new_v4());
+    let mut body=format!("--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\nContent-Type: application/java-archive\r\n\r\n").into_bytes();
+    body.extend_from_slice(&raw);
+    body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
+    let request = Request::builder()
+        .method("POST")
+        .header(
+            "content-type",
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))?;
+    let multipart = Multipart::from_request(request, &()).await?;
+    let result =
+        crate::hosting::upload_administrator(app.clone(), account, server, multipart).await;
+    let envelope = match &result {
+        Ok(value) => {
+            serde_json::json!({"authority":"local-root-artifact","account":account,"server":server,"response":value.0})
+        }
+        Err(_) => {
+            serde_json::json!({"authority":"local-root-artifact","account":account,"server":server,"status":"rejected"})
+        }
+    };
+    serde_json::to_writer(&mut receipt, &envelope)?;
+    receipt.write_all(b"\n")?;
+    receipt.sync_all()?;
+    File::open(output.parent().expect("absolute parent"))?.sync_all()?;
+    let _ = result?;
+    Ok(())
 }
 
 #[cfg(test)]

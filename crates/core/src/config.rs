@@ -63,6 +63,17 @@ pub enum Action {
         #[arg(long)]
         output: PathBuf,
     },
+    /// Root-only bounded artifact upload through the normal owner upload handler.
+    AdminArtifact {
+        #[arg(long)]
+        account: uuid::Uuid,
+        #[arg(long)]
+        server: uuid::Uuid,
+        #[arg(long)]
+        file: PathBuf,
+        #[arg(long)]
+        output: PathBuf,
+    },
     Migrate,
     Deployment {
         #[arg(value_enum)]
