@@ -119,6 +119,7 @@
   "game.blocked.unsupported_address": "{0} にはロビーから参加できません。Minecraftのマルチプレイで {1} に接続してください。",
   "game.blocked.no_bedrock": "{0} はJava版専用です。統合版からは参加できません。",
   "game.blocked.too_old": "{0} には、もっと新しいMinecraftが必要です。ゲームを更新してください。",
+  "game.version.use_target": "このワールドにはMinecraft {0}で接続してください。",
   "game.version.too_old": "このワールドにはMinecraft {0} 以降が必要です。いまは {1} なので、ゲームを更新してください。",
   "game.wait.slow": "{0} はいつもより時間がかかっています。このまま待つか、/go cancel でやめられます。",
   "game.bar.waking": "{0} を起動しています {1} · ふつう1〜2分 · やめる: /go cancel",

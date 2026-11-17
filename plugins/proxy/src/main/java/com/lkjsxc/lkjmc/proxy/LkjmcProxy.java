@@ -31,6 +31,7 @@ import org.slf4j.Logger;
     version = "0.1.0",
     dependencies = {
       @Dependency(id = "floodgate", optional = true),
+      @Dependency(id = "viaversion", optional = true),
       @Dependency(id = "ambassador", optional = true)
     })
 public final class LkjmcProxy {
@@ -50,8 +51,10 @@ public final class LkjmcProxy {
   private SignedBridge bridge;
   private Journal receipts;
   private UUID lobby;
+
   /** Forced hosts from config.json: typed host name to a world ID (or world name). */
   private volatile Map<String, String> hosts = Map.of();
+
   private boolean offlineFixture;
   private volatile long projectionContact;
   private volatile boolean ready;
@@ -291,8 +294,7 @@ public final class LkjmcProxy {
           } catch (Exception e) {
             player.disconnect(
                 refused(
-                    player,
-                    SystemMessage.of("text.the_lobby_is_unavailable_please_reconnect")));
+                    player, SystemMessage.of("text.the_lobby_is_unavailable_please_reconnect")));
           }
         });
   }
@@ -317,7 +319,17 @@ public final class LkjmcProxy {
                   com.lkjsxc.lkjmc.common.SystemMessage.of("text.connect_to_the_lobby_first")
                       .toString());
             JsonObject listed = servers.get(id);
-            if (listed != null
+            Boolean translated = ProtocolGate.translatedPath(proxy, event.getPlayer(), target);
+            if (Boolean.FALSE.equals(translated))
+              throw new IllegalArgumentException(
+                  SystemMessage.of(
+                          "game.version.use_target",
+                          listed == null
+                              ? target.getServerInfo().getName()
+                              : CoreClient.string(listed, "version", "unknown"))
+                      .toString());
+            if (translated == null
+                && listed != null
                 && !CoreClient.string(session.data, "client", "java").equals("bedrock")
                 && listed.has("listing")
                 && listed.get("listing").isJsonObject()) {
@@ -348,7 +360,8 @@ public final class LkjmcProxy {
             JsonObject route = core.post("/internal/v1/game/route", request);
             if (!route.get("ready").getAsBoolean()) {
               if (session.serverId == null && id.equals(session.initialTarget))
-                throw new IllegalArgumentException(SystemMessage.of("game.modded.starting").toString());
+                throw new IllegalArgumentException(
+                    SystemMessage.of("game.modded.starting").toString());
               if (connectingAttempt == null
                   && !recovery
                   && session.serverId != null
@@ -392,7 +405,9 @@ public final class LkjmcProxy {
               connectingAttempt.rejection = SystemMessage.decode(encoded);
             event.setResult(ServerPreConnectEvent.ServerResult.denied());
             if (session != null && session.serverId == null && session.initialTarget != null)
-              event.getPlayer().disconnect(refused(event.getPlayer(), SystemMessage.decode(encoded)));
+              event
+                  .getPlayer()
+                  .disconnect(refused(event.getPlayer(), SystemMessage.decode(encoded)));
             else tell(event.getPlayer(), encoded);
           }
         });
@@ -497,7 +512,9 @@ public final class LkjmcProxy {
       session.bar = null;
       event.setResult(
           KickedFromServerEvent.RedirectPlayer.create(
-              target, Notices.fallback(language(player), worldName(failed), shown(session, failed) ? null : reason)));
+              target,
+              Notices.fallback(
+                  language(player), worldName(failed), shown(session, failed) ? null : reason)));
     } catch (Exception e) {
       log.warn("Cannot recover backend connection: {}", e.getMessage());
     }
@@ -511,9 +528,7 @@ public final class LkjmcProxy {
 
   private String worldName(UUID id) {
     JsonObject server = servers.get(id);
-    return id.equals(lobby) || server == null
-        ? ""
-        : CoreClient.string(server, "name", "");
+    return id.equals(lobby) || server == null ? "" : CoreClient.string(server, "name", "");
   }
 
   @Subscribe
@@ -589,8 +604,7 @@ public final class LkjmcProxy {
   /** Tab list header and footer: where the player is, and how to go somewhere else. */
   private void orient(Session session, UUID where) {
     String language = language(session.player);
-    String place =
-        where.equals(lobby) ? Messages.text(language, "text.lobby") : worldName(where);
+    String place = where.equals(lobby) ? Messages.text(language, "text.lobby") : worldName(where);
     session.player.sendPlayerListHeaderAndFooter(
         Notices.tabHeader(), Notices.tabFooter(language, place));
   }
@@ -690,8 +704,7 @@ public final class LkjmcProxy {
                     CoreClient.object("type", "server_join", "id", target),
                     UUID.randomUUID());
             if (session(player) == s) {
-              String name =
-                  CoreClient.string(result.getAsJsonObject("result"), "server_name", "");
+              String name = CoreClient.string(result.getAsJsonObject("result"), "server_name", "");
               tell(
                   player,
                   Tone.WAIT,
@@ -707,8 +720,7 @@ public final class LkjmcProxy {
   }
 
   private String worldName(Session s, UUID id) {
-    for (Directory.Entry w : s.worlds)
-      if (id.toString().equals(w.id())) return w.name();
+    for (Directory.Entry w : s.worlds) if (id.toString().equals(w.id())) return w.name();
     return Messages.text(language(s.player), "text.lobby");
   }
 
@@ -803,7 +815,8 @@ public final class LkjmcProxy {
         new SimpleCommand() {
           @Override
           public void execute(Invocation invocation) {
-            if (invocation.source() instanceof Player player) connect(player, invocation.arguments());
+            if (invocation.source() instanceof Player player)
+              connect(player, invocation.arguments());
           }
 
           @Override
@@ -873,7 +886,10 @@ public final class LkjmcProxy {
                           ", ", match.choices().stream().map(Choices.Choice::name).toList()));
               case FOUND -> {
                 Directory.Entry world =
-                    all.stream().filter(w -> w.id().equals(match.found().id())).findFirst().orElseThrow();
+                    all.stream()
+                        .filter(w -> w.id().equals(match.found().id()))
+                        .findFirst()
+                        .orElseThrow();
                 enter(player, s, world);
               }
             }
@@ -1004,9 +1020,9 @@ public final class LkjmcProxy {
   }
 
   /**
-   * The server directory outside a chest menu. Bedrock players get a button form (no hover, no
-   * chat clicks); everyone else, and Bedrock when the form cannot be sent, gets a chat list that
-   * can be used by typing alone.
+   * The server directory outside a chest menu. Bedrock players get a button form (no hover, no chat
+   * clicks); everyone else, and Bedrock when the form cannot be sent, gets a chat list that can be
+   * used by typing alone.
    *
    * @param district a lobby district (survival, creative, modded), or null for every world
    */
@@ -1085,11 +1101,20 @@ public final class LkjmcProxy {
             s.bar = null;
             if (alreadyInLobby && session(player) == s && lobby.equals(s.serverId)) {
               var current = player.getCurrentServer().orElseThrow();
-              current.sendPluginMessage(channel, bridge.encode(CoreClient.object(
-                  "op", "lobby-arrival", "nonce", UUID.randomUUID(),
-                  "native_uuid", player.getUniqueId(),
-                  "session_id", s.data.get("session_id").getAsString(),
-                  "expires_at", System.currentTimeMillis() + 15_000)));
+              current.sendPluginMessage(
+                  channel,
+                  bridge.encode(
+                      CoreClient.object(
+                          "op",
+                          "lobby-arrival",
+                          "nonce",
+                          UUID.randomUUID(),
+                          "native_uuid",
+                          player.getUniqueId(),
+                          "session_id",
+                          s.data.get("session_id").getAsString(),
+                          "expires_at",
+                          System.currentTimeMillis() + 15_000)));
             }
             if (session(player) == s)
               tellId(
@@ -1242,8 +1267,8 @@ public final class LkjmcProxy {
   /**
    * Repaints the waiting line every two seconds so the player always sees live progress: what is
    * happening, how long it has taken, how long it usually takes and how to stop. Past the usual
-   * time the line says so, and one chat line offers the choice to keep waiting or stop. Core ends
-   * a start-up that takes ten minutes and that failure arrives as its own message.
+   * time the line says so, and one chat line offers the choice to keep waiting or stop. Core ends a
+   * start-up that takes ten minutes and that failure arrives as its own message.
    */
   private void paintBars() {
     for (Session s : sessions.values()) {

@@ -9,6 +9,18 @@ They never create one. Client-modpack runtimes and invalid descriptors still
 explicitly deny Bedrock. This change installs no plugin and claims no real-client
 acceptance; deployment and real-client checks are separate evidence.
 
+The first join also stays queued while its exact host-authorized `server.start`
+job owns the maintenance fence. Fresh runtime readiness is still required before
+connection; backup, restore, stop, inspection and manual maintenance still refuse
+joins. PostgreSQL route tests cover one initial Java/Bedrock request from sleeping
+through the real host context to arrival, without resubmission.
+
+A measured `protocol_translation` grant removes the native minimum-version UI
+restriction for proxy-compatible, non-client-modpack servers. With Via installed,
+the proxy pings the ready destination and asks Via for the exact protocol path;
+unsupported pairs receive one version-specific line before connection. Without
+Via, the existing native minimum gate remains. No dependency versions change.
+
 # Minecraft migration readiness — integration/20261114
 
 Assessed locally on 2026-11-14 against the consolidation plan in

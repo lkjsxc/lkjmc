@@ -119,6 +119,7 @@
   "game.blocked.unsupported_address": "{0} cannot be joined from the lobby. In Multiplayer, connect to {1}.",
   "game.blocked.no_bedrock": "{0} is for Java Edition only. Bedrock cannot join it.",
   "game.blocked.too_old": "{0} needs a newer Minecraft. Please update your game.",
+  "game.version.use_target": "Connect to this world using Minecraft {0}.",
   "game.version.too_old": "This world needs Minecraft {0} or newer. You are on {1}, so please update your game.",
   "game.wait.slow": "{0} is taking longer than usual. Keep waiting, or type /go cancel to stop.",
   "game.bar.waking": "Waking {0} {1} · usually 1-2 min · stop: /go cancel",
