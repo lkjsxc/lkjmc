@@ -216,8 +216,11 @@ try {
   await until(() => lobby.lines.slice(placedAfter).some(line => line.includes("FIXTURE_LOBBY_INSTALL_OK")), "release installer places exact lobby, skips repeat and refuses corrupt bytes");
   const proxy = await start("proxy");
   const ping = await new Promise((resolve,reject) => minecraftProtocol.ping({host:"127.0.0.1",port:25693},(error,result) => error ? reject(error) : resolve(result)));
-  assert.equal(typeof ping.description === "string" ? ping.description : ping.description.text, "A Minecraft Server");
-  console.log("PASS public Java MOTD is A Minecraft Server");
+  const motd = (component) => typeof component === "string"
+    ? component
+    : (component.text ?? "") + (component.extra ?? []).map(motd).join("");
+  assert.equal(motd(ping.description), "lkjsxc.com\nロビーからみんなのサーバーへ");
+  console.log("PASS Java status advertises both configured lines");
 
   let a = connect("NetA" + tag);
   await until(() => a.bot.entity, "first client");

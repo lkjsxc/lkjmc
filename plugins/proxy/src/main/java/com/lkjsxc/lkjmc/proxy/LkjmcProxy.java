@@ -68,23 +68,25 @@ public final class LkjmcProxy {
 
   @Subscribe
   public void ping(ProxyPingEvent event) {
-    // The requested public MOTD is fixed for both language catalogs. Keep all
-    // protocol, player-count and favicon fields from Velocity's response.
-    String motd = Messages.render("en", SystemMessage.of("server.motd"));
     // Unauthenticated status requests may advertise only public forced-host worlds.
-    var typed = event.getConnection().getRawVirtualHost();
-    if (typed.isPresent())
-      motd = Hosts.resolve(typed.get(), hosts).map(this::hostMotd).orElse(motd);
-    event.setPing(event.getPing().asBuilder().description(Component.text(motd)).build());
+    event
+        .getConnection()
+        .getRawVirtualHost()
+        .flatMap(host -> Hosts.resolve(host, hosts))
+        .flatMap(this::hostMotd)
+        .ifPresent(
+            motd ->
+                event.setPing(
+                    event.getPing().asBuilder().description(Component.text(motd)).build()));
   }
 
-  private String hostMotd(String target) {
+  private Optional<String> hostMotd(String target) {
     for (JsonObject server : servers.values())
       if ("public".equals(CoreClient.string(server, "visibility", ""))
           && (target.equals(server.get("id").getAsString())
               || target.equalsIgnoreCase(CoreClient.string(server, "name", ""))))
-        return "lkjmc - " + CoreClient.string(server, "name", "");
-    return Messages.render("en", SystemMessage.of("server.motd"));
+        return Optional.of("lkjmc - " + CoreClient.string(server, "name", ""));
+    return Optional.empty();
   }
 
   @Subscribe

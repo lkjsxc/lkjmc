@@ -2,7 +2,6 @@ package com.lkjsxc.lkjmc.proxy;
 
 import com.google.gson.JsonObject;
 import com.lkjsxc.lkjmc.common.CoreClient;
-import com.lkjsxc.lkjmc.common.Messages;
 import com.velocitypowered.api.event.proxy.ProxyPingEvent;
 import com.velocitypowered.api.proxy.InboundConnection;
 import com.velocitypowered.api.proxy.server.ServerPing;
@@ -13,6 +12,8 @@ import net.kyori.adventure.text.Component;
 
 /** Status requests have no authenticated account; only public world names may be advertised. */
 public final class PingTest {
+  private static final String CONFIGURED_MOTD = "lkjsxc.com\nロビーからみんなのサーバーへ";
+
   public static void main(String[] args) throws Exception {
     LkjmcProxy plugin = new LkjmcProxy(null, null, Path.of("."));
     try {
@@ -23,7 +24,6 @@ public final class PingTest {
       @SuppressWarnings("unchecked")
       Map<UUID, JsonObject> servers = (Map<UUID, JsonObject>) field("servers").get(plugin);
       servers.put(id, world);
-      String generic = Messages.text("en", "server.motd");
       for (String target : List.of(id.toString(), name.toUpperCase(Locale.ROOT))) {
         field("hosts").set(plugin, Map.of("world.example.test", target));
         for (String visibility : List.of("private", "community", "unknown", "public")) {
@@ -31,17 +31,17 @@ public final class PingTest {
           check(
               plugin,
               "WORLD.example.test.:25565",
-              "public".equals(visibility) ? "lkjmc - " + name : generic);
+              "public".equals(visibility) ? "lkjmc - " + name : CONFIGURED_MOTD);
         }
         world.remove("visibility");
-        check(plugin, "world.example.test", generic);
+        check(plugin, "world.example.test", CONFIGURED_MOTD);
         world.add("visibility", com.google.gson.JsonNull.INSTANCE);
-        check(plugin, "world.example.test", generic);
+        check(plugin, "world.example.test", CONFIGURED_MOTD);
       }
       field("hosts").set(plugin, Map.of("missing.example.test", UUID.randomUUID().toString()));
-      check(plugin, "missing.example.test", generic);
-      check(plugin, "other.example.test", generic);
-      check(plugin, null, generic);
+      check(plugin, "missing.example.test", CONFIGURED_MOTD);
+      check(plugin, "other.example.test", CONFIGURED_MOTD);
+      check(plugin, null, CONFIGURED_MOTD);
     } finally {
       ((ExecutorService) field("io").get(plugin)).close();
       ((ExecutorService) field("timers").get(plugin)).close();
@@ -67,7 +67,7 @@ public final class PingTest {
             .onlinePlayers(7)
             .maximumPlayers(42)
             .samplePlayers(new ServerPing.SamplePlayer("Player", UUID.randomUUID()))
-            .description(Component.text("Original MOTD"))
+            .description(Component.text(CONFIGURED_MOTD))
             .build();
     ProxyPingEvent event = new ProxyPingEvent(connection, original);
     plugin.ping(event);

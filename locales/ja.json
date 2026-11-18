@@ -1792,7 +1792,6 @@
   "game.market.buyer_hint": "選択した所有者の残高で支払い、その所有者の資産として受け取ります。",
   "game.market.choose_deposit_owner": "資産の所有者を選択",
   "game.market.deposit_owner_hint": "手に持っているアイテムは、この所有者の資産として保管されます。実績の貢献先の設定では所有者は変更されません。",
-  "server.motd": "A Minecraft Server",
   "teleport.to": "プレイヤーのところへ行く",
   "teleport.here": "プレイヤーをここへ呼ぶ",
   "teleport.requests": "TP申請",

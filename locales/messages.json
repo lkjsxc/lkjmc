@@ -7355,10 +7355,6 @@
     "source": "The held items will be stored for this owner. Contribution settings do not change ownership.",
     "params": []
   },
-  "server.motd": {
-    "source": "A Minecraft Server",
-    "params": []
-  },
   "teleport.to": {
     "source": "Go to a player",
     "params": []

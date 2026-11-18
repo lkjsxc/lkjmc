@@ -90,15 +90,16 @@ config-version: 3
   (plugins/'Geyser-Velocity/config.yml').write_text('''bedrock:
   address: 127.0.0.1
   port: 25693
+  transport: raknet
 java:
   auth-type: floodgate
-config-version: 4
+config-version: 12
 ''')
   shutil.copy2(RIG/'forwarding-secret',root/'forwarding.secret')
   (plugins/'lkjmc/config.json').write_text(json.dumps({'core_url':'http://127.0.0.1:18091','credential_file':str(proxy),'departure_key_file':str(RIG/'departure-key'),'lobby_id':ids['lobby']}))
   (root/'velocity.toml').write_text('''config-version = "2.7"
 bind = "127.0.0.1:25693"
-motd = "lkjmc private integration test"
+motd = "lkjsxc.com<newline>ロビーからみんなのサーバーへ"
 show-max-players = 40
 announce-forge = true
 online-mode = false
