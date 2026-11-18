@@ -320,32 +320,6 @@ public final class LkjmcProxy {
               throw new IllegalArgumentException(
                   com.lkjsxc.lkjmc.common.SystemMessage.of("text.connect_to_the_lobby_first")
                       .toString());
-            JsonObject listed = servers.get(id);
-            Boolean translated = ProtocolGate.translatedPath(proxy, event.getPlayer(), target);
-            if (Boolean.FALSE.equals(translated))
-              throw new IllegalArgumentException(
-                  SystemMessage.of(
-                          "game.version.use_target",
-                          listed == null
-                              ? target.getServerInfo().getName()
-                              : CoreClient.string(listed, "version", "unknown"))
-                      .toString());
-            if (translated == null
-                && listed != null
-                && !CoreClient.string(session.data, "client", "java").equals("bedrock")
-                && listed.has("listing")
-                && listed.get("listing").isJsonObject()) {
-              String minimum =
-                  CoreClient.string(listed.getAsJsonObject("listing"), "min_version", "");
-              if (!minimum.isEmpty()
-                  && !VersionGate.atLeast(clientVersion(event.getPlayer()), minimum))
-                throw new IllegalArgumentException(
-                    SystemMessage.of(
-                            "game.version.too_old",
-                            minimum,
-                            String.valueOf(clientVersion(event.getPlayer())))
-                        .toString());
-            }
             boolean recovery = id.equals(lobby) && session.recoveryLobby.getAndSet(false);
             JsonObject request = session.body(id);
             request.addProperty("recovery", recovery);
@@ -380,6 +354,34 @@ public final class LkjmcProxy {
                   com.lkjsxc.lkjmc.common.SystemMessage.of(
                           "text.the_server_is_starting_please_wait_in_the_lobby")
                       .toString());
+            }
+            // Verify the live protocol after authorization and readiness. A sleeping
+            // destination must first receive its durable wake request.
+            JsonObject listed = servers.get(id);
+            Boolean translated = ProtocolGate.translatedPath(proxy, event.getPlayer(), target);
+            if (Boolean.FALSE.equals(translated))
+              throw new IllegalArgumentException(
+                  SystemMessage.of(
+                          "game.version.use_target",
+                          listed == null
+                              ? target.getServerInfo().getName()
+                              : CoreClient.string(listed, "version", "unknown"))
+                      .toString());
+            if (translated == null
+                && listed != null
+                && !CoreClient.string(session.data, "client", "java").equals("bedrock")
+                && listed.has("listing")
+                && listed.get("listing").isJsonObject()) {
+              String minimum =
+                  CoreClient.string(listed.getAsJsonObject("listing"), "min_version", "");
+              if (!minimum.isEmpty()
+                  && !VersionGate.atLeast(clientVersion(event.getPlayer()), minimum))
+                throw new IllegalArgumentException(
+                    SystemMessage.of(
+                            "game.version.too_old",
+                            minimum,
+                            String.valueOf(clientVersion(event.getPlayer())))
+                        .toString());
             }
             JsonObject previous = session.serverId == null ? null : servers.get(session.serverId);
             if (!recovery
