@@ -69,7 +69,7 @@ def setup(network=False,ambassador=False):
    shutil.copy2(artifact,plugins/'ambassador.jar')
   else:(plugins/'ambassador.jar').unlink(missing_ok=True)
   shutil.copy2(ROOT/'plugins/proxy/build/libs/lkjmc-velocity.jar',plugins/'lkjmc-velocity.jar')
-  for name in ['floodgate','geyser']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
+  for name in ['floodgate','geyser','viaversion','viabackwards']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
   (plugins/'floodgate').mkdir(exist_ok=True)
   shutil.copy2(ROOT/'plugins/floodgate-link/build/libs/floodgate-lkjmc-database.jar',plugins/'floodgate/floodgate-lkjmc-database.jar')
   (plugins/'floodgate/config.yml').write_text('''key-file-name: key.pem

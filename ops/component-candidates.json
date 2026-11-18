@@ -1,5 +1,5 @@
 {
-  "resolved_at": "2026-11-17",
+  "resolved_at": "2026-11-18",
   "purpose": "Development compatibility candidates; not a production acceptance record",
   "latest_java_release": "26.3",
   "latest_stable_paper": "26.2",
@@ -34,10 +34,10 @@
     "url": "https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/141/downloads/velocity"
   },
   "geyser": {
-    "version": "2.11.3",
-    "build": 1254,
-    "sha256": "c8105a75dd177ebf155d503b5a37d8913d1b4b50ca735e7dd4da820267ba7705",
-    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.11.3/builds/1254/downloads/velocity"
+    "version": "2.12.1",
+    "build": 1304,
+    "sha256": "f4eaffd09c111f6e6f5a423e2c016fa06e5cf3f6a95afd0c923a5b220a7addb8",
+    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1304/downloads/velocity"
   },
   "ambassador": {
     "version": "1.4.5",
@@ -45,5 +45,17 @@
     "sha256": "7c57a649c3948672cbef35a3baa8f73b046ac509ea8ffa6ee3008890d36f2c17",
     "url": "https://github.com/adde0109/Ambassador/releases/download/v1.4.5/Ambassador-Velocity-1.4.5-all.jar",
     "source": "https://github.com/adde0109/Ambassador/releases/tag/v1.4.5"
+  },
+  "viaversion": {
+    "version": "5.12.2",
+    "url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar",
+    "source": "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2",
+    "sha256": "24e4876fefe73e08a4c87cd6c457ee0916e62dd69656631caf41e26f909d504b"
+  },
+  "viabackwards": {
+    "version": "5.12.2",
+    "url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar",
+    "source": "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.2",
+    "sha256": "9a148a80ea22074f4bd1626cdbe254a4cd998bf44e7ceaff4e285a1b6b35da42"
   }
 }

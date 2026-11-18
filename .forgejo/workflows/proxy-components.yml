@@ -11,7 +11,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   refresh:
-    runs-on: lkjmc-validation
+    # The offline lkjmc-validation runner has no upstream DNS or HTTPS.
+    runs-on: lkjmc-proxy-refresh
+    if: github.ref == 'refs/heads/main'
     timeout-minutes: 30
     steps:
       - name: Resolve proxy pins and propose one pull request
@@ -19,12 +21,11 @@ jobs:
           CI_REPOSITORY: ${{ github.repository }}
           CI_COMMIT: ${{ github.sha }}
           CI_JOB_TOKEN: ${{ github.token }}
-          CI_SERVER_URL: ${{ github.server_url }}
         run: |
           set -euo pipefail
           umask 077
-          [[ -n ${CI_JOB_TOKEN:?} ]]
-          [[ -z $(find . -mindepth 1 -maxdepth 1 -print -quit) ]]
+          [[ ${CI_REPOSITORY:?} == lkjsxc/lkjmc && -n ${CI_JOB_TOKEN:?} ]]
+          /opt/ci/lkjmc/checkout.sh
           askpass=$(mktemp)
           cleanup() { rm -f -- "$askpass"; }
           trap cleanup EXIT
@@ -38,10 +39,9 @@ jobs:
           ASKPASS
           chmod 0700 "$askpass"
           export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
-          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_NO_REPLACE_OBJECTS=1
           unset GIT_TRACE GIT_TRACE_CURL GIT_CURL_VERBOSE GIT_SSL_NO_VERIFY GIT_CONFIG_COUNT
-          git clone --quiet "${CI_SERVER_URL%/}/${CI_REPOSITORY}.git" .
-          git checkout --quiet "$CI_COMMIT"
+          [[ $(git rev-parse HEAD) == "$(git rev-parse refs/remotes/origin/main)" ]]
           git config user.name "lkjmc proxy components"
           git config user.email "proxy-components@lkjsxc.invalid"
           python3 scripts/proxy_components.py > proxy-components-summary.json
@@ -52,29 +52,25 @@ jobs:
           fi
           date=$(date -u +%Y-%m-%d)
           branch="build/proxy-components-${date}"
-          if git ls-remote --exit-code --heads origin "$branch" >/dev/null 2>&1; then
-            echo "Branch $branch already exists; leaving the existing pull request alone."
-            exit 0
+          remote=$(git -c credential.helper= ls-remote --heads origin "refs/heads/$branch")
+          if [[ -z "$remote" ]]; then
+            git add -- ops/component-candidates.json
+            git commit -m "build: proxy components ${date}"
+            git -c credential.helper= -c http.followRedirects=false push --quiet origin "HEAD:refs/heads/$branch"
+          else
+            echo "Branch $branch already exists."
           fi
-          git checkout -b "$branch"
-          git add ops/component-candidates.json
-          git commit -m "build: proxy components ${date}"
-          git push --quiet origin "$branch"
           python3 - "$branch" "$date" <<'PY'
           import json
           import os
           import sys
+          import urllib.parse
           import urllib.request
 
           branch, date = sys.argv[1], sys.argv[2]
           summary = json.load(open('proxy-components-summary.json'))
           lines = [f"- `{item['name']}`: {item['old']} -> {item['new']}"
                    for item in summary.get('moved', [])]
-          held = summary.get('held', [])
-          if held:
-              lines.extend(['', 'Held:'])
-              lines.extend(f"- `{item['name']}`: {item['selected']} ({item['reason']})"
-                           for item in held)
           body = '\n'.join(lines)
           body += ('\n\nThis pull request only moves proxy component pins. '
                    'It does not release or deploy anything.\n')
@@ -84,15 +80,18 @@ jobs:
               'title': f'build: proxy components {date}',
               'body': body,
           }).encode()
+          url = 'https://forgejo.lkjsxc.com/api/v1/repos/lkjsxc/lkjmc/pulls'
+          headers = {'Authorization': f"token {os.environ['CI_JOB_TOKEN']}"}
+          query = urllib.parse.urlencode({'state': 'all', 'base': 'main', 'head': branch})
+          with urllib.request.urlopen(urllib.request.Request(url + '?' + query, headers=headers),
+                                      timeout=60) as response:
+              if any(pr['head']['ref'] == branch for pr in json.load(response)):
+                  sys.exit(0)
           request = urllib.request.Request(
-              f"{os.environ['CI_SERVER_URL'].rstrip('/')}/api/v1/repos/"
-              f"{os.environ['CI_REPOSITORY']}/pulls",
+              url,
               data=payload,
               method='POST',
-              headers={
-                  'Authorization': f"token {os.environ['CI_JOB_TOKEN']}",
-                  'Content-Type': 'application/json',
-              })
+              headers={**headers, 'Content-Type': 'application/json'})
           with urllib.request.urlopen(request, timeout=60) as response:
               print(response.read().decode())
           PY

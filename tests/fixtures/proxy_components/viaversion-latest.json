@@ -1,0 +1,13 @@
+{
+  "tag_name": "5.12.2",
+  "html_url": "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "ViaVersion-5.12.2.jar",
+      "digest": "sha256:24e4876fefe73e08a4c87cd6c457ee0916e62dd69656631caf41e26f909d504b",
+      "browser_download_url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar"
+    }
+  ]
+}

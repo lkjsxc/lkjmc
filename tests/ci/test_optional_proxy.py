@@ -24,7 +24,7 @@ class OptionalProxy(unittest.TestCase):
             target.mkdir(parents=True)
             (root / 'ops').mkdir()
             pins = {}
-            for name in ['paper', 'velocity', 'floodgate', 'geyser', 'ambassador']:
+            for name in ['paper', 'velocity', 'floodgate', 'geyser', 'viaversion', 'viabackwards', 'ambassador']:
                 data = name.encode()
                 pins[name] = {'url': 'https://example.test/' + name, 'sha256': hashlib.sha256(data).hexdigest()}
                 if name != 'ambassador': (target / (name + '.jar')).write_bytes(data)

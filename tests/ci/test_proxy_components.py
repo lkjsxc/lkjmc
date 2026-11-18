@@ -8,7 +8,6 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
-import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
 FIXTURES = ROOT / 'tests/fixtures/proxy_components'
@@ -24,15 +23,6 @@ def load():
 
 def fixture(name):
     return json.loads((FIXTURES / name).read_text())
-
-
-def fake_geyser_jar(version):
-    buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, 'w') as archive:
-        archive.writestr(
-            'org/geysermc/mcprotocollib/protocol/codec/MinecraftCodec.class',
-            b'\x01\x00' + version.encode('ascii') + b'\x00')
-    return buffer.getvalue()
 
 
 class FakeClient:
@@ -66,13 +56,11 @@ def recorded_client(module):
         f'{module.GEYSER_API}/floodgate': fixture('floodgate-project.json'),
         f'{module.GEYSER_API}/floodgate/versions/2.2.5/builds':
             fixture('floodgate-builds-2.2.5.json'),
-        module.AMBASSADOR_API: fixture('ambassador-latest.json'),
+        f'{module.GITHUB_API}/adde0109/Ambassador/releases/latest': fixture('ambassador-latest.json'),
+        f'{module.GITHUB_API}/ViaVersion/ViaVersion/releases/latest': fixture('viaversion-latest.json'),
+        f'{module.GITHUB_API}/ViaVersion/ViaBackwards/releases/latest': fixture('viabackwards-latest.json'),
     }
     return FakeClient(documents)
-
-
-def java_versions(pin):
-    return {'2.12.1': '26.3', '2.12.0': '26.3', '2.11.3': '26.2'}[pin['version']]
 
 
 def old_pins():
@@ -120,30 +108,27 @@ class Resolution(unittest.TestCase):
     def test_geyser_and_floodgate_use_newest_default_build(self):
         module = load()
         client = recorded_client(module)
-        self.assertEqual(module.resolve_geysermc(client, 'geyser')['build'], 1303)
+        self.assertEqual(module.resolve_geysermc(client, 'geyser')['build'], 1304)
         self.assertEqual(module.resolve_geysermc(client, 'floodgate')['build'], 141)
 
-    def test_geyser_is_held_at_the_newest_release_that_matches_pinned_paper(self):
+    def test_release_versions_exclude_preview_and_snapshot_labels(self):
         module = load()
-        pin, held = module.resolve_geyser_for_paper(
-            recorded_client(module), '26.2', java_versions)
-        self.assertEqual(pin['version'], '2.11.3')
-        self.assertEqual(pin['build'], 1254)
-        self.assertEqual(held, [{
-            'name': 'geyser',
-            'newest': '2.12.1 build 1303',
-            'selected': '2.11.3 build 1254',
-            'reason': 'newest requires Java 26.3; pinned Paper is 26.2',
-        }])
+        self.assertEqual(module.release_versions([
+            '4.3.2-SNAPSHOT', '4.3.1', '4.4.0-rc1', '4.3.0', '4.3.1',
+        ]), ['4.3.1', '4.3.0'])
 
-    def test_geyser_codec_names_its_java_server_version(self):
+    def test_via_uses_github_stable_release_assets(self):
         module = load()
-        self.assertEqual(module.geyser_java_version(fake_geyser_jar('26.2')), '26.2')
-        self.assertEqual(module.geyser_java_version(fake_geyser_jar('26.3')), '26.3')
+        client = recorded_client(module)
+        for name in ('viaversion', 'viabackwards'):
+            with self.subTest(name=name):
+                pin = module.resolve_github_plugin(client, name)
+                self.assertEqual(pin['version'], '5.12.2')
+                self.assertRegex(pin['sha256'], r'^[0-9a-f]{64}$')
 
     def test_ambassador_reads_the_official_velocity_asset(self):
         module = load()
-        pin = module.resolve_ambassador(recorded_client(module))
+        pin = module.resolve_github_plugin(recorded_client(module), 'ambassador')
         self.assertEqual(pin['version'], '1.4.5')
         self.assertTrue(pin['url'].endswith('Ambassador-Velocity-1.4.5-all.jar'))
 
@@ -151,7 +136,7 @@ class Resolution(unittest.TestCase):
 class Pinning(unittest.TestCase):
     def fake_api(self, module):
         velocity = b'velocity-fixture'
-        geyser = fake_geyser_jar('26.2')
+        geyser = b'geyser-fixture'
         floodgate = b'floodgate-fixture'
         ambassador = b'ambassador-fixture'
         documents = {
@@ -174,7 +159,7 @@ class Pinning(unittest.TestCase):
                 'downloads': {'velocity': {
                     'sha256': hashlib.sha256(floodgate).hexdigest()}},
             }]},
-            module.AMBASSADOR_API: {
+            f'{module.GITHUB_API}/adde0109/Ambassador/releases/latest': {
                 'tag_name': 'v1.4.5', 'html_url': 'https://example.test/ambassador',
                 'assets': [{'name': 'Ambassador-Velocity-1.4.5-all.jar',
                             'browser_download_url': 'https://example.test/ambassador.jar'}],
@@ -186,6 +171,14 @@ class Pinning(unittest.TestCase):
             f'{module.GEYSER_API}/floodgate/versions/2.2.5/builds/141/downloads/velocity': floodgate,
             'https://example.test/ambassador.jar': ambassador,
         }
+        for name in ('viaversion', 'viabackwards'):
+            repository, _ = module.GITHUB_PLUGINS[name]
+            release = fixture(name + '-latest.json')
+            asset = release['assets'][0]
+            data = name.encode()
+            asset['digest'] = 'sha256:' + hashlib.sha256(data).hexdigest()
+            jars[asset['browser_download_url']] = data
+            documents[f'{module.GITHUB_API}/{repository}/releases/latest'] = release
         return FakeClient(documents, jars)
 
     def test_check_exits_one_and_changes_nothing_when_a_pin_is_behind(self):
@@ -236,7 +229,7 @@ class Pinning(unittest.TestCase):
             self.assertEqual(updated['geyser']['build'], 1254)
             self.assertEqual(updated['resolved_at'], module.datetime.datetime.now(
                 module.datetime.timezone.utc).date().isoformat())
-            for name in ('velocity', 'geyser', 'floodgate', 'ambassador'):
+            for name in ('velocity', 'geyser', 'floodgate', 'ambassador', 'viaversion', 'viabackwards'):
                 self.assertTrue((artifacts / (name + '.jar')).is_file())
             self.assertEqual(
                 hashlib.sha256((artifacts / 'velocity.jar').read_bytes()).hexdigest(),
@@ -256,6 +249,7 @@ class Pinning(unittest.TestCase):
                     module.main(['--pins', str(pins),
                                  '--artifacts', str(Path(directory) / 'artifacts')])
             self.assertEqual(pins.read_bytes(), before)
+            self.assertFalse((Path(directory) / 'artifacts').exists())
 
 
 if __name__ == '__main__':
