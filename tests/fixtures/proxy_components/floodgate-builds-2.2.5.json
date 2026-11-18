@@ -1,0 +1,17 @@
+{
+  "project_id": "floodgate",
+  "version": "2.2.5",
+  "builds": [
+    {
+      "build": 141,
+      "time": "2026-09-17T14:53:03.841Z",
+      "channel": "default",
+      "downloads": {
+        "velocity": {
+          "name": "floodgate-velocity.jar",
+          "sha256": "649835022de37ff09255fc626d4bfe7bc2a3b926d07b0dfaf1f51e12bf37001d"
+        }
+      }
+    }
+  ]
+}

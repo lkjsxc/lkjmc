@@ -1794,7 +1794,6 @@ export interface MessageParameters {
   "game.market.buyer_hint": Record<string, never>;
   "game.market.choose_deposit_owner": Record<string, never>;
   "game.market.deposit_owner_hint": Record<string, never>;
-  "server.motd": Record<string, never>;
   "teleport.to": Record<string, never>;
   "teleport.here": Record<string, never>;
   "teleport.requests": Record<string, never>;
@@ -3889,7 +3888,6 @@ export interface MessageArguments {
   "game.market.buyer_hint": [];
   "game.market.choose_deposit_owner": [];
   "game.market.deposit_owner_hint": [];
-  "server.motd": [];
   "teleport.to": [];
   "teleport.here": [];
   "teleport.requests": [];

@@ -1,5 +1,5 @@
 {
-  "resolved_at": "2026-10-01",
+  "resolved_at": "2026-11-18",
   "purpose": "Development compatibility candidates; not a production acceptance record",
   "latest_java_release": "26.3",
   "latest_stable_paper": "26.2",
@@ -11,11 +11,11 @@
     "url": "https://fill-data.papermc.io/v1/objects/b1d8f6bfa1b6101fa8e947b53041cb3bdf5540e7b83b6547ca19ba7edefeb083/paper-26.2-129.jar"
   },
   "velocity": {
-    "version": "4.2.1-SNAPSHOT",
-    "build": 36,
+    "version": "4.3.1",
+    "build": 45,
     "channel": "STABLE",
-    "sha256": "62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c",
-    "url": "https://fill-data.papermc.io/v1/objects/62a06a6bbf3c48b72473ac64a1bdea38e940b82780a99998e83b42d34022b42c/velocity-4.2.1-SNAPSHOT-36.jar"
+    "sha256": "0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75",
+    "url": "https://fill-data.papermc.io/v1/objects/0844bcabdcdb4f5b875906fd4c3365bc1bb76918e42bc595ed88ad195258dd75/velocity-4.3.1-45.jar"
   },
   "worldedit": "7.4.5",
   "worldguard": "7.0.19",
@@ -34,10 +34,10 @@
     "url": "https://download.geysermc.org/v2/projects/floodgate/versions/2.2.5/builds/141/downloads/velocity"
   },
   "geyser": {
-    "version": "2.11.3",
-    "build": 1247,
-    "sha256": "3ef64b8afe8778873c06e55e89a73f8109214781ab1f964636031a52d2eee619",
-    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.11.3/builds/1247/downloads/velocity"
+    "version": "2.12.1",
+    "build": 1304,
+    "sha256": "f4eaffd09c111f6e6f5a423e2c016fa06e5cf3f6a95afd0c923a5b220a7addb8",
+    "url": "https://download.geysermc.org/v2/projects/geyser/versions/2.12.1/builds/1304/downloads/velocity"
   },
   "ambassador": {
     "version": "1.4.5",
@@ -45,5 +45,17 @@
     "sha256": "7c57a649c3948672cbef35a3baa8f73b046ac509ea8ffa6ee3008890d36f2c17",
     "url": "https://github.com/adde0109/Ambassador/releases/download/v1.4.5/Ambassador-Velocity-1.4.5-all.jar",
     "source": "https://github.com/adde0109/Ambassador/releases/tag/v1.4.5"
+  },
+  "viaversion": {
+    "version": "5.12.2",
+    "url": "https://github.com/ViaVersion/ViaVersion/releases/download/5.12.2/ViaVersion-5.12.2.jar",
+    "source": "https://github.com/ViaVersion/ViaVersion/releases/tag/5.12.2",
+    "sha256": "24e4876fefe73e08a4c87cd6c457ee0916e62dd69656631caf41e26f909d504b"
+  },
+  "viabackwards": {
+    "version": "5.12.2",
+    "url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar",
+    "source": "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.2",
+    "sha256": "9a148a80ea22074f4bd1626cdbe254a4cd998bf44e7ceaff4e285a1b6b35da42"
   }
 }

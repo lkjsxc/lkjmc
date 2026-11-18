@@ -1,0 +1,13 @@
+{
+  "tag_name": "5.12.2",
+  "html_url": "https://github.com/ViaVersion/ViaBackwards/releases/tag/5.12.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "ViaBackwards-5.12.2.jar",
+      "digest": "sha256:9a148a80ea22074f4bd1626cdbe254a4cd998bf44e7ceaff4e285a1b6b35da42",
+      "browser_download_url": "https://github.com/ViaVersion/ViaBackwards/releases/download/5.12.2/ViaBackwards-5.12.2.jar"
+    }
+  ]
+}

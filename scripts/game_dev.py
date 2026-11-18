@@ -69,7 +69,7 @@ def setup(network=False,ambassador=False):
    shutil.copy2(artifact,plugins/'ambassador.jar')
   else:(plugins/'ambassador.jar').unlink(missing_ok=True)
   shutil.copy2(ROOT/'plugins/proxy/build/libs/lkjmc-velocity.jar',plugins/'lkjmc-velocity.jar')
-  for name in ['floodgate','geyser']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
+  for name in ['floodgate','geyser','viaversion','viabackwards']:shutil.copy2(LOCAL/'artifacts'/(name+'.jar'),plugins/(name+'.jar'))
   (plugins/'floodgate').mkdir(exist_ok=True)
   shutil.copy2(ROOT/'plugins/floodgate-link/build/libs/floodgate-lkjmc-database.jar',plugins/'floodgate/floodgate-lkjmc-database.jar')
   (plugins/'floodgate/config.yml').write_text('''key-file-name: key.pem
@@ -92,13 +92,13 @@ config-version: 3
   port: 25693
 java:
   auth-type: floodgate
-config-version: 4
+config-version: 12
 ''')
   shutil.copy2(RIG/'forwarding-secret',root/'forwarding.secret')
   (plugins/'lkjmc/config.json').write_text(json.dumps({'core_url':'http://127.0.0.1:18091','credential_file':str(proxy),'departure_key_file':str(RIG/'departure-key'),'lobby_id':ids['lobby']}))
   (root/'velocity.toml').write_text('''config-version = "2.7"
 bind = "127.0.0.1:25693"
-motd = "lkjmc private integration test"
+motd = "lkjsxc.com<newline>ロビーからみんなのサーバーへ"
 show-max-players = 40
 announce-forge = true
 online-mode = false
