@@ -215,7 +215,18 @@ try {
   await consoleCommand(lobby, "lkjmcfixture lobby-install");
   await until(() => lobby.lines.slice(placedAfter).some(line => line.includes("FIXTURE_LOBBY_INSTALL_OK")), "release installer places exact lobby, skips repeat and refuses corrupt bytes");
   const proxy = await start("proxy");
-  const ping = await new Promise((resolve,reject) => minecraftProtocol.ping({host:"127.0.0.1",port:25693},(error,result) => error ? reject(error) : resolve(result)));
+  const ping = await until(async () => {
+    if (proxy.exitCode !== null) throw new Error("proxy exited " + proxy.exitCode);
+    try {
+      return await new Promise((resolve, reject) => {
+        minecraftProtocol.ping({host: "127.0.0.1", port: 25693},
+          (error, result) => error ? reject(error) : resolve(result));
+      });
+    } catch (error) {
+      if (error.code !== "ECONNREFUSED") throw error;
+      return false;
+    }
+  }, "proxy status listener");
   const motd = (component) => typeof component === "string"
     ? component
     : (component.text ?? "") + (component.extra ?? []).map(motd).join("");

@@ -90,7 +90,6 @@ config-version: 3
   (plugins/'Geyser-Velocity/config.yml').write_text('''bedrock:
   address: 127.0.0.1
   port: 25693
-  transport: raknet
 java:
   auth-type: floodgate
 config-version: 12
