@@ -13,6 +13,34 @@ use uuid::Uuid;
 pub const MIB: u64 = 1024 * 1024;
 const METADATA_RESERVE: u64 = 64 * MIB;
 
+#[derive(Clone, Copy, Debug)]
+pub enum WaitReason {
+    DiskAllocation,
+    PoolReserve,
+    MemoryBudget,
+    MemoryAvailable,
+    CpuBudget,
+    AddressPool,
+}
+impl WaitReason {
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::DiskAllocation => "disk_allocation",
+            Self::PoolReserve => "pool_reserve",
+            Self::MemoryBudget => "memory_budget",
+            Self::MemoryAvailable => "memory_available",
+            Self::CpuBudget => "cpu_budget",
+            Self::AddressPool => "address_pool",
+        }
+    }
+}
+impl std::fmt::Display for WaitReason {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Host capacity: {}", self.code())
+    }
+}
+impl std::error::Error for WaitReason {}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Resources {
     pub memory: u128,
@@ -163,26 +191,6 @@ pub fn tenant_usage(
     Ok(usage)
 }
 
-/// A binding reserves admission before VM creation. Unbound Core requests are
-/// waiting for admission and cannot consume slots belonging to other tenants.
-/// Count the target, stopped/live VMs, and incomplete/orphan bindings once.
-pub fn tenant_vm_count(
-    instances: &[Value],
-    bindings: &BTreeSet<Uuid>,
-    target: &Value,
-    limit: usize,
-) -> Result<()> {
-    let parse =
-        |v: &Value| -> Result<Uuid> { Ok(v.as_str().context("Missing VM identity")?.parse()?) };
-    let mut ids = bindings.clone();
-    ids.insert(parse(&target["id"])?);
-    for instance in instances {
-        ids.insert(parse(&instance["expanded_config"]["user.lkjmc.server-id"])?);
-    }
-    ensure!(ids.len() <= limit, "Tenant VM allowance is exhausted");
-    Ok(())
-}
-
 pub fn available_memory() -> Result<u128> {
     let memory = std::fs::read_to_string("/proc/meminfo")?;
     let kb = memory
@@ -211,7 +219,7 @@ pub fn free_bytes(path: &Path) -> Result<u128> {
 pub fn preserve_pool(path: &Path, reserve_mib: u64, additional: u128) -> Result<()> {
     ensure!(
         free_bytes(path)? >= u128::from(reserve_mib) * u128::from(MIB) + additional,
-        "実測した保存領域の空きが不足しています。既存データ用の余裕を残すため、この操作を待機します。"
+        WaitReason::PoolReserve
     );
     Ok(())
 }
@@ -264,7 +272,7 @@ pub fn archive_available(root: &Path, max_mib: u64) -> Result<u64> {
     let budget = u128::from(max_mib) * u128::from(MIB);
     ensure!(
         used + u128::from(METADATA_RESERVE) < budget,
-        "バックアップ保存領域が上限に達しています。"
+        WaitReason::DiskAllocation
     );
     Ok((budget - used - u128::from(METADATA_RESERVE)).min(u128::from(u64::MAX)) as u64)
 }
@@ -325,15 +333,17 @@ mod tests {
         );
     }
     #[test]
-    fn vm_grants_count_pending_stopped_and_orphan_instances_once() {
+    fn stopped_vms_only_reserve_disk() {
         let target = Uuid::new_v4();
         let other = Uuid::new_v4();
         let orphan = Uuid::new_v4();
         let servers = [server(target, "stopped"), server(other, "stopped")];
         let instances = vec![instance(target, "Stopped"), instance(orphan, "Stopped")];
         let bindings = BTreeSet::from([target, other]);
-        assert!(tenant_vm_count(&instances, &bindings, &servers[0], 3).is_ok());
-        assert!(tenant_vm_count(&instances, &bindings, &servers[0], 2).is_err());
+        let usage = tenant_usage(&servers, &instances, &bindings, &servers[0]).unwrap();
+        assert_eq!(usage.storage, 28 * 1024 * u128::from(MIB));
+        assert_eq!(usage.memory, 3 * 1024 * u128::from(MIB));
+        assert_eq!(usage.cpu, 3);
     }
     #[test]
     fn unadmitted_requests_do_not_reserve_host_resources() {
@@ -344,8 +354,8 @@ mod tests {
         let usage = tenant_usage(&servers, &[], &BTreeSet::new(), &target).unwrap();
         assert_eq!(usage, Resources::requested(&target).unwrap());
 
-        // Admission persists a binding before creating a VM. It consumes both
-        // a slot and the desired resources even before Incus has a live record.
+        // Admission persists a binding before creating a VM. It reserves its
+        // address and resources even before Incus has a live record.
         let pending: Uuid = servers[1]["id"].as_str().unwrap().parse().unwrap();
         let bindings = BTreeSet::from([pending]);
         let usage = tenant_usage(&servers, &[], &bindings, &target).unwrap();
@@ -353,8 +363,6 @@ mod tests {
         assert_eq!(usage.memory, 2 * requested.memory);
         assert_eq!(usage.cpu, 2 * requested.cpu);
         assert_eq!(usage.storage, 2 * requested.storage);
-        assert!(tenant_vm_count(&[], &bindings, &target, 2).is_ok());
-        assert!(tenant_vm_count(&[], &bindings, &target, 1).is_err());
     }
     #[test]
     fn storage_grant_cannot_override_real_pool_reserve() {

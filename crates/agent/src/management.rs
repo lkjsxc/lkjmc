@@ -261,7 +261,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn receipt_comparison_normalizes_optional_limits_but_rejects_configuration_changes() {
+    fn receipt_comparison_rejects_changes_to_addresses_and_resources() {
         let mut approved = json!({
             "core_url":"https://core.example/","core_address":null,
             "credential_file":"/agent/credential","state_dir":"/agent/state",
@@ -276,18 +276,12 @@ mod tests {
             "pool_free_reserve_mib":163840,"max_archive_mib":1024,"presets":[],
             "trusted_servers":{},"development":false
         });
-        let mut config: Config = serde_json::from_value(approved.clone()).unwrap();
+        let config: Config = serde_json::from_value(approved.clone()).unwrap();
         config.validate().unwrap();
         assert!(configuration_matches(&config, &approved).unwrap());
-        approved["max_tenant_vms"] = Value::Null;
-        assert!(configuration_matches(&config, &approved).unwrap());
-        config.max_tenant_vms = Some(2);
+        approved["addresses"] = json!(["10.0.0.2"]);
         assert!(!configuration_matches(&config, &approved).unwrap());
-        approved["max_tenant_vms"] = json!(2);
-        assert!(configuration_matches(&config, &approved).unwrap());
-        approved["max_tenant_vms"] = json!(1);
-        assert!(!configuration_matches(&config, &approved).unwrap());
-        approved["max_tenant_vms"] = json!(2);
+        approved["addresses"] = json!(["10.0.0.2", "10.0.0.3"]);
         approved["max_tenant_memory_mib"] = json!(8192);
         assert!(!configuration_matches(&config, &approved).unwrap());
         approved["unrecognized_setting"] = json!(true);

@@ -125,10 +125,22 @@ test("a routine start shows one starting state without duplicate controls", asyn
   await expect(
     page.getByRole("region", { name: "Current operation" }),
   ).toHaveCount(0);
+  state.server.active_operation = {
+    ...state.server.active_operation,
+    state: "waiting",
+    created_at: "2026-10-04T00:00:00Z",
+    progress: { message: { id: "hosting.wait.start.memory_budget", params: {} } },
+  };
+  await page.reload();
+  const waiting = page.getByRole("region", { name: "Current operation" });
+  await expect(waiting.getByText(english["hosting.waiting_label"], { exact: true })).toBeVisible();
+  await expect(waiting.getByRole("status")).toHaveText(english["hosting.wait.start.memory_budget"]);
   // An unusual operation is still surfaced.
   state.server.active_operation = {
     ...state.server.active_operation,
     kind: "server.restore",
+    state: "leased",
+    progress: {},
   };
   await page.reload();
   await expect(

@@ -91,6 +91,37 @@ async fn runtime_start_rollback_is_terminal_and_clears_capacity_reservation(pool
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn waiting_create_reason_reaches_hosting_overview_only(pool: PgPool) {
+    let app = app(pool);
+    let owner = runtime_owner(&app).await;
+    let request = serde_json::from_value::<Command>(json!({
+        "type":"server_create","name":"Waiting world","software":"custom","version":"1.21.11",
+        "memory_mib":4096,"cpu_millis":2000,"storage_mib":16384,"visibility":"public","community":null
+    })).unwrap();
+    let made = run(&app,&owner,request).await;
+    let server = id(&made,"server_id");
+    let token = host_token(&app).await;
+    let (_,polled) = host_http(&app,&token,"/internal/v1/poll",json!({})).await;
+    let job = &polled["job"];
+    assert_eq!(job["id"], made["job_id"]);
+    let reason = json!({"id":"hosting.wait.create.pool_reserve","params":{}});
+    let (code,result) = host_http(&app,&token,&format!("/internal/v1/jobs/{}/ack",id(job,"id")),json!({
+        "lease_token":job["lease_token"],"state":"waiting","progress":{"message":reason.to_string()},"result":{}
+    })).await;
+    assert_eq!(code,StatusCode::OK,"{result}");
+    let (code,hosting) = http(&app,&owner,"GET",&format!("/api/v1/servers/{server}?section=manage-overview"),json!({}),false).await;
+    assert_eq!(code,StatusCode::OK);
+    let operation = &hosting["server"]["active_operation"];
+    assert_eq!(operation["state"],"waiting");
+    assert_eq!(operation["progress"]["message"],reason);
+    assert!(operation["created_at"].is_string());
+    let visitor = account(&app,"Public visitor",false).await;
+    let (code,public) = http(&app,&visitor,"GET",&format!("/api/v1/servers/{server}?section=overview"),json!({}),false).await;
+    assert_eq!(code,StatusCode::OK);
+    assert!(public["server"]["active_operation"]["progress"]["message"].is_null());
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn imports_bind_exact_runtime_and_publish_resumable_byte_progress(pool: PgPool) {
     let app = app(pool);
     let admin = account(&app, "Import administrator", true).await;

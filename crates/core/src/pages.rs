@@ -266,8 +266,8 @@ pub async fn server(
         }
     }
     s["active_operation"] = sqlx::query_scalar::<_,Value>(
-        "SELECT jsonb_build_object('id',id,'kind',kind,'state',state,'progress',jsonb_build_object('phase',progress->'phase','bytes_done',progress->'bytes_done','bytes_total',progress->'bytes_total','percent',progress->'percent'),'can_inspect',(actor=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator))) FROM jobs WHERE server_id=$1 AND worker='host' AND kind NOT IN ('server.logs','server.files','server.file.read') AND state IN ('queued','leased','waiting') ORDER BY created_at,id LIMIT 1"
-    ).bind(id).bind(actor.id).fetch_optional(&mut *db).await?.unwrap_or(Value::Null);
+        "SELECT jsonb_build_object('id',id,'kind',kind,'state',state,'created_at',created_at,'progress',jsonb_build_object('phase',progress->'phase','bytes_done',progress->'bytes_done','bytes_total',progress->'bytes_total','percent',progress->'percent') || CASE WHEN $3 AND kind IN ('server.create','server.start') AND progress ? 'message' THEN jsonb_build_object('message',progress->'message') ELSE '{}'::jsonb END,'can_inspect',(actor=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator))) FROM jobs WHERE server_id=$1 AND worker='host' AND kind NOT IN ('server.logs','server.files','server.file.read') AND state IN ('queued','leased','waiting') ORDER BY created_at,id LIMIT 1"
+    ).bind(id).bind(actor.id).bind(managed).fetch_optional(&mut *db).await?.unwrap_or(Value::Null);
     s["status"] =
         serde_json::to_value(crate::server_tools::server_status(&s)).map_err(Error::internal)?;
     s["listing"] = crate::server_listing::project(&s);

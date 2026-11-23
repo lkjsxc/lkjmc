@@ -50,22 +50,17 @@ existing destination files, runtime growth and retained imports. The owner creat
 the target through the normal server creation workflow; an administrator may
 perform the import on that owner's stopped server without changing its owner.
 
-An allowance is permission, not a physical capacity guarantee. The host counts
-live VMs (including orphans and stopped VMs), bindings that reserve incomplete
-creates, and the request being admitted once. Other queued requests wait without
-reserving host slots or resources. The host checks aggregate disk/CPU/RAM budgets
-and measures real pool space with `statvfs`, retaining `pool_free_reserve_mib`.
-`max_tenant_vms` is an optional explicit host bound and must fit `addresses`;
-absent it, the address pool bounds the VM count. There are no application
-constants fixing this to 8 VMs, 96 GiB of tenant disk, or 60 GiB of backup storage.
+The host reserves disk for existing VMs, incomplete creates with a binding, and
+the request being admitted. It checks the CPU and RAM budget for running VMs,
+admitted starts, and temporary boots. It measures available RAM and real pool
+space, keeping 8 GiB of host RAM and 160 GiB of pool space in reserve. Incus
+enforces a separate project disk quota.
 
-The reviewed host/Incus configuration must separately provide the desired
-capacity. The plan's **prospective**, unapplied values are `max_tenant_vms: 12`,
-12 addresses, `max_tenant_storage_mib: 327680`, an agent/archive volume of 256 GiB,
-`max_archive_mib` below that volume's usable size, and a 160 GiB real pool reserve
-(`pool_free_reserve_mib: 163840`). Incus project quotas must agree. Raising an
-application grant does not change the host, Incus project, or pool. No GitOps or
-production settings are modified by this change.
+VM creation has no count quota. GitOps derives assignable IPv4 addresses from
+the tenant subnet and excludes reserved addresses. Existing bindings keep
+their addresses; unbound queued requests reserve nothing. If a create or start
+has to wait for resources, Hosting shows the specific reason while the job
+continues retrying.
 
 ## Prepare and transfer a bundle
 
