@@ -2092,6 +2092,22 @@ export interface MessageParameters {
   "hosting.restored_result": Record<string, never>;
   "hosting.console_needs_running": Record<string, never>;
   "hosting.backup_count_one": Record<string, never>;
+  "hosting.waiting_label": Record<string, never>;
+  "hosting.waiting_since": { "time": MessageParameter };
+  "hosting.wait.create.disk_allocation": Record<string, never>;
+  "hosting.wait.create.pool_reserve": Record<string, never>;
+  "hosting.wait.create.memory_budget": Record<string, never>;
+  "hosting.wait.create.memory_available": Record<string, never>;
+  "hosting.wait.create.cpu_budget": Record<string, never>;
+  "hosting.wait.create.address_pool": Record<string, never>;
+  "hosting.wait.create.unexpected": { "reference": MessageParameter };
+  "hosting.wait.start.disk_allocation": Record<string, never>;
+  "hosting.wait.start.pool_reserve": Record<string, never>;
+  "hosting.wait.start.memory_budget": Record<string, never>;
+  "hosting.wait.start.memory_available": Record<string, never>;
+  "hosting.wait.start.cpu_budget": Record<string, never>;
+  "hosting.wait.start.address_pool": Record<string, never>;
+  "hosting.wait.start.unexpected": { "reference": MessageParameter };
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4186,5 +4202,21 @@ export interface MessageArguments {
   "hosting.restored_result": [];
   "hosting.console_needs_running": [];
   "hosting.backup_count_one": [];
+  "hosting.waiting_label": [];
+  "hosting.waiting_since": [MessageParameters["hosting.waiting_since"]];
+  "hosting.wait.create.disk_allocation": [];
+  "hosting.wait.create.pool_reserve": [];
+  "hosting.wait.create.memory_budget": [];
+  "hosting.wait.create.memory_available": [];
+  "hosting.wait.create.cpu_budget": [];
+  "hosting.wait.create.address_pool": [];
+  "hosting.wait.create.unexpected": [MessageParameters["hosting.wait.create.unexpected"]];
+  "hosting.wait.start.disk_allocation": [];
+  "hosting.wait.start.pool_reserve": [];
+  "hosting.wait.start.memory_budget": [];
+  "hosting.wait.start.memory_available": [];
+  "hosting.wait.start.cpu_budget": [];
+  "hosting.wait.start.address_pool": [];
+  "hosting.wait.start.unexpected": [MessageParameters["hosting.wait.start.unexpected"]];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

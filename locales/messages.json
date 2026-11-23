@@ -8655,5 +8655,75 @@
   "hosting.backup_count_one": {
     "source": "1 backup",
     "params": []
+  },
+  "hosting.waiting_label": {
+    "source": "hosting.waiting_label",
+    "params": []
+  },
+  "hosting.waiting_since": {
+    "source": "hosting.waiting_since",
+    "params": [
+      "time"
+    ]
+  },
+  "hosting.wait.create.disk_allocation": {
+    "source": "hosting.wait.create.disk_allocation",
+    "params": []
+  },
+  "hosting.wait.create.pool_reserve": {
+    "source": "hosting.wait.create.pool_reserve",
+    "params": []
+  },
+  "hosting.wait.create.memory_budget": {
+    "source": "hosting.wait.create.memory_budget",
+    "params": []
+  },
+  "hosting.wait.create.memory_available": {
+    "source": "hosting.wait.create.memory_available",
+    "params": []
+  },
+  "hosting.wait.create.cpu_budget": {
+    "source": "hosting.wait.create.cpu_budget",
+    "params": []
+  },
+  "hosting.wait.create.address_pool": {
+    "source": "hosting.wait.create.address_pool",
+    "params": []
+  },
+  "hosting.wait.create.unexpected": {
+    "source": "hosting.wait.create.unexpected",
+    "params": [
+      "reference"
+    ]
+  },
+  "hosting.wait.start.disk_allocation": {
+    "source": "hosting.wait.start.disk_allocation",
+    "params": []
+  },
+  "hosting.wait.start.pool_reserve": {
+    "source": "hosting.wait.start.pool_reserve",
+    "params": []
+  },
+  "hosting.wait.start.memory_budget": {
+    "source": "hosting.wait.start.memory_budget",
+    "params": []
+  },
+  "hosting.wait.start.memory_available": {
+    "source": "hosting.wait.start.memory_available",
+    "params": []
+  },
+  "hosting.wait.start.cpu_budget": {
+    "source": "hosting.wait.start.cpu_budget",
+    "params": []
+  },
+  "hosting.wait.start.address_pool": {
+    "source": "hosting.wait.start.address_pool",
+    "params": []
+  },
+  "hosting.wait.start.unexpected": {
+    "source": "hosting.wait.start.unexpected",
+    "params": [
+      "reference"
+    ]
   }
 }

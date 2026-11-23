@@ -34,8 +34,6 @@ pub struct Config {
     pub image_fingerprint: String,
     pub forwarding_secret_file: PathBuf,
     pub addresses: Vec<Ipv4Addr>,
-    #[serde(default)]
-    pub max_tenant_vms: Option<usize>,
     pub max_tenant_memory_mib: u64,
     pub max_tenant_cpu: u64,
     pub max_tenant_storage_mib: u64,
@@ -84,11 +82,6 @@ impl Config {
         Ok(value)
     }
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            self.max_tenant_vms
-                .is_none_or(|n| n > 0 && n <= self.addresses.len()),
-            "VM limit must fit the configured address pool"
-        );
         ensure!(
             self.development
                 || self

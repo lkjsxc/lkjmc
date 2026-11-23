@@ -121,7 +121,7 @@ impl Fixture {
             "tenant_project":"fixture","tenant_profile":"fixture","tenant_network":"fixture","tenant_acl":"fixture",
             "tenant_gateway":"127.0.0.1","proxy_addresses":[],"monitor_addresses":[],"storage_pool":"fixture",
             "storage_pool_path":root,"image_fingerprint":"fixture","forwarding_secret_file":token,
-            "addresses":["127.0.0.2","127.0.0.3"],"max_tenant_vms":2,
+            "addresses":["127.0.0.2","127.0.0.3"],
             "max_tenant_memory_mib":256,"max_tenant_cpu":2,"max_tenant_storage_mib":2048,
             "host_memory_reserve_mib":0,"pool_free_reserve_mib":0,"max_archive_mib":1024,"presets":[],
             "trusted_servers":{},"development":true

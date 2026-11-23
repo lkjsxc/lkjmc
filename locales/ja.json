@@ -2089,5 +2089,21 @@
   "hosting.deleted_result": "サーバーを削除しました。",
   "hosting.restored_result": "バックアップを新しいサーバーとして復元しました。準備ができたら起動してください。",
   "hosting.console_needs_running": "コマンドはMinecraftの実行中に送信できます。",
-  "hosting.backup_count_one": "バックアップ 1件"
+  "hosting.backup_count_one": "バックアップ 1件",
+  "hosting.waiting_label": "順番待ち",
+  "hosting.waiting_since": "{time} から待っています",
+  "hosting.wait.create.disk_allocation": "保存容量の割り当てがいっぱいのため、作成を待っています。空きができると自動で続けます。",
+  "hosting.wait.create.pool_reserve": "ディスクの実際の空きが少ないため、作成を待っています。いまあるワールドを守る余裕を残しています。空きができると自動で続けます。",
+  "hosting.wait.create.memory_budget": "同時に動かせるサーバーのメモリ枠がいっぱいのため、作成を待っています。ほかのサーバーが止まると自動で続けます。",
+  "hosting.wait.create.memory_available": "ホストの空きメモリが足りないため、作成を待っています。動いているサーバーに影響しないよう余裕を残しています。空きができると自動で続けます。",
+  "hosting.wait.create.cpu_budget": "同時に動かせるサーバーの CPU 枠がいっぱいのため、作成を待っています。ほかのサーバーが止まると自動で続けます。",
+  "hosting.wait.create.address_pool": "サーバーに割り当てるアドレスが足りないため、作成を待っています。空きができると自動で続けます。",
+  "hosting.wait.create.unexpected": "作成中に予期しない問題が起きました。自動で再試行します。問い合わせ番号: {reference}",
+  "hosting.wait.start.disk_allocation": "保存容量の割り当てがいっぱいのため、起動を待っています。空きができると自動で続けます。",
+  "hosting.wait.start.pool_reserve": "ディスクの実際の空きが少ないため、起動を待っています。いまあるワールドを守る余裕を残しています。空きができると自動で続けます。",
+  "hosting.wait.start.memory_budget": "同時に動かせるサーバーのメモリ枠がいっぱいのため、起動を待っています。ほかのサーバーが止まると自動で続けます。",
+  "hosting.wait.start.memory_available": "ホストの空きメモリが足りないため、起動を待っています。動いているサーバーに影響しないよう余裕を残しています。空きができると自動で続けます。",
+  "hosting.wait.start.cpu_budget": "同時に動かせるサーバーの CPU 枠がいっぱいのため、起動を待っています。ほかのサーバーが止まると自動で続けます。",
+  "hosting.wait.start.address_pool": "サーバーに割り当てるアドレスが足りないため、起動を待っています。空きができると自動で続けます。",
+  "hosting.wait.start.unexpected": "起動中に予期しない問題が起きました。自動で再試行します。問い合わせ番号: {reference}"
 }

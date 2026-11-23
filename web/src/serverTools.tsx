@@ -2,7 +2,7 @@ import { PrivateCache, onResourceReset } from "./identity";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { date, jobTitle, money, type Data } from "./api";
 import { useApp } from "./App";
-import { message, messageError, t, translateError } from "./i18n";
+import { getLocale, message, messageError, t, translateError } from "./i18n";
 import { ActionForm, Card, Empty, Status } from "./ui";
 import { JoinDetails } from "./playerViews";
 import { joinProfile, runtimeLabel } from "./serverProfile";
@@ -161,6 +161,11 @@ function HostingOverview({ server: s }: { server: Data }) {
       ? s.operation_status
       : null;
   const operation = s.active_operation ?? localOperation ?? recentOperation;
+  const operationKind = String(operation?.kind ?? "").replaceAll("_", ".");
+  const waiting =
+    operation?.state === "waiting" &&
+    ["server.create", "server.start"].includes(operationKind);
+  const requestedAt = Date.parse(operation?.created_at ?? "");
   const submittedPower =
     isWorking("server_start", { id: s.id }) ||
     isWorking("server_stop", { id: s.id });
@@ -206,11 +211,10 @@ function HostingOverview({ server: s }: { server: Data }) {
   const routine =
     !!operation &&
     transitional &&
+    !waiting &&
     !["failed", "delivery_unknown"].includes(operation.state) &&
     operation.outcome !== "delivery_unknown" &&
-    ["server.start", "server.stop"].includes(
-      String(operation.kind).replaceAll("_", "."),
-    );
+    ["server.start", "server.stop"].includes(operationKind);
   // A failed start leaves nothing running to stop.
   const stoppable =
     status.actions.stop.allowed &&
@@ -360,8 +364,22 @@ function HostingOverview({ server: s }: { server: Data }) {
         >
           <div className="card-head">
             <h3>{jobTitle(operation)}</h3>
-            <Status value={operation.state} />
+            <Status
+              value={operation.state}
+              label={waiting ? t("hosting.waiting_label") : undefined}
+            />
           </div>
+          {waiting && Number.isFinite(requestedAt) && (
+            <small>
+              {t("hosting.waiting_since", {
+                time: new Intl.DateTimeFormat(getLocale(), {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                  hourCycle: "h23",
+                }).format(requestedAt),
+              })}
+            </small>
+          )}
           <ImportProgress progress={operation.progress} />
           {operation.progress?.message && (
             <p role="status">{translateError(operation.progress.message)}</p>
@@ -378,13 +396,13 @@ function HostingOverview({ server: s }: { server: Data }) {
                 "text.the_operation_failed_review_its_details_before_trying_again",
               )}
             </p>
-          ) : (
+          ) : !waiting ? (
             <p>
               {t(
                 "text.this_operation_is_in_progress_power_controls_follow_the_d9d53a51cf",
               )}
             </p>
-          )}
+          ) : null}
           <div className="actions">
             {canInspect && (
               <button

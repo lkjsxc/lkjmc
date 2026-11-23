@@ -2089,5 +2089,21 @@
   "hosting.deleted_result": "The server was deleted.",
   "hosting.restored_result": "The backup was restored as a new server. Start it when you are ready.",
   "hosting.console_needs_running": "Commands can be sent while Minecraft is running.",
-  "hosting.backup_count_one": "1 backup"
+  "hosting.backup_count_one": "1 backup",
+  "hosting.waiting_label": "Waiting",
+  "hosting.waiting_since": "Requested at {time}",
+  "hosting.wait.create.disk_allocation": "Allocated storage is full. Creation will resume automatically when storage is available.",
+  "hosting.wait.create.pool_reserve": "Free disk space is low. Creation will resume automatically when there is enough room to protect existing worlds.",
+  "hosting.wait.create.memory_budget": "Running servers are using all the allocated memory. Creation will resume automatically when enough memory is available.",
+  "hosting.wait.create.memory_available": "The host is low on free memory. Creation will resume automatically when there is enough room for the servers already running.",
+  "hosting.wait.create.cpu_budget": "Running servers are using the available CPU budget. Creation will resume automatically when enough CPU is available.",
+  "hosting.wait.create.address_pool": "All server addresses are in use. Creation will resume automatically when an address is free.",
+  "hosting.wait.create.unexpected": "Creation hit an unexpected problem and will retry automatically. Support reference: {reference}",
+  "hosting.wait.start.disk_allocation": "Allocated storage is full. Startup will resume automatically when storage is available.",
+  "hosting.wait.start.pool_reserve": "Free disk space is low. Startup will resume automatically when there is enough room to protect existing worlds.",
+  "hosting.wait.start.memory_budget": "Running servers are using all the allocated memory. Startup will resume automatically when enough memory is available.",
+  "hosting.wait.start.memory_available": "The host is low on free memory. Startup will resume automatically when there is enough room for the servers already running.",
+  "hosting.wait.start.cpu_budget": "Running servers are using the available CPU budget. Startup will resume automatically when enough CPU is available.",
+  "hosting.wait.start.address_pool": "All server addresses are in use. Startup will resume automatically when an address is free.",
+  "hosting.wait.start.unexpected": "Startup hit an unexpected problem and will retry automatically. Support reference: {reference}"
 }

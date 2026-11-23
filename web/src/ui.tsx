@@ -151,11 +151,11 @@ export function Icon({ name }: { name: string }) {
     </svg>
   );
 }
-export function Status({ value }: { value: string }) {
+export function Status({ value, label }: { value: string; label?: string }) {
   value = value ?? "unknown";
   return (
     <span className={`status status-${value}`}>
-      {t(states[value] ?? value)}
+      {label ?? t(states[value] ?? value)}
     </span>
   );
 }

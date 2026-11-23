@@ -64,6 +64,22 @@ impl std::fmt::Display for StartupFailure {
 }
 impl std::error::Error for StartupFailure {}
 
+fn host_wait_message(job: &Value, error: &anyhow::Error) -> Option<String> {
+    let operation = match job["kind"].as_str()? {
+        "server.create" => "create",
+        "server.start" => "start",
+        _ => return None,
+    };
+    let (reason, params) = match error.downcast_ref::<capacity::WaitReason>() {
+        Some(reason) => (reason.code(), json!({})),
+        None => (
+            "unexpected",
+            json!({"reference":job["id"].as_str()?.get(..8)?}),
+        ),
+    };
+    Some(json!({"id":format!("hosting.wait.{operation}.{reason}"),"params":params}).to_string())
+}
+
 pub struct Worker {
     pub config: Config,
     pub client: Client,
@@ -255,6 +271,11 @@ impl Worker {
                         .downcast_ref::<crate::incus::GuestFailure>()
                         .is_some_and(|e| e.no_effect);
                     tracing::warn!(job=%job["id"],error=%message,"Host operation did not complete");
+                    let wait_message = if none {
+                        None
+                    } else {
+                        host_wait_message(&job, &e)
+                    };
                     let _ = self
                         .client
                         .ack(
@@ -265,7 +286,7 @@ impl Worker {
                             } else {
                                 json!({})
                             },
-                            Some(&message),
+                            Some(wait_message.as_deref().unwrap_or(&message)),
                         )
                         .await;
                 }
@@ -614,26 +635,7 @@ impl Worker {
             );
             runtime.command(server["memory_mib"].as_u64().unwrap() as u32)?;
         }
-        let binding = if let Some(existing) = self.store.read::<Binding>("bindings", id)? {
-            existing
-        } else {
-            let bindings = self.store.all::<Binding>("bindings")?;
-            let address = self
-                .config
-                .addresses
-                .iter()
-                .find(|address| !bindings.iter().any(|b| b.address == **address))
-                .context("VMアドレスの割り当て枠がいっぱいです。")?;
-            let binding = Binding {
-                server_id: id,
-                project: self.config.tenant_project.clone(),
-                instance: format!("lkjmc-server-{id}"),
-                address: *address,
-                custom: true,
-            };
-            self.store.write("bindings", id, &binding)?;
-            binding
-        };
+        let binding = self.reserve_binding(id)?;
         // Inspect the complete list so that a transport failure cannot be mistaken for absence.
         let all = self
             .incus
@@ -798,14 +800,6 @@ impl Worker {
                     observed = Some(instance.clone());
                 }
             }
-            capacity::tenant_vm_count(
-                instances,
-                &bindings.iter().map(|b| b.server_id).collect(),
-                server,
-                self.config
-                    .max_tenant_vms
-                    .unwrap_or(self.config.addresses.len()),
-            )?;
             let usage = capacity::tenant_usage(
                 servers,
                 instances,
@@ -814,15 +808,15 @@ impl Worker {
             )?;
             ensure!(
                 usage.storage <= u128::from(self.config.max_tenant_storage_mib) * u128::from(MIB),
-                "ホストで割り当て可能な保存容量を超えます。"
+                capacity::WaitReason::DiskAllocation
             );
             ensure!(
                 usage.memory <= u128::from(self.config.max_tenant_memory_mib) * u128::from(MIB),
-                "ホストの同時稼働用メモリを超えます。"
+                capacity::WaitReason::MemoryBudget
             );
             ensure!(
                 usage.cpu <= u128::from(self.config.max_tenant_cpu),
-                "ホストの同時稼働用CPU枠を超えます。"
+                capacity::WaitReason::CpuBudget
             );
         } else {
             let binding = self.binding(uid(server, "id")?)?;
@@ -838,7 +832,7 @@ impl Worker {
             ensure!(
                 capacity::available_memory()?
                     >= memory + u128::from(self.config.host_memory_reserve_mib) * u128::from(MIB),
-                "実測した空きメモリが不足しています。既存サーバー用の余裕を残して起動を待機します。"
+                capacity::WaitReason::MemoryAvailable
             );
         }
         capacity::preserve_pool(
@@ -1459,7 +1453,9 @@ impl Worker {
     }
     async fn restore_binding(&self, server: &Value) -> Result<Binding> {
         self.capacity(server, true).await?;
-        let id = uid(server, "id")?;
+        self.reserve_binding(uid(server, "id")?)
+    }
+    fn reserve_binding(&self, id: Uuid) -> Result<Binding> {
         if let Some(binding) = self.store.read::<Binding>("bindings", id)? {
             return Ok(binding);
         }
@@ -1469,7 +1465,7 @@ impl Worker {
             .addresses
             .iter()
             .find(|address| !bindings.iter().any(|b| b.address == **address))
-            .context("No restore address available")?;
+            .context(capacity::WaitReason::AddressPool)?;
         let binding = Binding {
             server_id: id,
             project: self.config.tenant_project.clone(),
