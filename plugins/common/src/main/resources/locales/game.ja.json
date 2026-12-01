@@ -152,6 +152,8 @@
   "game.dir.state.modded": "MODが必要",
   "game.dir.state.too_old": "新しいMinecraftが必要",
   "game.dir.state.maintenance": "メンテナンス中",
+  "game.dir.superseded_name": "{0}（旧）",
+  "game.dir.superseded_note": "移行前の旧サーバーです。現在の公式の{0}とは別のワールドです。",
   "game.dir.players": "{0}人がプレイ中",
   "game.dir.version": "Minecraft {0}",
   "game.dir.badge.java": "Java版",

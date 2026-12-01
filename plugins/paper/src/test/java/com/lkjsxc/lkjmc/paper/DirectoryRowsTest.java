@@ -27,6 +27,17 @@ public final class DirectoryRowsTest {
     check(row.description().contains("Survival · Java · Bedrock"), "category and editions");
     check(row.hint().equals("Click to wake it and join. Takes a minute or two"), "wake hint");
     check(!row.description().contains("game."), "no raw ids");
+    check(row.title().equals("Survival"), "a current server keeps its plain name");
+
+    String old = sleeping.replace("\"name\":\"Survival\"", "\"name\":\"lkjmcsmp\",\"superseded\":true");
+    var oldJa = DirectoryRows.row("ja", "survival", entry(old, "java", "1.21.4", null));
+    check(oldJa.title().equals("lkjmcsmp（旧）"), "the old server is named as old: " + oldJa.title());
+    check(
+        oldJa.description().contains("移行前の旧サーバーです。現在の公式のlkjmcsmpとは別のワールドです。"),
+        "the old server says what it is");
+    var oldEn = DirectoryRows.row("en", "survival", entry(old, "java", "1.21.4", null));
+    check(oldEn.title().equals("lkjmcsmp (old)"), "English old label");
+    check(oldEn.id().equals("a") && oldEn.action() == DirectoryRows.Action.JOIN, "still joinable");
 
     var starting =
         DirectoryRows.row(

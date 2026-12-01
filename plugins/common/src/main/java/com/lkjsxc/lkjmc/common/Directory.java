@@ -31,7 +31,9 @@ public final class Directory {
       String connectionMode,
       String proxyAddress,
       boolean java,
-      boolean bedrock) {
+      boolean bedrock,
+      /** Core: an imported server that shares the official server's name. */
+      boolean superseded) {
     public String directoryCommand() {
       return "/go " + id;
     }
@@ -146,7 +148,8 @@ public final class Directory {
         string(listing, "connection_mode"),
         string(listing, "proxy_address"),
         true,
-        bedrockOk);
+        bedrockOk,
+        flag(server, "superseded"));
   }
 
   private static String modpackLabel(JsonObject modpack) {

@@ -51,6 +51,8 @@ final class DirectoryRows {
   static Row row(String language, String category, Directory.Entry e) {
     List<String> lines = new ArrayList<>();
     lines.add(DirectoryText.state(language, e));
+    String note = DirectoryText.supersededNote(language, e);
+    if (note != null) lines.add(note);
     if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
@@ -71,7 +73,8 @@ final class DirectoryRows {
         };
     return new Row(
         icon(e),
-        com.lkjsxc.lkjmc.common.Lines.clip(e.name(), com.lkjsxc.lkjmc.common.Lines.NAME),
+        com.lkjsxc.lkjmc.common.Lines.clip(
+            DirectoryText.name(language, e), com.lkjsxc.lkjmc.common.Lines.NAME),
         String.join("\n", lines),
         action,
         e.id(),

@@ -8,7 +8,7 @@ import {
   renderSystemMessage,
   translateError,
 } from "./i18n";
-import { CopyAddress, Empty, ModsTag, Status } from "./ui";
+import { CopyAddress, Empty, ModsTag, Status, SupersededTag } from "./ui";
 import { jobTarget, terminal } from "./jobs";
 import { deletions } from "./serverSettings";
 import { RetainedServers } from "./serverBackups";
@@ -244,7 +244,14 @@ export function ManagedList({ data }: { data: Data }) {
               status.game_state === "running" &&
               Number.isFinite(server.players);
             return (
-              <li className="server-row linked-row" key={server.id}>
+              <li
+                className={
+                  server.superseded
+                    ? "server-row linked-row superseded"
+                    : "server-row linked-row"
+                }
+                key={server.id}
+              >
                 <div className="card-head">
                   <h2>
                     <a
@@ -253,6 +260,7 @@ export function ManagedList({ data }: { data: Data }) {
                     >
                       {server.name}
                     </a>
+                    {server.superseded && <SupersededTag />}
                   </h2>
                   <HostingRuntimeBadge server={server} />
                 </div>

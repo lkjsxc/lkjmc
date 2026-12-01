@@ -1712,6 +1712,44 @@ dialog::backdrop {
   background: var(--warning-soft);
   color: var(--warning-text);
 }
+/* The old server that shares its name with the official one: a solid "Old"
+   chip and a quieter card, so the current server keeps the plain look. */
+.tag.superseded {
+  margin-left: 8px;
+  background: var(--muted);
+  color: var(--surface);
+  font-weight: 600;
+  vertical-align: 2px;
+}
+.world-card.superseded,
+.server-row.superseded {
+  border-style: dashed;
+  background: var(--sunken);
+  box-shadow: none;
+}
+.world-card.superseded h2,
+.server-row.superseded h2 a {
+  color: var(--muted);
+}
+.superseded-note {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+.superseded-note.page-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+  font-size: 14px;
+}
+.superseded-note.page-note .tag.superseded {
+  margin-left: 0;
+}
 .world-actions {
   display: flex;
   flex-wrap: wrap;

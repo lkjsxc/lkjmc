@@ -21,6 +21,7 @@ export default defineConfig({
         "redesign.spec.ts",
         "polish.spec.ts",
         "settings.spec.ts",
+        "supersededServer.spec.ts",
       ],
       use: { baseURL: "https://ux.fixture" },
     },

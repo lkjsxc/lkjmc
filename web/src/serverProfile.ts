@@ -1,6 +1,21 @@
 /** Core server_listing::Listing is the sole public join-information contract. */
 import { t, type MessageId } from "./i18n";
 
+/** The name to show for a server. Core marks an imported server that shares the
+ * official server's name as `superseded`; it reads "lkjmcsmp (old)" wherever a
+ * plain string is needed. The stored name stays as the owner set it. */
+export const serverName = (
+  server?: {
+    name?: string;
+    superseded?: boolean;
+  } | null,
+) =>
+  server?.name == null
+    ? undefined
+    : server.superseded
+      ? t("server.superseded_name", { name: server.name })
+      : server.name;
+
 export type ServerListing = {
   description: string | null;
   category:

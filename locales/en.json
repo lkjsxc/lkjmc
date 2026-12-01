@@ -2105,5 +2105,8 @@
   "hosting.wait.start.memory_available": "The host is low on free memory. Startup will resume automatically when there is enough room for the servers already running.",
   "hosting.wait.start.cpu_budget": "Running servers are using the available CPU budget. Startup will resume automatically when enough CPU is available.",
   "hosting.wait.start.address_pool": "All server addresses are in use. Startup will resume automatically when an address is free.",
-  "hosting.wait.start.unexpected": "Startup hit an unexpected problem and will retry automatically. Support reference: {reference}"
+  "hosting.wait.start.unexpected": "Startup hit an unexpected problem and will retry automatically. Support reference: {reference}",
+  "server.superseded_name": "{name} (old)",
+  "server.superseded_tag": "Old",
+  "server.superseded_note": "The old server from before the move. The current official {name} is a separate world."
 }

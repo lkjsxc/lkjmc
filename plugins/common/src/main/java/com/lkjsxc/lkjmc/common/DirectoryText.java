@@ -9,6 +9,19 @@ import java.util.*;
 public final class DirectoryText {
   private DirectoryText() {}
 
+  /**
+   * The name a player reads: "lkjmcsmp（旧）" for the old server that shares its stored name with
+   * the official one, else the stored name. Commands still match the stored name.
+   */
+  public static String name(String language, Directory.Entry e) {
+    return e.superseded() ? Messages.text(language, "game.dir.superseded_name", e.name()) : e.name();
+  }
+
+  /** Why the old server is listed beside the official one of the same name; null otherwise. */
+  public static String supersededNote(String language, Directory.Entry e) {
+    return e.superseded() ? Messages.text(language, "game.dir.superseded_note", e.name()) : null;
+  }
+
   /** "眠っています": the short state. */
   public static String state(String language, Directory.Entry e) {
     return Messages.text(language, "game.dir.state." + e.state());
@@ -61,21 +74,21 @@ public final class DirectoryText {
   public static String blocked(String language, Directory.Entry e, boolean bedrock, String have) {
     if (e.joinable()) return null;
     if (e.modded())
-      return bedrock ? Messages.text(language, "game.modded.bedrock", e.name()) : null;
+      return bedrock ? Messages.text(language, "game.modded.bedrock", name(language, e)) : null;
     return switch (e.state()) {
-      case "here" -> Messages.text(language, "game.go.already_here", e.name());
+      case "here" -> Messages.text(language, "game.go.already_here", name(language, e));
       case "too_old" ->
           e.minVersion() != null && have != null
               ? Messages.text(language, "game.version.too_old", e.minVersion(), have)
-              : Messages.text(language, "game.blocked.too_old", e.name());
+              : Messages.text(language, "game.blocked.too_old", name(language, e));
       case "unsupported" ->
           e.directAddress() != null
               ? Messages.text(
-                  language, "game.blocked.unsupported_address", e.name(), e.directAddress())
-              : Messages.text(language, "game.blocked.unsupported", e.name());
+                  language, "game.blocked.unsupported_address", name(language, e), e.directAddress())
+              : Messages.text(language, "game.blocked.unsupported", name(language, e));
       case "maintenance", "provisioning", "no_bedrock", "starting" ->
-          Messages.text(language, "game.blocked." + e.state(), e.name());
-      default -> Messages.text(language, "game.blocked.unavailable", e.name());
+          Messages.text(language, "game.blocked." + e.state(), name(language, e));
+      default -> Messages.text(language, "game.blocked.unavailable", name(language, e));
     };
   }
 }

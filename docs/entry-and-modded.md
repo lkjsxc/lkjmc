@@ -141,6 +141,13 @@ Direct entry has no lkjmc proxy session, combat gate or durable travel receipt o
 groups visible worlds by category and shows descriptions, players, version and compatibility.
 `/go` accepts IDs or unambiguous names; duplicate names never affect generated click targets.
 
+Core reports `superseded: true` for an imported custom server whose name matches the official
+server's (case and surrounding spaces ignored): the official server took over that name, so the
+imported one is the old world (lkjmcsmp after the 2026-11-17 move). The Web, the Paper menu, the
+proxy chat list and the Bedrock form show it as "lkjmcsmp（旧）" / "lkjmcsmp (old)" with a short
+note and a quieter card; the official server keeps its plain name. The flag is derived on read,
+so stored names stay unchanged and `/go` still matches the stored name.
+
 Shared JSON fixtures exercise Rust serialization/sanitization, Java directory/card and transfer
 policies, and the web join profile. Gradle checks compile the Velocity event path; unit tests
 verify the command-forwarding policy and Bedrock/direct-mode refusal. Browser fixtures verify
