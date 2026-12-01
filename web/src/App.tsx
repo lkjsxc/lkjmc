@@ -69,7 +69,7 @@ import {
   type Route,
 } from "./routes";
 import { ManagedList, CreateServer, AdminHome, PageNavigation } from "./pages";
-import { joinProfile, loaderName } from "./serverProfile";
+import { joinProfile, loaderName, serverName } from "./serverProfile";
 import { Inbox, Social, Life, Market, Settings, Admin } from "./views";
 
 type DialogSpec = {
@@ -524,7 +524,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
           : data?.teams?.find((entry: Data) => entry.id === values.team);
       const target =
         team?.name ??
-        server?.name ??
+        serverName(server) ??
         values.name ??
         values.path ??
         values.target ??
@@ -612,7 +612,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
       const targetId = values.id ?? values.team;
       const hint = {
         kind: type,
-        target_name: team?.name ?? server?.name ?? "",
+        target_name: team?.name ?? serverName(server) ?? "",
       };
       setActionErrors((all) => [
         ...all.filter((v) => v.operation !== type || v.target !== targetId),
@@ -651,7 +651,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
         : route.component === "world" &&
             route.section === "overview" &&
             data?.server?.name
-          ? data.server.name
+          ? serverName(data.server)!
           : route.area === "people" &&
               route.section === "team" &&
               data?.team?.name
@@ -663,11 +663,16 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
     document.title = [
       current.name,
       ...(route.component === "expeditions" && data?.server?.name
-        ? [data.server.name]
+        ? [serverName(data.server)]
         : []),
       "lkjmc",
     ].join(" · ");
-  }, [current.name, route.component, data?.server?.name]);
+  }, [
+    current.name,
+    route.component,
+    data?.server?.name,
+    data?.server?.superseded,
+  ]);
   useEffect(() => {
     document.getElementById("page-title")?.focus({ preventScroll: true });
   }, [route.path.split("?")[0]]);

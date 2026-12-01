@@ -2105,5 +2105,8 @@
   "hosting.wait.start.memory_available": "ホストの空きメモリが足りないため、起動を待っています。動いているサーバーに影響しないよう余裕を残しています。空きができると自動で続けます。",
   "hosting.wait.start.cpu_budget": "同時に動かせるサーバーの CPU 枠がいっぱいのため、起動を待っています。ほかのサーバーが止まると自動で続けます。",
   "hosting.wait.start.address_pool": "サーバーに割り当てるアドレスが足りないため、起動を待っています。空きができると自動で続けます。",
-  "hosting.wait.start.unexpected": "起動中に予期しない問題が起きました。自動で再試行します。問い合わせ番号: {reference}"
+  "hosting.wait.start.unexpected": "起動中に予期しない問題が起きました。自動で再試行します。問い合わせ番号: {reference}",
+  "server.superseded_name": "{name}（旧）",
+  "server.superseded_tag": "旧",
+  "server.superseded_note": "移行前の旧サーバーです。現在の公式の{name}とは別のワールドです。"
 }

@@ -62,7 +62,7 @@ public final class ModdedCard {
         new Line(
             true,
             Tone.WARN,
-            Messages.text(language, "game.modded.title", e.name()),
+            Messages.text(language, "game.modded.title", DirectoryText.name(language, e)),
             null,
             null,
             null,

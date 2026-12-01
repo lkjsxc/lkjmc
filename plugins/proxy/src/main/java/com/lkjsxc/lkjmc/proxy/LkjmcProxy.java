@@ -724,7 +724,8 @@ public final class LkjmcProxy {
   }
 
   private String worldName(Session s, UUID id) {
-    for (Directory.Entry w : s.worlds) if (id.toString().equals(w.id())) return w.name();
+    for (Directory.Entry w : s.worlds)
+      if (id.toString().equals(w.id())) return DirectoryText.name(language(s.player), w);
     return Messages.text(language(s.player), "text.lobby");
   }
 

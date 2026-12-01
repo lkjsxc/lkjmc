@@ -1,6 +1,7 @@
 import { Fragment } from "react";
 import type { Data } from "./api";
 import { t } from "./i18n";
+import { serverName } from "./serverProfile";
 import { topPages, type Route } from "./routes";
 
 /** The hierarchy is navigation, not a second page heading. Native links keep
@@ -26,7 +27,7 @@ export function Breadcrumbs({ route, data }: { route: Route; data: Data }) {
   } else if (route.id && ["worlds", "hosting"].includes(route.area)) {
     const base = route.area === "hosting" ? "/hosting/servers/" : "/worlds/";
     items.push({
-      label: data.server?.name ?? t("text.server"),
+      label: serverName(data.server) ?? t("text.server"),
       path: base + route.id,
     });
     if (route.component === "expeditions" && route.section !== "expeditions")

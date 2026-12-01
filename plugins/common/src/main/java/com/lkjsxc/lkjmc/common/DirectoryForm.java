@@ -52,7 +52,7 @@ public final class DirectoryForm {
         // Two short lines: a Bedrock button does not grow with its text.
         buttons.add(
             new Button(
-                Lines.clip(e.name(), Lines.SHORT_NAME) + "\n" + DirectoryText.summary(language, e),
+                Lines.clip(DirectoryText.name(language, e), Lines.SHORT_NAME) + "\n" + DirectoryText.summary(language, e),
                 e.joinable() ? Kind.JOIN : Kind.DETAIL,
                 e.id()));
       }
@@ -74,11 +74,13 @@ public final class DirectoryForm {
     List<String> lines = new ArrayList<>();
     String blocked = DirectoryText.blocked(language, e, true, have);
     lines.add(blocked == null ? DirectoryText.state(language, e) : blocked);
+    String note = DirectoryText.supersededNote(language, e);
+    if (note != null) lines.add(note);
     if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
     return new Form(
-        Lines.clip(e.name(), Lines.NAME),
+        Lines.clip(DirectoryText.name(language, e), Lines.NAME),
         String.join("\n\n", lines),
         List.of(
             new Button(Messages.text(language, "game.form.back"), Kind.BACK, null),

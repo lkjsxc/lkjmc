@@ -152,6 +152,8 @@
   "game.dir.state.modded": "Needs mods",
   "game.dir.state.too_old": "Needs a newer Minecraft",
   "game.dir.state.maintenance": "Under maintenance",
+  "game.dir.superseded_name": "{0} (old)",
+  "game.dir.superseded_note": "The old server from before the move. The current official {0} is a separate world.",
   "game.dir.players": "{0} online",
   "game.dir.version": "Minecraft {0}",
   "game.dir.badge.java": "Java",

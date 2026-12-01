@@ -8725,5 +8725,21 @@
     "params": [
       "reference"
     ]
+  },
+  "server.superseded_name": {
+    "source": "{name} (old)",
+    "params": [
+      "name"
+    ]
+  },
+  "server.superseded_tag": {
+    "source": "Old",
+    "params": []
+  },
+  "server.superseded_note": {
+    "source": "The old server from before the move. The current official {name} is a separate world.",
+    "params": [
+      "name"
+    ]
   }
 }

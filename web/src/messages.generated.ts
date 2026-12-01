@@ -2108,6 +2108,9 @@ export interface MessageParameters {
   "hosting.wait.start.cpu_budget": Record<string, never>;
   "hosting.wait.start.address_pool": Record<string, never>;
   "hosting.wait.start.unexpected": { "reference": MessageParameter };
+  "server.superseded_name": { "name": MessageParameter };
+  "server.superseded_tag": Record<string, never>;
+  "server.superseded_note": { "name": MessageParameter };
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4218,5 +4221,8 @@ export interface MessageArguments {
   "hosting.wait.start.cpu_budget": [];
   "hosting.wait.start.address_pool": [];
   "hosting.wait.start.unexpected": [MessageParameters["hosting.wait.start.unexpected"]];
+  "server.superseded_name": [MessageParameters["server.superseded_name"]];
+  "server.superseded_tag": [];
+  "server.superseded_note": [MessageParameters["server.superseded_note"]];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

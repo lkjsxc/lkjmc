@@ -237,7 +237,7 @@ pub async fn server(
             .await
             .map_err(|_| Error::missing())?;
     }
-    let mut s:Value=sqlx::query_scalar(if managed {"SELECT to_jsonb(s)-'settings' FROM servers s WHERE id=$1"} else {"SELECT jsonb_build_object('id',id,'name',name,'kind',kind,'visibility',visibility,'software',software,'version',version,'observed',observed,'desired',desired,'players',players,'capabilities',capabilities,'maintenance',maintenance,'last_observed_at',last_observed_at,'machine_observed',machine_observed,'machine_observed_at',machine_observed_at) FROM servers WHERE id=$1"}).bind(id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
+    let mut s:Value=sqlx::query_scalar(&format!("SELECT {} || jsonb_build_object('superseded',{}) FROM servers s WHERE s.id=$1", if managed {"to_jsonb(s)-'settings'"} else {"jsonb_build_object('id',s.id,'name',s.name,'kind',s.kind,'visibility',s.visibility,'software',s.software,'version',s.version,'observed',s.observed,'desired',s.desired,'players',s.players,'capabilities',s.capabilities,'maintenance',s.maintenance,'last_observed_at',s.last_observed_at,'machine_observed',s.machine_observed,'machine_observed_at',s.machine_observed_at)"}, crate::server_listing::SUPERSEDED_SQL)).bind(id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
     let administer = crate::hosting::server_permission(&mut db, actor.id, id, true)
         .await
         .is_ok();

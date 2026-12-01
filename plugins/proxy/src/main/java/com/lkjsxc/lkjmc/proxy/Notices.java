@@ -168,7 +168,7 @@ final class Notices {
         boolean acts = clickable && (w.joinable() || w.modded());
         Component name =
             acts
-                ? Chat.action(w.name())
+                ? Chat.action(DirectoryText.name(language, w))
                     .clickEvent(ClickEvent.runCommand(w.directoryCommand()))
                     .hoverEvent(
                         HoverEvent.showText(
@@ -176,11 +176,13 @@ final class Notices {
                                 w.modded()
                                     ? Messages.text(language, "game.dir.click_info")
                                     : DirectoryText.joinHint(language, w))))
-                : Component.text(w.name(), Chat.BODY);
+                : Component.text(DirectoryText.name(language, w), Chat.BODY);
         out.add(
             Component.text("    ")
                 .append(name)
                 .append(Chat.muted("  " + DirectoryText.summary(language, w))));
+        String note = DirectoryText.supersededNote(language, w);
+        if (note != null) out.add(Chat.muted("      " + note));
         if (w.description() != null && !w.description().isBlank())
           out.add(Chat.muted("      " + Lines.clip(w.description(), Lines.DESCRIPTION)));
       }

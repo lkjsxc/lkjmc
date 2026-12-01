@@ -3,12 +3,21 @@ import { useApp } from "./App";
 import { date, money, type Data } from "./api";
 import { t, message } from "./i18n";
 import { hostingActionReasons } from "./hostingStatus";
-import { Card, CopyAddress, Empty, Icon, ModsTag, Status } from "./ui";
+import {
+  Card,
+  CopyAddress,
+  Empty,
+  Icon,
+  ModsTag,
+  Status,
+  SupersededTag,
+} from "./ui";
 import {
   bedrockEndpoint,
   categoryLabel,
   familyLabel,
   joinProfile,
+  serverName,
   versionRange,
 } from "./serverProfile";
 
@@ -452,14 +461,19 @@ export function Worlds({ data }: { data: Data }) {
       <div className="world-grid">
         {worlds.map((world) => (
           <a
-            className="world-card"
+            className={
+              world.superseded ? "world-card superseded" : "world-card"
+            }
             key={world.id}
             href={"#/worlds/" + world.id}
-            aria-label={world.name}
+            aria-label={serverName(world)}
           >
             <div className="world-card-body">
               <div className="card-head">
-                <h2>{world.name}</h2>
+                <h2>
+                  {world.name}
+                  {world.superseded && <SupersededTag />}
+                </h2>
                 <WorldStatus world={world} />
               </div>
               {/* A count only when it says something: not for a world
@@ -472,6 +486,11 @@ export function Worlds({ data }: { data: Data }) {
                     {t("world.players_online", { count: playerCount(world) })}
                   </span>
                 </div>
+              )}
+              {world.superseded && (
+                <p className="superseded-note">
+                  {t("server.superseded_note", { name: world.name })}
+                </p>
               )}
               {joinProfile(world).description && (
                 <p className="world-card-description">
@@ -501,6 +520,12 @@ export function WorldOverview({ data }: { data: Data }) {
   const counted = !["stopped", "error"].includes(world.status?.game_state);
   return (
     <>
+      {world.superseded && (
+        <p className="superseded-note page-note">
+          <SupersededTag />
+          {t("server.superseded_note", { name: world.name })}
+        </p>
+      )}
       {((inGame && identityReady) || world.can_manage) && (
         <div className="world-actions actions">
           <JoinWorld server={{ ...world, play: data.play }} primary />

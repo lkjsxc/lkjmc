@@ -8,6 +8,12 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 
+/// SQL for a server row aliased `s`: true when it is an imported custom server that shares its
+/// name with the official server. The official server took over the name of an older server that
+/// was later imported as an ordinary tenant (lkjmcsmp, 2026-11-17); without this the two entries
+/// read the same everywhere. Derived at read time, so stored names stay as the owner set them.
+pub const SUPERSEDED_SQL: &str = "(s.kind='custom' AND s.import_job_id IS NOT NULL AND EXISTS(SELECT 1 FROM servers o WHERE o.kind='official' AND o.deleted_at IS NULL AND lower(btrim(o.name))=lower(btrim(s.name))))";
+
 #[derive(Debug, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConnectionMode {

@@ -122,3 +122,40 @@ async fn expedition_journal_is_participant_scoped_and_pages_equal_timestamps(poo
     assert_eq!(http(&app,&other,"GET",&format!("/api/v1/expeditions?cursor={}",first_cursor.unwrap()),json!({}),false).await.0,StatusCode::BAD_REQUEST);
     assert_eq!(http(&app,&member,"GET","/api/v1/expeditions?cursor=invalid",json!({}),false).await.0,StatusCode::BAD_REQUEST);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn an_imported_server_named_like_the_official_one_is_marked_superseded(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Keeper", true).await;
+    let (official, _) = official(&app).await;
+    let insert = "INSERT INTO servers(id,owner,name,kind,visibility,version,software,memory_mib,cpu_millis,storage_mib,import_state,import_job_id) VALUES($1,$2,$3,'custom','public','test','paper',2048,2000,16384,$4,$5)";
+    let (old, fresh, other) = (Uuid::new_v4(), Uuid::new_v4(), Uuid::new_v4());
+    for (id, name, imported) in [(old, " smp ", true), (fresh, "SMP", false), (other, "Elsewhere", true)] {
+        let job = Uuid::new_v4();
+        sqlx::query("INSERT INTO jobs(id,actor,worker,kind,state,payload) VALUES($1,$2,'host','server.import','succeeded','{}')")
+            .bind(job).bind(owner.id).execute(&app.db).await.unwrap();
+        sqlx::query(insert).bind(id).bind(owner.id).bind(name)
+            .bind(imported.then_some("verified")).bind(imported.then_some(job))
+            .execute(&app.db).await.unwrap();
+    }
+    let expected = |id: &Uuid| id == &old;
+    let (status, play) = http(&app, &owner, "GET", "/api/v1/view/play", json!({}), false).await;
+    assert_eq!(status, StatusCode::OK, "{play}");
+    for server in play["servers"].as_array().unwrap() {
+        let id: Uuid = server["id"].as_str().unwrap().parse().unwrap();
+        assert_eq!(server["superseded"], expected(&id), "{server}");
+    }
+    for id in [official, old, fresh, other] {
+        for section in ["overview", "manage-overview"] {
+            let (status, page) = http(&app, &owner, "GET", &format!("/api/v1/servers/{id}?section={section}"), json!({}), false).await;
+            assert_eq!(status, StatusCode::OK, "{page}");
+            assert_eq!(page["server"]["superseded"], expected(&id), "{section}: {page}");
+        }
+    }
+    // The stored name is never rewritten; only the derived flag changes.
+    let name: String = sqlx::query_scalar("SELECT name FROM servers WHERE id=$1").bind(old).fetch_one(&app.db).await.unwrap();
+    assert_eq!(name, " smp ");
+    sqlx::query("UPDATE servers SET name='Renewed' WHERE id=$1").bind(official).execute(&app.db).await.unwrap();
+    let (_, page) = http(&app, &owner, "GET", &format!("/api/v1/servers/{old}"), json!({}), false).await;
+    assert_eq!(page["server"]["superseded"], false, "{page}");
+}

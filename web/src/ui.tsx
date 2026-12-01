@@ -214,6 +214,10 @@ export function CopyAddress({
     </span>
   );
 }
+/** Beside a heading that shows the stored name of the old server. */
+export function SupersededTag() {
+  return <span className="tag superseded">{t("server.superseded_tag")}</span>;
+}
 /** "Needs mods" always travels with its plain-language meaning. */
 export function ModsTag() {
   return (
