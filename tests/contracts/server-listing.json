@@ -348,6 +348,41 @@
     }
   },
   {
+    "name": "pinned-paper-1.21.11-132",
+    "server": {
+      "id": "pinned-paper-1.21.11-132",
+      "name": "paper",
+      "software": "paper",
+      "version": "1.21.11",
+      "capabilities": {
+        "proxy_join": true,
+        "bedrock": true,
+        "vanilla_client": true,
+        "requires_client_mods": false,
+        "loader": "paper",
+        "loader_version": "132",
+        "min_version": "1.21.11",
+        "category": "survival",
+        "description": "",
+        "modpack": null
+      }
+    },
+    "listing": {
+      "description": null,
+      "category": "survival",
+      "min_version": "1.21.11",
+      "loader": null,
+      "loader_version": "132",
+      "modpack": null,
+      "requires_client_mods": false,
+      "vanilla_client": true,
+      "direct_address": null,
+      "bedrock": true,
+      "connection_mode": "proxy",
+      "proxy_address": null
+    }
+  },
+  {
     "name": "pinned-folia-1.21.8-6",
     "server": {
       "id": "pinned-folia-1.21.8-6",

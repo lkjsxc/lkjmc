@@ -69,7 +69,7 @@ test("versions are listed once, newest first, with their software", () => {
 test("builds sort numerically and the newest is chosen by default", () => {
   assert.deepEqual(
     builds(catalog, "1.21.11", "paper").map((p) => p.loader_version),
-    ["130", "116"],
+    ["132", "130", "116"],
   );
   assert.ok(newerFirst("1.21.11", "1.21.8") < 0);
   assert.ok(newerFirst("26.1.2", "26.1") < 0);

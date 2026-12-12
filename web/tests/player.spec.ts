@@ -1375,7 +1375,7 @@ for (const language of ["en", "ja"] as const)
     ]);
   });
 
-for (const build of ["116", "130"])
+for (const build of ["116", "130", "132"])
   test(`Hosting submits Paper's selected build ${build} with runtime resource defaults`, async ({
     context,
     page,
@@ -1399,10 +1399,11 @@ for (const build of ["116", "130"])
     await expect(form.getByRole("radio", { name: /^Paper/ })).toBeChecked();
     // Builds are named as builds, newest first; Java is not a choice.
     await expect(buildChoice.locator("option")).toHaveText([
-      "build 130 (newest)",
+      "build 132 (newest)",
+      "build 130",
       "build 116",
     ]);
-    await expect(buildChoice).toHaveValue("paper/1.21.11/130");
+    await expect(buildChoice).toHaveValue("paper/1.21.11/132");
     await buildChoice.selectOption(`paper/1.21.11/${build}`);
     await expect(page.locator(".hosting-create-summary")).toContainText(
       `Paper 1.21.11 · build ${build}`,
