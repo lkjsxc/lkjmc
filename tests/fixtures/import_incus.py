@@ -58,7 +58,10 @@ elif args[0] == 'import':
     if (root/'fail-after-import').exists():sys.exit('fixture lost import reply')
 elif args[:2] == ['file', 'push']:
     assert instance['status'] == 'Running'
-    (root / 'manifest.json').write_bytes(Path(args[-2]).read_bytes())
+    if args[-1].startswith(instance['name'] + '/var/lib/lkjmc/incoming/'):
+        incoming = root / 'control/incoming'
+        incoming.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(args[-2], incoming / Path(args[-1]).name)
 elif args[0] == 'exec':
     assert instance['status'] == 'Running'
     command = args[args.index('--') + 1:]
@@ -79,9 +82,7 @@ elif args[0] == 'exec':
         request = json.load(sys.stdin)
         if action == 'stop':
             print('{"stopped":true}')
-        elif action == 'bootstrap':
-            # A legacy create must not silently switch to descriptor provisioning.
-            assert request['runtime'] is None
+        elif action == 'bootstrap' and request['runtime'] is None:
             (root / 'bootstrap-request.json').write_text(json.dumps(request))
             print('{"configured":true}')
         elif action == 'install':
@@ -96,7 +97,7 @@ elif args[0] == 'exec':
             print('{"present":true}')
         elif action == 'import_finish':
             saved = json.loads((root / 'import-request.json').read_text())
-            manifest = json.loads((root / 'manifest.json').read_text())
+            manifest = json.loads((root / 'control/incoming' / f"{saved['job_id']}.manifest").read_text())
             print(json.dumps({'effect':'committed', 'verified':True, 'game_stopped':True,
                               'observed':'stopped', 'manifest_sha256':saved['manifest_sha256'],
                               'file_count':len(manifest['files']), 'bytes':manifest['bytes']}))
@@ -105,22 +106,51 @@ elif args[0] == 'exec':
             print('{"released":true}')
         elif action == 'status':
             print('{"active":false}')
-        elif action in ('import_release', 'import_restore_release', 'start'):
+        elif action in ('bootstrap', 'runtime_build', 'settings_apply', 'import_release', 'import_restore_release', 'start'):
             assert not (root / 'stale-helper').exists()
-            # Exercise the actual guest barrier logic across snapshot restore.
+            # Run guest logic in the disposable fixture tree without a VM or systemd.
             import importlib.util
             spec = importlib.util.spec_from_file_location('guest', root / 'guest-source.py')
             guest = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(guest)
             guest.CONTROL = root / 'control'
+            guest.ROOT = root / 'server'
+            guest.CONFIG = root / 'etc/server.json'
             def stopped():
                 if (root / 'game-active').exists():
                     raise ValueError('game still active')
             guest.server_stopped = stopped
+            guest.owner = lambda path: None
+            guest.os.chown = lambda *args: None
             guest.os.sync = lambda: None
             guest.systemctl = lambda *args: sys.exit('fixture reached Minecraft start')
             try:
-                print(json.dumps(guest.dispatch(action, request)))
+                if action == 'bootstrap':
+                    # Let bootstrap write the real default properties in a private guest tree.
+                    guest.Path = lambda path: root / 'image' / Path(path).relative_to('/')
+                    guest.__file__ = '/usr/local/lib/lkjmc/guest.py'
+                    helper = guest.Path(guest.__file__)
+                    helper.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(root / 'guest-source.py', helper)
+                    guest.Path('/etc/systemd/system').mkdir(parents=True, exist_ok=True)
+                    guest.Path('/etc/lkjmc-guest-image').write_text('rebuild-v1')
+                    java = guest.Path(f"/opt/lkjmc/java/{request['java']}/bin/java")
+                    java.parent.mkdir(parents=True, exist_ok=True)
+                    java.touch()
+                    guest.os.geteuid = lambda: 0
+                    guest.pwd.getpwnam = lambda name: None
+                    guest.systemctl = lambda *args: None
+                    request['forwarding_secret'] = 'a' * 64
+                    print(json.dumps(guest.dispatch(action, request)))
+                elif action == 'runtime_build':
+                    assert request['runtime']['launch']['kind'] == 'jar'
+                    result = guest.dispatch(action, request)
+                    guest.verify_runtime()
+                    argv = guest.launch_command(json.loads(guest.CONFIG.read_text()))
+                    (root / 'launch.json').write_text(json.dumps(argv))
+                    print(json.dumps(result))
+                else:
+                    print(json.dumps(guest.dispatch(action, request)))
             except (ValueError, OSError) as error:
                 print(json.dumps({'error':str(error)}))
         else:

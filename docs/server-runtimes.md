@@ -2,31 +2,169 @@
 
 `ops/server-runtimes.lock.json` is the reviewed catalogue for Minecraft consolidation
 plan §§1.2, 3, 4. It includes Paper 1.21.4 build 232, 1.21.8 build 60,
-1.21.11 builds 116 and 130, and the existing 26.2 build 129; Purpur 26.2 build
+1.21.11 builds 116, 130 and 132, and 26.2 build 129; Purpur 26.2 build
 2633 and experimental 26.3 build 2637; Folia 1.21.8 build 6 and 1.21.11 build 14;
 Fabric 1.19.4 / 0.19.3 and 26.1.2 / 0.20.1; Forge 1.20.1 / 47.4.10;
 NeoForge 1.21.1 / 21.1.265. Archived zenmc02/03 are not startable presets.
 Java majors match the inventory (17 for Forge, 25 for 26.x, 21 otherwise).
 
-Core's `LKJMC_SERVER_PRESETS` file and the host agent's `presets` array must contain
-the same descriptors. A creation request includes `software`, `version` (Minecraft)
-and `loader_version` (the build number for the Paper family). Omitting the loader
-is allowed only when the catalogue contains one match. Core snapshots the complete
-descriptor into `servers.runtime`; a catalogue update cannot silently upgrade a
-server. The host verifies that this exact descriptor is admitted locally.
+## Selecting a runtime for a new server
+
+Use the authenticated `GET /api/v1/server-presets` response for available choices.
+Core loads the file named by `--server-presets` or `LKJMC_SERVER_PRESETS` at
+startup. An unset path yields an empty `presets` array, even when the release
+contains the lock file.
+The host agent's `presets` array must admit the same descriptors. Listing
+examples, observed client versions and custom JAR labels can include versions
+absent from the creation catalogue.
+
+Copy `software`, `version` (Minecraft) and `loader_version` (build for Paper-family
+servers) from a single row into `POST /api/v1/commands`. Include the session
+cookie, matching `Origin` and `X-CSRF-Token` headers. This example assumes Core
+offers `paper:1.21.11:130`.
+
+```json
+{
+  "request_id": "bdafb93d-917c-4bcb-bbd4-7e55a01f0b32",
+  "command": {
+    "type": "server_create", "name": "Workshop", "visibility": "private", "community": null,
+    "software": "paper", "version": "1.21.11", "loader_version": "130",
+    "memory_mib": 4096, "cpu_millis": 2000, "storage_mib": 16384
+  }
+}
+```
+
+Use a fresh request UUID per creation and reuse it for retries of the same request.
+Omitting the loader or sending null requires a unique software/version match.
+Unknown or ambiguous selections return HTTP 400 before a server or job is created.
+`runtime_ref` identifies a row for readback. The creation command rejects extra
+fields including `runtime_ref`. `software: "custom"` selects a separate manual JAR
+workflow and leaves the runtime descriptor empty.
+
+The legacy `paper:1.21.11:` offer and `paper:1.21.11:132` share JAR bytes but
+have distinct identities. Keep the legacy offer in its original position for
+queued creates and saved descriptors. Append the explicit build to both
+catalogues and include `"launch": {"kind": "jar"}` in the lock because the
+importer compares that field before Rust applies defaults.
+
+Core stores the exact descriptor in `servers.runtime`. The response includes
+`request_id` and a `result` object with `server_id`, `job_id` and `state`.
+The initial state is `queued`. The host checks the snapshot against its catalogue
+before provisioning. A successful create leaves the game stopped.
+Read `server.runtime_ref` from
+`GET /api/v1/servers/{id}?section=manage-overview` to confirm the saved selection.
+`server_configure` edits name and visibility. `server_runtime_metadata` edits
+listing metadata and idle timeout. [Server settings](server-import.md#editing-settings-after-import)
+cover revisioned properties, configuration files and JVM flags applied on start.
+All three preserve the selected runtime.
+
+The Web create form is version-first, like a launcher: Minecraft version (newest
+first, each naming its software), then the software offered for it, then the build
+(newest by default). It copies the triple from one configured row and never sends
+`runtime_ref`; "Another version" creates a custom-JAR server. An optional `settings`
+document (same shape and validation as `server_settings`) becomes settings revision 1,
+so the first start's `settings_apply` writes seed, world type, mode, difficulty,
+players and distances before Minecraft generates the world. Because applying settings
+replaces the editable `server.properties` keys, the form shows and submits every
+starting value, including the host bootstrap's 40 players and 8/6 chunk distances.
+Imports omit `settings`; the imported server keeps its own.
 
 Creates queued before runtime descriptors keep the original Paper jar-install
 contract, including the existing bootstrap configuration and prepared/committed
 install receipts. Only successful provisioning publishes their resolved ingress
 capabilities; later starts, stops and restores preserve those verified flags.
 
-`GET /api/v1/server-presets` exposes the resource recommendations and public runtime
-facts, excluding artifact URLs/hashes. Standard/large/modpack profiles are
-4096/8192/12288 MiB and 2/4/6 CPU cores. Production creation and host provisioning
+The catalogue exposes public runtime facts and resource requirements, excluding
+artifact URLs and hashes. `hosting.can_create` checks general account capacity.
+Check each row's `memory_mib` and `cpu_millis` against `hosting.limits`, and
+`minimum_storage_mib` against `hosting.remaining.storage_mib`. Allocate whole
+CPU cores in increments of 1000 millicores. Standard/large/modpack profiles
+are 4096/8192/12288 MiB and 2/4/6 CPU cores. Production creation and host provisioning
 enforce the selected minimum. Client packs enforce it in development too. Heap
 is RAM minus max(1024 MiB, ceil(15% RAM)); the 12 GiB pack gets 10444 MiB of heap.
 Host capacity and owner quota checks still apply; these changes do not enlarge
 production quotas or host capacity.
+
+## Offline release check
+
+When a release is intended to offer managed runtimes, use the agent from the
+verified release with the rendered Core catalogue, an independent export of
+the host's `presets` JSON array, and the unpacked root of the intended guest
+image. Both files contain full descriptors. Export only the array from the
+host renderer. The public API omits the artifact pins needed for this check.
+
+```sh
+bin/lkjmc-agent check-runtimes \
+  --core-presets staged/core-presets.json \
+  --host-presets staged/host-presets.json \
+  --guest-root staged/guest-root
+```
+
+The check validates both arrays with the service runtime rules and requires
+each Core offer to match a complete host descriptor after defaults are applied.
+Array order is immaterial. The host may retain extra builds for existing servers.
+The check looks for each offered Java major at `/opt/lkjmc/java/<major>/bin/java`
+inside the supplied image tree. It requires an executable regular file, including
+for links that resolve within the tree. It never runs Java, contacts services,
+or reads the agent's service configuration.
+
+Missing or empty catalogues, duplicate entries, descriptor differences and
+unavailable Java executables produce a nonzero exit. This is an explicit check.
+Core can still start without presets and the agent's ordinary `--config FILE --check`
+still accepts an empty `presets` array. Archive verification remains independent.
+The operator must associate the rendered inputs and image tree with the target
+release. A passing check cannot establish the image fingerprint, JVM version,
+game readiness or deployed state.
+
+### Checking the Paper creation cases
+
+For a release that should offer all Paper builds in `tests/fixtures/paper_starts.json`,
+run the following from the matching application checkout. Use the verified release
+agent. Capture Core's file and the host renderer's array independently from the
+same GitOps revision. Keep those files and the unpacked image read-only during
+the check. Match the staged image's provenance to the published tenant fingerprint
+in both the image receipt and host configuration. The Debian base fingerprint and
+builder input hash identify earlier steps.
+
+```sh
+python3 scripts/check_paper_runtimes.py \
+  --agent release/bin/lkjmc-agent \
+  --core-presets staged/core-presets.json \
+  --host-presets staged/host-presets.json \
+  --guest-root staged/guest-root
+```
+
+This runs `check-runtimes` on the full exports. Core must offer Paper 1.21.11
+builds 130 and 132 plus Paper 26.2 build 129. The check compares their JAR
+URLs, SHA-256 pins and Java majors to the reviewed lock. Both renderers can
+agree while dropping the same build. They can also
+agree on listing metadata that differs from the lock. Use the lock only for the
+pin comparison. Keep all offered Java majors in the image, including Java 17
+when Forge 1.20.1 is offered.
+
+To rehearse with public pins and disposable executable markers, run
+`cargo test --locked --offline -p lkjmc-agent --test runtime_check`.
+The markers test path checks only. Record the application and GitOps revisions,
+the two export digests and the staged tenant image fingerprint alongside an
+actual release result.
+
+To test the packaged agent before an image is available, use a clean checkout
+of the archive commit and the SHA-256 from the trusted build receipt. Supply
+two independently rendered fixture arrays. The Paper check stays in the checkout
+because GitOps accepts a fixed set of release files.
+
+```sh
+python3 scripts/test_paper_release.py \
+  --archive "$archive" --sha256 "$sha256" \
+  --core-presets fixtures/core.json --host-presets fixtures/host.json
+```
+
+The rehearsal verifies a private copy of the archive and compares its runtime
+lock with the checkout. It runs the extracted agent with disposable Java 17,
+21 and 25 file markers. For each required build it checks rejection after
+removing the row from the host alone and then from both exports. The original
+exports stay intact. Repeat the staged check above with the actual guest tree
+before drawing any conclusions about the image.
 
 ## Artifact and build boundary
 
@@ -125,8 +263,14 @@ are 10 minutes for vanilla-compatible servers and 30 minutes for client packs;
 The existing host resource accounting serializes starts and preserves host reserve.
 
 Run `cargo test --workspace --locked --offline` with an isolated PostgreSQL 18 and
-matching `LKJMC_PG_DUMP`; limit build/test parallelism to four. Guest fault tests
-and CI policy tests use `python3 -m unittest discover -s tests/guest -v` and
+matching `LKJMC_PG_DUMP`. Limit build/test parallelism to four.
+`cargo test --workspace --locked --offline paper_versions` runs the two tests
+sharing `tests/fixtures/paper_starts.json`. Each Paper build exercises explicit
+starting settings and omitted settings. Core checks the HTTP creation and
+first-start job contexts. A separate agent test uses fixture bytes and simulated
+Incus to check guest properties before the first systemd start. Guest log tests
+require the guest's UTC timezone. Guest fault tests and CI policy tests use
+`TZ=UTC python3 -m unittest discover -s tests/guest -v` and
 `python3 -m unittest discover -s tests/ci -v`. Real Incus/systemd installer execution,
 modpack startup/save/sleep/wake, native whitelist rejection, licensed modded
 clients, Fabric forwarding, Bedrock, and external address routing require isolated

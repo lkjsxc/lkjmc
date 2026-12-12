@@ -8741,5 +8741,69 @@
     "params": [
       "name"
     ]
+  },
+  "hosting.minecraft_version": {
+    "source": "Minecraft version",
+    "params": []
+  },
+  "hosting.other_version": {
+    "source": "Another version",
+    "params": []
+  },
+  "hosting.software_for": {
+    "source": "Server software for {version}",
+    "params": [
+      "version"
+    ]
+  },
+  "hosting.build_label": {
+    "source": "Build",
+    "params": []
+  },
+  "hosting.loader_version_label": {
+    "source": "Loader version",
+    "params": []
+  },
+  "hosting.newest_build": {
+    "source": "{build} (newest)",
+    "params": [
+      "build"
+    ]
+  },
+  "hosting.starting_settings": {
+    "source": "Starting settings",
+    "params": []
+  },
+  "hosting.starting_settings_note": {
+    "source": "Applied on the first start, before Minecraft generates the world. You can change them later in Settings.",
+    "params": []
+  },
+  "hosting.world_seed": {
+    "source": "World seed",
+    "params": []
+  },
+  "hosting.world_seed_random": {
+    "source": "Random",
+    "params": []
+  },
+  "hosting.world_type": {
+    "source": "World type",
+    "params": []
+  },
+  "hosting.world_type_normal": {
+    "source": "Default",
+    "params": []
+  },
+  "hosting.world_type_flat": {
+    "source": "Superflat",
+    "params": []
+  },
+  "hosting.world_type_large_biomes": {
+    "source": "Large biomes",
+    "params": []
+  },
+  "hosting.world_type_amplified": {
+    "source": "Amplified",
+    "params": []
   }
 }

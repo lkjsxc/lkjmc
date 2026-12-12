@@ -2111,6 +2111,21 @@ export interface MessageParameters {
   "server.superseded_name": { "name": MessageParameter };
   "server.superseded_tag": Record<string, never>;
   "server.superseded_note": { "name": MessageParameter };
+  "hosting.minecraft_version": Record<string, never>;
+  "hosting.other_version": Record<string, never>;
+  "hosting.software_for": { "version": MessageParameter };
+  "hosting.build_label": Record<string, never>;
+  "hosting.loader_version_label": Record<string, never>;
+  "hosting.newest_build": { "build": MessageParameter };
+  "hosting.starting_settings": Record<string, never>;
+  "hosting.starting_settings_note": Record<string, never>;
+  "hosting.world_seed": Record<string, never>;
+  "hosting.world_seed_random": Record<string, never>;
+  "hosting.world_type": Record<string, never>;
+  "hosting.world_type_normal": Record<string, never>;
+  "hosting.world_type_flat": Record<string, never>;
+  "hosting.world_type_large_biomes": Record<string, never>;
+  "hosting.world_type_amplified": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4224,5 +4239,20 @@ export interface MessageArguments {
   "server.superseded_name": [MessageParameters["server.superseded_name"]];
   "server.superseded_tag": [];
   "server.superseded_note": [MessageParameters["server.superseded_note"]];
+  "hosting.minecraft_version": [];
+  "hosting.other_version": [];
+  "hosting.software_for": [MessageParameters["hosting.software_for"]];
+  "hosting.build_label": [];
+  "hosting.loader_version_label": [];
+  "hosting.newest_build": [MessageParameters["hosting.newest_build"]];
+  "hosting.starting_settings": [];
+  "hosting.starting_settings_note": [];
+  "hosting.world_seed": [];
+  "hosting.world_seed_random": [];
+  "hosting.world_type": [];
+  "hosting.world_type_normal": [];
+  "hosting.world_type_flat": [];
+  "hosting.world_type_large_biomes": [];
+  "hosting.world_type_amplified": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

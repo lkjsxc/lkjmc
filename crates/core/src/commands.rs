@@ -193,6 +193,9 @@ pub enum Command {
         storage_mib: i64,
         visibility: String,
         community: Option<Uuid>,
+        /// Starting game settings, applied before the first world generation.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        settings: Option<Value>,
     },
     ServerRuntimeMetadata {
         id: Uuid,
