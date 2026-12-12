@@ -7,6 +7,133 @@ async fn runtime_owner(app: &App) -> Actor {
 fn runtime_catalog() -> Vec<lkjmc_core::server_runtime::Runtime> {
     serde_json::from_str(include_str!("../../../../ops/server-runtimes.lock.json")).unwrap()
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.config).development = false;
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ops/server-runtimes.lock.json");
+    app.presets = Arc::new(lkjmc_core::presets::load(Some(&path)).unwrap());
+    let owner = runtime_owner(&app).await;
+    let neighbor = account(&app, "Other tenant", false).await;
+    let (smp, _) = official(&app).await;
+    let existing = [smp, custom_server(&app, owner.id).await, custom_server(&app, neighbor.id).await];
+    let snapshot = || {
+        sqlx::query_scalar::<_, Value>(
+            "SELECT jsonb_build_object(
+            'servers', (SELECT jsonb_agg(s ORDER BY id) FROM servers s WHERE id=ANY($1)),
+            'worlds', (SELECT jsonb_agg(w ORDER BY id) FROM worlds w))",
+        )
+        .bind(&existing[..])
+        .fetch_one(&app.db)
+    };
+    let before = snapshot().await.unwrap();
+
+    let (status, catalog) = http(&app, &owner, "GET", "/api/v1/server-presets", json!({}), false).await;
+    assert_eq!(status, StatusCode::OK);
+    let create = |row: &Value| {
+        json!({
+            "request_id": Uuid::new_v4(),
+            "command": {
+                "type": "server_create", "name": format!("Paper {}", row["version"].as_str().unwrap()),
+                "software": row["software"], "version": row["version"], "loader_version": row["loader_version"],
+                "memory_mib": row["memory_mib"], "cpu_millis": row["cpu_millis"],
+                "storage_mib": catalog["minimum_storage_mib"], "visibility": "private", "community": null
+            }
+        })
+    };
+    let preset = |reference: &str| {
+        catalog["presets"].as_array().unwrap().iter().find(|row| row["runtime_ref"] == reference).unwrap()
+    };
+    for (key, value) in [
+        ("loader_version", Value::Null),  // Two Paper builds for 1.21.11.
+        ("loader_version", json!("129")), // A build of 26.2.
+        ("software", json!("folia")),     // Same Minecraft version, different builds.
+        ("version", json!("1.20.1")),     // Only Forge in this catalogue.
+    ] {
+        let mut request = create(preset("paper:1.21.11:130"));
+        request["command"][key] = value;
+        let (status, body) = http(&app, &owner, "POST", "/api/v1/commands", request, true).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["error"]["code"], "invalid_request");
+    }
+    let counts: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM servers), (SELECT count(*) FROM jobs)")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(counts, (existing.len() as i64, 0));
+
+    // Dispatch and replay must use the stored selection even after a catalogue change.
+    let mut restarted = app.clone();
+    restarted.presets = Arc::default();
+    let host = host_token(&app).await;
+    let mut created = Vec::new();
+    for reference in ["paper:1.21.11:130", "paper:26.2:129"] {
+        let row = preset(reference);
+        let expected = app.presets.iter().find(|p| p.reference() == reference).unwrap();
+        let request = create(row);
+        let (status, body) = http(&app, &owner, "POST", "/api/v1/commands", request.clone(), true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["request_id"], request["request_id"]);
+        assert_eq!(body["result"]["state"], "queued");
+        let server = id(&body["result"], "server_id");
+        let job = id(&body["result"], "job_id");
+        assert!(!existing.contains(&server));
+        created.push((server, reference));
+        assert_eq!(http(&restarted, &owner, "POST", "/api/v1/commands", request, true).await, (status, body));
+
+        let (_, polled) = host_http(&restarted, &host, "/internal/v1/poll", json!({})).await;
+        assert_eq!(polled["job"]["id"], json!(job));
+        assert_eq!(polled["job"]["kind"], "server.create");
+        let lease = &polled["job"]["lease_token"];
+        let (status, context) = host_http(
+            &restarted,
+            &host,
+            &format!("/internal/v1/jobs/{job}/context"),
+            json!({"lease_token":lease}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        let target = &context["server"];
+        assert_eq!(target["id"], json!(server));
+        assert_eq!(target["owner"], json!(owner.id));
+        assert_eq!(target["software"], row["software"]);
+        assert_eq!(target["version"], row["version"]);
+        assert_eq!(target["runtime"], json!(expected));
+        assert_eq!(target["capabilities"]["proxy_join"], false);
+        let (status, _) = host_http(
+            &restarted,
+            &host,
+            &format!("/internal/v1/jobs/{job}/ack"),
+            json!({
+                "lease_token":lease, "state":"succeeded",
+                "result":{"effect":"committed","observed":"stopped","capabilities":expected.capabilities()}
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    // Check both after the second create so it cannot replace the first selection.
+    for (server, reference) in created {
+        let row = preset(reference);
+        let path = format!("/api/v1/servers/{server}?section=manage-overview");
+        let (status, view) = http(&restarted, &owner, "GET", &path, json!({}), false).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(view["server"]["runtime_ref"], reference);
+        assert_eq!(view["server"]["version"], row["version"]);
+        assert_eq!(view["server"]["listing"]["loader_version"], row["loader_version"]);
+        assert_eq!(
+            http(&restarted, &neighbor, "GET", &path, json!({}), false).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    assert_eq!(snapshot().await.unwrap(), before);
+    let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap();
+    assert_eq!(jobs, 2);
+}
+
 #[sqlx::test(migrations = "../../migrations")]
 async fn runtime_creation_freezes_exact_build_and_rejects_ambiguous_or_small_packs(pool: PgPool) {
     let mut app=app(pool);app.presets=Arc::new(runtime_catalog());

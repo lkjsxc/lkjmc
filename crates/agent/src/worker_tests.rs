@@ -164,6 +164,14 @@ impl Fixture {
         std::fs::read_to_string(self.root.join("calls")).unwrap_or_default()
     }
 
+    fn cache_server_jar(&self, bytes: &[u8]) -> Uuid {
+        let artifact =
+            Uuid::from_u128(self.binding.server_id.as_u128() ^ 0x314d35e211064a349f28104baeee0101);
+        let downloads = self.worker.store.root.join("downloads");
+        std::fs::write(downloads.join(artifact.to_string()), bytes).unwrap();
+        artifact
+    }
+
     fn snapshot(&self, phase: Option<&str>) -> (Value, Value, Uuid) {
         let import = Uuid::new_v4();
         let control = self.root.join("snapshot-control");
@@ -228,6 +236,57 @@ impl Fixture {
 }
 
 #[tokio::test]
+async fn paper_versions_reach_the_guest_build_receipt_and_launch_command() {
+    for reference in ["paper:1.21.11:130", "paper:26.2:129"] {
+        let mut fixture = Fixture::new().await;
+        let mut catalog: Vec<crate::config::Preset> =
+            serde_json::from_str(include_str!("../../../ops/server-runtimes.lock.json")).unwrap();
+        let preset = catalog
+            .iter_mut()
+            .find(|p| p.reference() == reference)
+            .unwrap();
+        // Supply different local bytes for each pinned jar. No upstream fetch or JVM.
+        let bytes = reference.as_bytes();
+        let digest = hex::encode(Sha256::digest(bytes));
+        preset.url = preset.url.replace(&preset.sha256, &digest);
+        preset.sha256 = digest;
+        preset.validate().unwrap();
+        fixture.server["software"] = json!(preset.software);
+        fixture.server["version"] = json!(preset.version);
+        fixture.server["runtime"] = json!(preset);
+        let java = preset.java;
+        fixture.worker.config.presets = catalog;
+        // Keep the development VM small enough for CI.
+        fixture.server["memory_mib"] = json!(512);
+        fixture.worker.config.max_tenant_memory_mib = 512;
+        fixture.cache_server_jar(bytes);
+
+        let mut different = fixture.server.clone();
+        different["runtime"]["sha256"] = json!("f".repeat(64));
+        assert!(fixture.worker.preset(&different).is_none());
+        fixture.worker.create(&fixture.server).await.unwrap();
+        let read = |path: &str| -> Value {
+            serde_json::from_slice(&std::fs::read(fixture.root.join(path)).unwrap()).unwrap()
+        };
+        assert_eq!(
+            read("etc/runtime-files.json")["runtime"],
+            fixture.server["runtime"]
+        );
+        assert_eq!(
+            std::fs::read(fixture.root.join("server/server.jar")).unwrap(),
+            bytes
+        );
+        let argv = read("launch.json");
+        assert_eq!(argv[0], format!("/opt/lkjmc/java/{java}/bin/java"));
+        assert!(argv.as_array().unwrap().ends_with(&[
+            json!("-jar"),
+            json!("server.jar"),
+            json!("nogui")
+        ]));
+    }
+}
+
+#[tokio::test]
 async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingress() {
     let mut fixture = Fixture::new().await;
     let mut preset: crate::config::Preset = serde_json::from_str::<Vec<crate::config::Preset>>(
@@ -247,18 +306,7 @@ async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingr
     config.presets = vec![preset.clone()];
     drop(fixture.worker);
     fixture.worker = Worker::new(config).unwrap();
-    let artifact =
-        Uuid::from_u128(fixture.binding.server_id.as_u128() ^ 0x314d35e211064a349f28104baeee0101);
-    std::fs::write(
-        fixture
-            .worker
-            .store
-            .root
-            .join("downloads")
-            .join(artifact.to_string()),
-        bytes,
-    )
-    .unwrap();
+    let artifact = fixture.cache_server_jar(bytes);
     for _ in 0..2 {
         let binding = fixture.worker.create(&fixture.server).await.unwrap();
         let bootstrap: Value = serde_json::from_slice(
