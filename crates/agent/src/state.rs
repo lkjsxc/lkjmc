@@ -38,6 +38,7 @@ impl Store {
         for p in [
             "bindings",
             "inspections",
+            "game_rules",
             "jobs",
             "downloads",
             "imports",

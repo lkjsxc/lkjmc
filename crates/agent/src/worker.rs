@@ -954,6 +954,7 @@ impl Worker {
             }
             if (helper_ready(&status) || !b.custom) && probe::minecraft(b.address).await.is_ok() {
                 if b.custom {
+                    self.game_rules(b, server).await;
                     return Ok(());
                 }
                 let projection = self.client.request("/internal/v1/projection", None).await?;
@@ -974,6 +975,54 @@ impl Worker {
                 return Err(StartupFailure("Minecraft did not become ready before its startup deadline; inspect the console logs").into());
             }
             tokio::time::sleep(Duration::from_secs(2)).await;
+        }
+    }
+    /// Minecraft 1.21.9 ignores the `pvp`, `spawn-monsters` and `allow-nether`
+    /// properties; game rules saved in the world replaced them. After a ready start,
+    /// send the saved values once per settings revision through the console, so a
+    /// rule changed in game afterwards stands until the next saved revision.
+    /// A failure leaves the server running and retries on the next start.
+    async fn game_rules(&self, b: &Binding, server: &Value) {
+        let revision = server["settings_revision"].as_i64().unwrap_or(0);
+        let lines = game_rule_lines(
+            server["version"].as_str().unwrap_or(""),
+            &server["settings"]["properties"],
+        );
+        if revision < 1 || lines.is_empty() {
+            return;
+        }
+        let applied = async {
+            let marker: Option<Value> = self.store.read("game_rules", b.server_id)?;
+            if marker.is_some_and(|m| m["revision"].as_i64() >= Some(revision)) {
+                return Ok(());
+            }
+            let authorized = format!(
+                "unix:{}",
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_secs()
+            );
+            for line in &lines {
+                check_effect_lease()?;
+                let result = self
+                    .incus
+                    .helper(
+                        b,
+                        "console",
+                        json!({"job_id":Uuid::new_v4(),"line":line,"lease_token":Uuid::new_v4(),"authorized_at":authorized}),
+                    )
+                    .await?;
+                ensure!(
+                    result["effect"] == "committed",
+                    "The guest console did not confirm a game rule"
+                );
+            }
+            self.store
+                .write("game_rules", b.server_id, &json!({"revision":revision}))
+        }
+        .await;
+        if let Err(error) = applied {
+            tracing::warn!(server = %b.server_id, revision, error = %format!("{error:#}"), "Saved game rules were not applied; retrying on the next start");
         }
     }
     async fn stop(&self, b: &Binding) -> Result<()> {
@@ -1856,6 +1905,49 @@ else: raise Exception('Read lane attempted a VM mutation')
 /// Old helpers, and upgraded helpers serving an old runner, have no readiness
 /// signal. Require an active service plus a Minecraft ping during that transition.
 /// An explicit false from a new runner must never take this compatibility path.
+/// Console lines that set the game rules replacing ignored server properties.
+/// 1.21.9 and 1.21.10 use camel-case names; 1.21.11 and later, including 26.x,
+/// use snake case. Paper keeps game rules per world, so the Nether and the End
+/// are set too; elsewhere the repeat is harmless. Unknown versions send nothing.
+pub(crate) fn game_rule_lines(version: &str, properties: &Value) -> Vec<String> {
+    let parts: Option<Vec<u32>> = version.split('.').map(|p| p.parse().ok()).collect();
+    let Some(parts) = parts.filter(|p| (2..=3).contains(&p.len())) else {
+        return Vec::new();
+    };
+    let at = |i: usize| parts.get(i).copied().unwrap_or(0);
+    let version = (at(0), at(1), at(2));
+    let snake = version >= (1, 21, 11);
+    if version < (1, 21, 9) {
+        return Vec::new();
+    }
+    let rules = [
+        ("pvp", "pvp", "pvp"),
+        ("spawn-monsters", "spawnMonsters", "spawn_monsters"),
+        (
+            "allow-nether",
+            "allowEnteringNetherUsingPortals",
+            "allow_entering_nether_using_portals",
+        ),
+    ];
+    let mut lines = Vec::new();
+    for (property, camel, snake_name) in rules {
+        let Some(value) = properties[property]
+            .as_str()
+            .filter(|v| matches!(*v, "true" | "false"))
+        else {
+            continue;
+        };
+        let rule = if snake { snake_name } else { camel };
+        lines.push(format!("gamerule {rule} {value}"));
+        for dimension in ["minecraft:the_nether", "minecraft:the_end"] {
+            lines.push(format!(
+                "execute in {dimension} run gamerule {rule} {value}"
+            ));
+        }
+    }
+    lines
+}
+
 fn helper_ready(status: &Value) -> bool {
     status["active"] == true && (status["ready"] == true || status["ready"].is_null())
 }

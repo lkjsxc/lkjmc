@@ -852,3 +852,58 @@ async fn restore_imports_once_recovers_lost_reply_and_refuses_original_or_unowne
             .is_err()
     );
 }
+
+#[test]
+fn ignored_properties_become_game_rules_from_1_21_9() {
+    let properties = json!({"pvp":"false","spawn-monsters":"true","allow-nether":"false",
+        "difficulty":"hard","hardcore":"maybe"});
+    // Before 1.21.9 the server properties still work; unknown versions send nothing.
+    for version in [
+        "1.21.8",
+        "1.20.1",
+        "1.19.4",
+        "",
+        "1.21.11-rc1",
+        "26",
+        "1.2.3.4",
+    ] {
+        assert!(
+            game_rule_lines(version, &properties).is_empty(),
+            "{version}"
+        );
+    }
+    let camel = game_rule_lines("1.21.9", &properties);
+    assert_eq!(camel.len(), 9);
+    assert_eq!(camel[0], "gamerule pvp false");
+    assert_eq!(
+        camel[1],
+        "execute in minecraft:the_nether run gamerule pvp false"
+    );
+    assert_eq!(camel[3], "gamerule spawnMonsters true");
+    assert_eq!(
+        camel[8],
+        "execute in minecraft:the_end run gamerule allowEnteringNetherUsingPortals false"
+    );
+    for version in ["1.21.11", "26.1.2", "26.2", "26.3"] {
+        let lines = game_rule_lines(version, &properties);
+        assert_eq!(lines[0], "gamerule pvp false", "{version}");
+        assert_eq!(lines[3], "gamerule spawn_monsters true", "{version}");
+        assert_eq!(
+            lines[6], "gamerule allow_entering_nether_using_portals false",
+            "{version}"
+        );
+    }
+    // Only saved boolean values are asserted; a rule left unsaved keeps the world's value.
+    assert_eq!(
+        game_rule_lines("1.21.11", &json!({"pvp":"true"})),
+        [
+            "gamerule pvp true",
+            "execute in minecraft:the_nether run gamerule pvp true",
+            "execute in minecraft:the_end run gamerule pvp true"
+        ]
+    );
+    assert!(game_rule_lines("1.21.11", &json!({"pvp":"maybe"})).is_empty());
+    assert!(game_rule_lines("1.21.11", &Value::Null).is_empty());
+    // Every line stays a single console line within the guest's limit.
+    assert!(camel.iter().all(|l| l.len() < 4096 && !l.contains('\n')));
+}

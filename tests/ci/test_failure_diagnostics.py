@@ -162,7 +162,7 @@ class FailureDiagnostics(unittest.TestCase):
                  "csrf='unknown-fixture-csrf'\n" + "FINAL FIXTURE ASSERTION\n")
         self.put(".local/browser-results/failed-fixture/error-context.md", "excluded page snapshot")
         self.put(".local/browser-results/failed-fixture/test-failed-1.png", b"excluded screenshot")
-        self.put(".local/ci/private/web-state.log", "excluded earlier stage output")
+        self.put(".local/ci/private/release-verify.log", "excluded earlier stage output")
         self.assertFalse((self.root / ".local/ux").exists())
         report = DIAGNOSTICS.collect(self.root, COMMIT, {"CI_JOB_TOKEN": secret})
         self.assertTrue(report["acceptance_receipt_present"])
@@ -182,6 +182,31 @@ class FailureDiagnostics(unittest.TestCase):
         DIAGNOSTICS.write_report(self.root, report)
         self.assertEqual((self.root / ".local/ci/reports/failure-diagnostics.json").stat().st_mode & 0o777,
                          0o600)
+
+    def test_web_state_failure_retains_its_bounded_redacted_assertion(self):
+        # CI run 141 failed at web-state and exported no file at all.
+        self.put(".local/ci/reports/acceptance.json", json.dumps({
+            "commit": COMMIT, "status": "failed", "started": 10, "finished": 20,
+            "checks": [{"name": "web-state", "passed": False}],
+        }))
+        secret = "web-state-ci-token-value"
+        self.put(".local/ci/private/web-state.log", "passing state test\n" * 4000 +
+                 "AssertionError: expected server state 'running' but saw 'stopped'\n" +
+                 secret + "\nAuthorization: Bearer unknown-state-header\n" +
+                 "FINAL STATE ASSERTION\n")
+        self.put(".local/ci/private/release-verify.log", "excluded earlier stage output")
+        report = DIAGNOSTICS.collect(self.root, COMMIT, {"CI_JOB_TOKEN": secret})
+        self.assertEqual([entry["path"] for entry in report["files"]],
+                         [".local/ci/private/web-state.log"])
+        entry = report["files"][0]
+        self.assertTrue(entry["truncated"])
+        self.assertLessEqual(len(entry["tail"].encode()), DIAGNOSTICS.MAX_TAIL)
+        self.assertIn("expected server state 'running' but saw 'stopped'", entry["tail"])
+        self.assertIn("FINAL STATE ASSERTION", entry["tail"])
+        encoded = DIAGNOSTICS.serialize(report).decode()
+        self.assertLessEqual(len(encoded.encode()), DIAGNOSTICS.MAX_REPORT)
+        for value in [secret, "unknown-state-header", "excluded earlier stage output"]:
+            self.assertNotIn(value, encoded)
 
     def test_symlink_file_and_directory_and_hardlink_cannot_escape_workspace(self):
         outside = self.root.parent / (self.root.name + "-outside-secret")

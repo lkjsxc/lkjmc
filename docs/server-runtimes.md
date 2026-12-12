@@ -69,6 +69,16 @@ replaces the editable `server.properties` keys, the form shows and submits every
 starting value, including the host bootstrap's 40 players and 8/6 chunk distances.
 Imports omit `settings`; the imported server keeps its own.
 
+Minecraft 1.21.9 ignores the `pvp`, `spawn-monsters` and `allow-nether` properties;
+the world's game rules replaced them. The file still records the saved values. On
+1.21.9 and later (26.x included), the agent also sends them through the guest console
+after the first ready start of each settings revision: `gamerule pvp`,
+`spawn_monsters` and `allow_entering_nether_using_portals` (camel case on 1.21.9 and
+1.21.10), once each for the Overworld, the Nether and the End, because Paper keeps
+game rules per world. Once a revision is applied, a rule changed in game stands until
+the next saved revision. If the console fails, the server keeps running, and the agent
+tries again on the next start. No guest helper change is involved.
+
 Creates queued before runtime descriptors keep the original Paper jar-install
 contract, including the existing bootstrap configuration and prepared/committed
 install receipts. Only successful provisioning publishes their resolved ingress
