@@ -68,6 +68,37 @@ is RAM minus max(1024 MiB, ceil(15% RAM)); the 12 GiB pack gets 10444 MiB of hea
 Host capacity and owner quota checks still apply; these changes do not enlarge
 production quotas or host capacity.
 
+## Offline release check
+
+When a release is intended to offer managed runtimes, use the agent from the
+verified release with the rendered Core catalogue, an independent export of
+the host's `presets` JSON array, and the unpacked root of the intended guest
+image. Both files contain full descriptors. Export only the array from the
+host renderer. The public API omits the artifact pins needed for this check.
+
+```sh
+bin/lkjmc-agent check-runtimes \
+  --core-presets staged/core-presets.json \
+  --host-presets staged/host-presets.json \
+  --guest-root staged/guest-root
+```
+
+The check validates both arrays with the service runtime rules and requires
+each Core offer to match a complete host descriptor after defaults are applied.
+Array order is immaterial. The host may retain extra builds for existing servers.
+The check looks for each offered Java major at `/opt/lkjmc/java/<major>/bin/java`
+inside the supplied image tree. It requires an executable regular file, including
+for links that resolve within the tree. It never runs Java, contacts services,
+or reads the agent's service configuration.
+
+Missing or empty catalogues, duplicate entries, descriptor differences and
+unavailable Java executables produce a nonzero exit. This is an explicit check.
+Core can still start without presets and the agent's ordinary `--config FILE --check`
+still accepts an empty `presets` array. Archive verification remains independent.
+The operator must associate the rendered inputs and image tree with the target
+release. A passing check cannot establish the image fingerprint, JVM version,
+game readiness or deployed state.
+
 ## Artifact and build boundary
 
 `ops/server-runtime-sources.json` records official upstream resolution evidence.
