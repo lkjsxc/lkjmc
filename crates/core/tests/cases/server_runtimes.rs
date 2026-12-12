@@ -8,8 +8,20 @@ fn runtime_catalog() -> Vec<lkjmc_core::server_runtime::Runtime> {
     serde_json::from_str(include_str!("../../../../ops/server-runtimes.lock.json")).unwrap()
 }
 
+async fn leased_runtime_job(app: &App, host: &str, job: Uuid, kind: &str) -> (Value, Value) {
+    let (status, polled) = host_http(app, host, "/internal/v1/poll", json!({})).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(polled["job"]["id"], json!(job));
+    assert_eq!(polled["job"]["kind"], kind);
+    let lease = &polled["job"]["lease_token"];
+    let (status, context) =
+        host_http(app, host, &format!("/internal/v1/jobs/{job}/context"), json!({"lease_token":lease})).await;
+    assert_eq!(status, StatusCode::OK, "{context}");
+    (lease.clone(), context["server"].clone())
+}
+
 #[sqlx::test(migrations = "../../migrations")]
-async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(pool: PgPool) {
+async fn paper_versions_and_settings_survive_http_creation_and_first_start_dispatch(pool: PgPool) {
     let mut app = app(pool);
     Arc::make_mut(&mut app.config).development = false;
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ops/server-runtimes.lock.json");
@@ -69,10 +81,17 @@ async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(poo
     restarted.presets = Arc::default();
     let host = host_token(&app).await;
     let mut created = Vec::new();
-    for reference in ["paper:1.21.11:130", "paper:26.2:129"] {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../../tests/fixtures/paper_starts.json")).unwrap();
+    for case in &cases {
+        let reference = case["runtime_ref"].as_str().unwrap();
         let row = preset(reference);
         let expected = app.presets.iter().find(|p| p.reference() == reference).unwrap();
-        let request = create(row);
+        let mut request = create(row);
+        if case["settings_revision"] == 1 {
+            request["command"]["settings"] = case["settings"].clone();
+            request["command"]["settings"].as_object_mut().unwrap().remove("jvm_args");
+        }
         let (status, body) = http(&app, &owner, "POST", "/api/v1/commands", request.clone(), true).await;
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(body["request_id"], request["request_id"]);
@@ -80,27 +99,18 @@ async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(poo
         let server = id(&body["result"], "server_id");
         let job = id(&body["result"], "job_id");
         assert!(!existing.contains(&server));
-        created.push((server, reference));
+        created.push((server, case));
         assert_eq!(http(&restarted, &owner, "POST", "/api/v1/commands", request, true).await, (status, body));
 
-        let (_, polled) = host_http(&restarted, &host, "/internal/v1/poll", json!({})).await;
-        assert_eq!(polled["job"]["id"], json!(job));
-        assert_eq!(polled["job"]["kind"], "server.create");
-        let lease = &polled["job"]["lease_token"];
-        let (status, context) = host_http(
-            &restarted,
-            &host,
-            &format!("/internal/v1/jobs/{job}/context"),
-            json!({"lease_token":lease}),
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
-        let target = &context["server"];
+        let (lease, target) = leased_runtime_job(&restarted, &host, job, "server.create").await;
         assert_eq!(target["id"], json!(server));
         assert_eq!(target["owner"], json!(owner.id));
         assert_eq!(target["software"], row["software"]);
         assert_eq!(target["version"], row["version"]);
         assert_eq!(target["runtime"], json!(expected));
+        assert_eq!(target["settings"], case["settings"]);
+        assert_eq!(target["settings_revision"], case["settings_revision"]);
+        assert_eq!(target["settings_applied_revision"], 0);
         assert_eq!(target["capabilities"]["proxy_join"], false);
         let (status, _) = host_http(
             &restarted,
@@ -115,8 +125,11 @@ async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(poo
         assert_eq!(status, StatusCode::OK);
     }
 
-    // Check both after the second create so it cannot replace the first selection.
-    for (server, reference) in created {
+    // Check all after the last create so it cannot replace an earlier selection.
+    let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap();
+    assert_eq!(jobs, cases.len() as i64);
+    for (server, case) in created {
+        let reference = case["runtime_ref"].as_str().unwrap();
         let row = preset(reference);
         let path = format!("/api/v1/servers/{server}?section=manage-overview");
         let (status, view) = http(&restarted, &owner, "GET", &path, json!({}), false).await;
@@ -128,10 +141,21 @@ async fn paper_versions_survive_http_creation_and_host_dispatch_in_isolation(poo
             http(&restarted, &neighbor, "GET", &path, json!({}), false).await.0,
             StatusCode::FORBIDDEN
         );
+
+        // Stop at the first start lease. The agent test consumes the same four cases.
+        let request = json!({"request_id":Uuid::new_v4(),"command":{"type":"server_start","id":server}});
+        let (status, body) = http(&restarted, &owner, "POST", "/api/v1/commands", request, true).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let job = id(&body["result"], "job_id");
+        let (_, target) = leased_runtime_job(&restarted, &host, job, "server.start").await;
+        assert_eq!(target["id"], json!(server));
+        let expected = app.presets.iter().find(|p| p.reference() == reference).unwrap();
+        assert_eq!(target["runtime"], json!(expected));
+        assert_eq!(target["settings"], case["settings"]);
+        assert_eq!(target["settings_revision"], case["settings_revision"]);
+        assert_eq!(target["settings_applied_revision"], 0);
     }
     assert_eq!(snapshot().await.unwrap(), before);
-    let jobs: i64 = sqlx::query_scalar("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap();
-    assert_eq!(jobs, 2);
 }
 
 #[sqlx::test(migrations = "../../migrations")]

@@ -106,7 +106,7 @@ elif args[0] == 'exec':
             print('{"released":true}')
         elif action == 'status':
             print('{"active":false}')
-        elif action in ('bootstrap', 'runtime_build', 'import_release', 'import_restore_release', 'start'):
+        elif action in ('bootstrap', 'runtime_build', 'settings_apply', 'import_release', 'import_restore_release', 'start'):
             assert not (root / 'stale-helper').exists()
             # Run guest logic in the disposable fixture tree without a VM or systemd.
             import importlib.util
@@ -120,18 +120,30 @@ elif args[0] == 'exec':
                 if (root / 'game-active').exists():
                     raise ValueError('game still active')
             guest.server_stopped = stopped
+            guest.owner = lambda path: None
+            guest.os.chown = lambda *args: None
             guest.os.sync = lambda: None
             guest.systemctl = lambda *args: sys.exit('fixture reached Minecraft start')
             try:
                 if action == 'bootstrap':
-                    guest.ROOT.mkdir(exist_ok=True)
-                    guest.runtime_configuration(request['java'], request['memory_mib'],
-                                                request['software'], request['runtime'])
-                    print('{"configured":true}')
+                    # Let bootstrap write the real default properties in a private guest tree.
+                    guest.Path = lambda path: root / 'image' / Path(path).relative_to('/')
+                    guest.__file__ = '/usr/local/lib/lkjmc/guest.py'
+                    helper = guest.Path(guest.__file__)
+                    helper.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(root / 'guest-source.py', helper)
+                    guest.Path('/etc/systemd/system').mkdir(parents=True, exist_ok=True)
+                    guest.Path('/etc/lkjmc-guest-image').write_text('rebuild-v1')
+                    java = guest.Path(f"/opt/lkjmc/java/{request['java']}/bin/java")
+                    java.parent.mkdir(parents=True, exist_ok=True)
+                    java.touch()
+                    guest.os.geteuid = lambda: 0
+                    guest.pwd.getpwnam = lambda name: None
+                    guest.systemctl = lambda *args: None
+                    request['forwarding_secret'] = 'a' * 64
+                    print(json.dumps(guest.dispatch(action, request)))
                 elif action == 'runtime_build':
                     assert request['runtime']['launch']['kind'] == 'jar'
-                    guest.owner = lambda path: None
-                    guest.os.chown = lambda *args: None
                     result = guest.dispatch(action, request)
                     guest.verify_runtime()
                     argv = guest.launch_command(json.loads(guest.CONFIG.read_text()))

@@ -236,8 +236,11 @@ impl Fixture {
 }
 
 #[tokio::test]
-async fn paper_versions_reach_the_guest_build_receipt_and_launch_command() {
-    for reference in ["paper:1.21.11:130", "paper:26.2:129"] {
+async fn paper_versions_and_settings_reach_the_guest_before_first_start() {
+    let cases: Vec<Value> =
+        serde_json::from_str(include_str!("../../../tests/fixtures/paper_starts.json")).unwrap();
+    for case in cases {
+        let reference = case["runtime_ref"].as_str().unwrap();
         let mut fixture = Fixture::new().await;
         let mut catalog: Vec<crate::config::Preset> =
             serde_json::from_str(include_str!("../../../ops/server-runtimes.lock.json")).unwrap();
@@ -254,6 +257,9 @@ async fn paper_versions_reach_the_guest_build_receipt_and_launch_command() {
         fixture.server["software"] = json!(preset.software);
         fixture.server["version"] = json!(preset.version);
         fixture.server["runtime"] = json!(preset);
+        fixture.server["settings_revision"] = case["settings_revision"].clone();
+        fixture.server["settings"] = case["settings"].clone();
+        fixture.server["settings_applied_revision"] = json!(0);
         let java = preset.java;
         fixture.worker.config.presets = catalog;
         // Keep the development VM small enough for CI.
@@ -283,6 +289,52 @@ async fn paper_versions_reach_the_guest_build_receipt_and_launch_command() {
             json!("server.jar"),
             json!("nogui")
         ]));
+
+        let properties = fixture.root.join("server/server.properties");
+        let bootstrap = std::fs::read_to_string(&properties).unwrap();
+        assert!(!bootstrap.contains("level-seed="));
+        assert!(!fixture.calls().contains("\"settings_apply\""));
+        fixture.server["desired"] = json!("running");
+        let error = fixture
+            .worker
+            .start(&fixture.binding, &fixture.server)
+            .await
+            .unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("fixture reached Minecraft start"),
+            "{error:#}"
+        );
+        let calls = fixture.calls();
+        let start = calls
+            .find("\"/usr/local/lib/lkjmc/guest.py\", \"start\"")
+            .unwrap();
+        let prepared = std::fs::read_to_string(&properties).unwrap();
+        let marker = "control/settings-applied.json";
+        if case["settings_revision"] == 1 {
+            assert!(calls.find("\"settings_apply\"").unwrap() < start);
+            assert_eq!(read(marker)["revision"], 1);
+            for (key, value) in case["settings"]["properties"].as_object().unwrap() {
+                let expected = format!("{key}={}", value.as_str().unwrap());
+                assert!(prepared.lines().any(|line| line == expected), "{expected}");
+            }
+            for managed in [
+                "online-mode=false",
+                "server-port=25565",
+                "enable-rcon=false",
+            ] {
+                assert!(prepared.lines().any(|line| line == managed), "{managed}");
+            }
+        } else {
+            assert!(!calls.contains("\"settings_apply\""));
+            assert!(!fixture.root.join(marker).exists());
+            assert_eq!(prepared, bootstrap);
+        }
+        assert_eq!(
+            read("etc/server.json")["runtime"],
+            fixture.server["runtime"]
+        );
     }
 }
 

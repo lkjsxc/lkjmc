@@ -207,9 +207,12 @@ are 10 minutes for vanilla-compatible servers and 30 minutes for client packs;
 The existing host resource accounting serializes starts and preserves host reserve.
 
 Run `cargo test --workspace --locked --offline` with an isolated PostgreSQL 18 and
-matching `LKJMC_PG_DUMP`. Limit build/test parallelism to four. The two
-`paper_versions_` tests cover HTTP creation through host dispatch and a separate
-host-to-guest build using fixture bytes and simulated Incus. Guest log tests
+matching `LKJMC_PG_DUMP`. Limit build/test parallelism to four.
+`cargo test --workspace --locked --offline paper_versions` runs the two tests
+sharing `tests/fixtures/paper_starts.json`. Both Paper versions exercise explicit
+starting settings and omitted settings. Core checks the HTTP creation and
+first-start job contexts. A separate agent test uses fixture bytes and simulated
+Incus to check guest properties before the first systemd start. Guest log tests
 require the guest's UTC timezone. Guest fault tests and CI policy tests use
 `TZ=UTC python3 -m unittest discover -s tests/guest -v` and
 `python3 -m unittest discover -s tests/ci -v`. Real Incus/systemd installer execution,

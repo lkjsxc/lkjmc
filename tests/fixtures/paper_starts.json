@@ -1,0 +1,34 @@
+[
+  {
+    "runtime_ref": "paper:1.21.11:130",
+    "settings_revision": 1,
+    "settings": {
+      "properties": {
+        "level-seed": "birch", "difficulty": "hard", "gamemode": "survival",
+        "max-players": "14", "view-distance": "9", "simulation-distance": "5"
+      },
+      "configs": {}, "jvm_args": null
+    }
+  },
+  {
+    "runtime_ref": "paper:26.2:129",
+    "settings_revision": 1,
+    "settings": {
+      "properties": {
+        "level-seed": "spruce", "difficulty": "peaceful", "gamemode": "creative",
+        "max-players": "24", "view-distance": "10", "simulation-distance": "7"
+      },
+      "configs": {}, "jvm_args": null
+    }
+  },
+  {
+    "runtime_ref": "paper:1.21.11:130",
+    "settings_revision": 0,
+    "settings": {"properties": {}, "configs": {}, "jvm_args": null}
+  },
+  {
+    "runtime_ref": "paper:26.2:129",
+    "settings_revision": 0,
+    "settings": {"properties": {}, "configs": {}, "jvm_args": null}
+  }
+]
