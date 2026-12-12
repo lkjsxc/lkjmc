@@ -199,6 +199,7 @@ pub async fn command(
             storage_mib,
             visibility: v,
             community,
+            settings,
         } => {
             visibility(v)?;
             let name = label(name, 64)?;
@@ -242,11 +243,24 @@ pub async fn command(
                     "text.this_exceeds_your_server_creation_allowance_ask_an_admi_34c36ec796",
                 ));
             }
+            // Starting settings are an ordinary first revision: the first start
+            // applies them before Minecraft generates the world (seed, mode).
+            let (settings, settings_revision) = match settings {
+                Some(doc) => {
+                    let mut doc = doc.clone();
+                    if let Some(object) = doc.as_object_mut() {
+                        object.entry("jvm_args").or_insert(Value::Null);
+                    }
+                    crate::server_settings::validate(&doc, *memory_mib)?;
+                    (doc, 1_i64)
+                }
+                None => (json!({"properties":{},"configs":{},"jvm_args":null}), 0),
+            };
             let id = Uuid::new_v4();
             let runtime =
                 crate::presets::select(app, software, &version, loader_version.as_deref())?;
-            sqlx::query("INSERT INTO servers(id,owner,community_id,name,kind,visibility,version,software,memory_mib,cpu_millis,storage_mib,runtime,capabilities,idle_seconds) VALUES($1,$2,$3,$4,'custom',$5,$6,$7,$8,$9,$10,$11,$12,$13)")
-                .bind(id).bind(me).bind(community).bind(name).bind(v).bind(version).bind(software).bind(memory_mib).bind(cpu_millis).bind(storage_mib).bind(runtime.map(|r| serde_json::to_value(r).expect("runtime serialization"))).bind(runtime.map(|r| {let mut c=r.capabilities();c["proxy_join"]=json!(false);c["bedrock"]=json!(false);c}).unwrap_or(json!({}))).bind(runtime.map(|r|if r.required_client_mods {1800} else {r.memory_profile.idle_seconds() as i32}).unwrap_or(600)).execute(&mut *db).await?;
+            sqlx::query("INSERT INTO servers(id,owner,community_id,name,kind,visibility,version,software,memory_mib,cpu_millis,storage_mib,runtime,capabilities,idle_seconds,settings,settings_revision) VALUES($1,$2,$3,$4,'custom',$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15)")
+                .bind(id).bind(me).bind(community).bind(name).bind(v).bind(version).bind(software).bind(memory_mib).bind(cpu_millis).bind(storage_mib).bind(runtime.map(|r| serde_json::to_value(r).expect("runtime serialization"))).bind(runtime.map(|r| {let mut c=r.capabilities();c["proxy_join"]=json!(false);c["bedrock"]=json!(false);c}).unwrap_or(json!({}))).bind(runtime.map(|r|if r.required_client_mods {1800} else {r.memory_profile.idle_seconds() as i32}).unwrap_or(600)).bind(&settings).bind(settings_revision).execute(&mut *db).await?;
             let result = job(
                 db,
                 me,

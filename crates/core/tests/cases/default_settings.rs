@@ -8,7 +8,7 @@ async fn newly_created_server_has_an_editable_default_document(pool: PgPool) {
     let created = run(&app, &owner, Command::ServerCreate {
         name: "Native server".into(), software: "custom".into(), version: "local".into(),
         loader_version: None, memory_mib: 4096, cpu_millis: 2000, storage_mib: 16384,
-        visibility: "private".into(), community: None,
+        visibility: "private".into(), community: None, settings: None,
     }).await;
     let server = id(&created, "server_id");
     let route = format!("/api/v1/servers/{server}/settings");
@@ -75,4 +75,59 @@ async fn default_settings_migration_preserves_existing_documents_and_runtime_sta
     let result = run(&app, &owner, Command::ServerSettings { id: native, expected_revision: 0, settings: edited }).await;
     assert_eq!(result["revision"], 1);
     assert_eq!(result["restart_needed"], true);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn starting_settings_reach_the_first_start_before_world_generation(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Starting owner", false).await;
+    sqlx::query("INSERT INTO hosting_allowances VALUES($1,4,4,8192,8000,81920,81920)")
+        .bind(owner.id).execute(&app.db).await.unwrap();
+    let create = |settings: Value| serde_json::from_value::<Command>(json!({
+        "type":"server_create","name":"Seeded","software":"custom","version":"1.21.11",
+        "memory_mib":4096,"cpu_millis":2000,"storage_mib":16384,"visibility":"private",
+        "community":null,"settings":settings})).unwrap();
+    // Invalid starting settings create nothing: managed keys, bad values, extra keys.
+    for bad in [
+        json!({"properties":{"online-mode":"false"},"configs":{}}),
+        json!({"properties":{"difficulty":"impossible"},"configs":{}}),
+        json!({"properties":{},"configs":{},"world":"x"}),
+        json!({"properties":{}}),
+        json!("difficulty=hard"),
+    ] {
+        assert!(commands::execute(&app, &owner, Request { request_id: Uuid::new_v4(), command: create(bad) }).await.is_err());
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM servers").fetch_one(&app.db).await.unwrap(), 0);
+    let starting = json!({"properties":{"level-seed":"lkjmc","difficulty":"hard","gamemode":"creative","max-players":"12"},"configs":{}});
+    let created = run(&app, &owner, create(starting.clone())).await;
+    let server = id(&created, "server_id");
+    let mut stored = starting.clone();
+    stored["jvm_args"] = Value::Null;
+    let (status, body) = http(&app, &owner, "GET", &format!("/api/v1/servers/{server}/settings"), json!({}), false).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["settings"], stored);
+    assert_eq!(body["revision"], 1);
+    assert_eq!(body["applied_revision"], 0);
+    assert_eq!(body["restart_needed"], true);
+    // Creation enqueues only provisioning; the settings ride along to the host.
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs WHERE server_id=$1").bind(server).fetch_one(&app.db).await.unwrap(), 1);
+    let token = host_token(&app).await;
+    let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    assert_eq!(job["kind"], "server.create");
+    let (status, context) = host_http(&app, &token, &format!("/internal/v1/jobs/{}/context", id(job, "id")), json!({"lease_token":job["lease_token"]})).await;
+    assert_eq!(status, StatusCode::OK, "{context}");
+    assert_eq!(context["server"]["settings"], stored);
+    // The agent runs settings_apply whenever settings_revision > 0 at start.
+    assert_eq!(context["server"]["settings_revision"], 1);
+    assert_eq!(context["server"]["settings_applied_revision"], 0);
+    // Omitting starting settings keeps the untouched default document.
+    let plain = run(&app, &owner, Command::ServerCreate {
+        name: "Plain".into(), software: "custom".into(), version: "local".into(),
+        loader_version: None, memory_mib: 4096, cpu_millis: 2000, storage_mib: 16384,
+        visibility: "private".into(), community: None, settings: None,
+    }).await;
+    let (_, body) = http(&app, &owner, "GET", &format!("/api/v1/servers/{}/settings", id(&plain, "server_id")), json!({}), false).await;
+    assert_eq!(body["revision"], 0);
+    assert_eq!(body["settings"], json!({"properties":{},"configs":{},"jvm_args":null}));
 }

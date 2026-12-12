@@ -412,7 +412,9 @@ test("phone layouts keep copy and preset controls large enough to tap", async ({
   const copy = page.locator(".server-row").getByRole("button");
   expect((await copy.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   await page.goto(url("/hosting/servers/new"));
-  for (const preset of await page.locator(".memory-profiles button").all())
+  for (const preset of await page
+    .locator(".memory-profiles button, .version-row")
+    .all())
     expect((await preset.boundingBox())!.height).toBeGreaterThanOrEqual(40);
   // Tabs keep their place whether or not the status pill is shown.
   await page.goto(url(`/hosting/servers/${sid}/console`));

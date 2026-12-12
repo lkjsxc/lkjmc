@@ -2108,5 +2108,20 @@
   "hosting.wait.start.unexpected": "Startup hit an unexpected problem and will retry automatically. Support reference: {reference}",
   "server.superseded_name": "{name} (old)",
   "server.superseded_tag": "Old",
-  "server.superseded_note": "The old server from before the move. The current official {name} is a separate world."
+  "server.superseded_note": "The old server from before the move. The current official {name} is a separate world.",
+  "hosting.minecraft_version": "Minecraft version",
+  "hosting.other_version": "Another version",
+  "hosting.software_for": "Server software for {version}",
+  "hosting.build_label": "Build",
+  "hosting.loader_version_label": "Loader version",
+  "hosting.newest_build": "{build} (newest)",
+  "hosting.starting_settings": "Starting settings",
+  "hosting.starting_settings_note": "Applied on the first start, before Minecraft generates the world. You can change them later in Settings.",
+  "hosting.world_seed": "World seed",
+  "hosting.world_seed_random": "Random",
+  "hosting.world_type": "World type",
+  "hosting.world_type_normal": "Default",
+  "hosting.world_type_flat": "Superflat",
+  "hosting.world_type_large_biomes": "Large biomes",
+  "hosting.world_type_amplified": "Amplified"
 }

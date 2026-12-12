@@ -2108,5 +2108,20 @@
   "hosting.wait.start.unexpected": "起動中に予期しない問題が起きました。自動で再試行します。問い合わせ番号: {reference}",
   "server.superseded_name": "{name}（旧）",
   "server.superseded_tag": "旧",
-  "server.superseded_note": "移行前の旧サーバーです。現在の公式の{name}とは別のワールドです。"
+  "server.superseded_note": "移行前の旧サーバーです。現在の公式の{name}とは別のワールドです。",
+  "hosting.minecraft_version": "Minecraftのバージョン",
+  "hosting.other_version": "その他のバージョン",
+  "hosting.software_for": "{version} のサーバーソフト",
+  "hosting.build_label": "ビルド",
+  "hosting.loader_version_label": "ローダーのバージョン",
+  "hosting.newest_build": "{build}（最新）",
+  "hosting.starting_settings": "最初の設定",
+  "hosting.starting_settings_note": "最初の起動時、ワールドが作られる前に適用されます。あとから設定で変更できます。",
+  "hosting.world_seed": "ワールドのシード値",
+  "hosting.world_seed_random": "ランダム",
+  "hosting.world_type": "ワールドタイプ",
+  "hosting.world_type_normal": "デフォルト",
+  "hosting.world_type_flat": "スーパーフラット",
+  "hosting.world_type_large_biomes": "大きなバイオーム",
+  "hosting.world_type_amplified": "アンプリファイド"
 }

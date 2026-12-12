@@ -3,6 +3,23 @@ import { test, expect, type BrowserContext, type Page } from "@playwright/test";
 import { mountFixture, sid, otherSid, aid } from "./fixture.mjs";
 
 const url = (path: string) => "https://ux.fixture/#" + path;
+/** The starting settings a new world submits: shown defaults plus overrides. */
+const starting = (properties: Record<string, string> = {}) => ({
+  properties: {
+    "level-seed": "",
+    "level-type": "minecraft:normal",
+    gamemode: "survival",
+    difficulty: "easy",
+    hardcore: "false",
+    pvp: "true",
+    "max-players": "40",
+    "view-distance": "8",
+    "simulation-distance": "6",
+    ...properties,
+  },
+  configs: {},
+  jvm_args: null,
+});
 const expeditions = `/worlds/${sid}/expeditions`;
 const catalogs = {
   en: JSON.parse(
@@ -1258,8 +1275,10 @@ for (const language of ["en", "ja"] as const)
     const memory = form.locator('input[name="memory"]');
     const cpu = form.locator('input[name="cpu"]');
     const storage = form.locator('input[name="storage"]');
-    const software = form.locator("select").first();
     const visibility = form.locator("select").last();
+    const version = (value: string) =>
+      form.locator(`input[name="minecraft-version"][value="${value}"]`);
+    await expect(version("1.21.11")).toBeChecked();
     await expect(memory).toHaveAttribute("min", "0.5");
     await expect(memory).toHaveAttribute("max", "4");
     await expect(cpu).toHaveAttribute("min", "1");
@@ -1271,17 +1290,23 @@ for (const language of ["en", "ja"] as const)
     await cpu.fill("2");
     await storage.fill("6.5");
     await visibility.selectOption("invite");
-    await software.selectOption("custom");
+    await form.locator('select[name="gamemode"]').selectOption("creative");
+    await form.locator('input[name="level-seed"]').fill("draft seed");
+    await version("custom").check();
     await form.locator('input[name="version"]').fill("1.21.11-custom");
-    await software.selectOption("paper/1.21.11/");
+    await version("1.21.11").check();
+    await expect(form.locator('input[name="version"]')).toHaveCount(0);
     await expect(name).toHaveValue("Workshop draft");
     await expect(memory).toHaveValue("1.5");
     await expect(cpu).toHaveValue("2");
     await expect(storage).toHaveValue("6.5");
     await expect(visibility).toHaveValue("invite");
-    await software.selectOption("custom");
+    await version("custom").check();
     await expect(form.locator('input[name="version"]')).toHaveValue(
       "1.21.11-custom",
+    );
+    await expect(form.locator('input[name="level-seed"]')).toHaveValue(
+      "draft seed",
     );
     await expect(page.locator(".hosting-create-summary")).toContainText(
       "1.5 GiB",
@@ -1326,6 +1351,10 @@ for (const language of ["en", "ja"] as const)
         cpu_millis: 2000,
         storage_mib: 6656,
         visibility: "invite",
+        settings: starting({
+          gamemode: "creative",
+          "level-seed": "draft seed",
+        }),
       },
       {
         type: "server_create",
@@ -1338,6 +1367,10 @@ for (const language of ["en", "ja"] as const)
         cpu_millis: 2000,
         storage_mib: 6656,
         visibility: "invite",
+        settings: starting({
+          gamemode: "creative",
+          "level-seed": "draft seed",
+        }),
       },
     ]);
   });
@@ -1359,25 +1392,25 @@ for (const build of ["116", "130"])
       .map((p: any) => ({ ...p, memory_mib: 4096, cpu_millis: 2000 }));
     await page.goto(url("/hosting/servers/new"));
     const form = page.locator(".hosting-create-form");
-    const software = form.locator("select").first();
+    const buildChoice = form.locator('select[name="build"]');
     const memory = form.locator('input[name="memory"]');
     const cpu = form.locator('input[name="cpu"]');
-    await expect(software.locator("optgroup")).toHaveAttribute(
-      "label",
-      catalogs.en["hosting.group_plugins"],
-    );
-    // Builds are named as builds; the server-side Java runtime is not a choice.
-    await expect(software.locator("option")).toHaveText([
-      "Paper 1.21.11 · build 116",
-      "Paper 1.21.11 · build 130",
-      catalogs.en["text.custom_jar"],
+    await expect(form.getByRole("radio", { name: /^1\.21\.11/ })).toBeChecked();
+    await expect(form.getByRole("radio", { name: /^Paper/ })).toBeChecked();
+    // Builds are named as builds, newest first; Java is not a choice.
+    await expect(buildChoice.locator("option")).toHaveText([
+      "build 130 (newest)",
+      "build 116",
     ]);
-    await software.selectOption(`paper/1.21.11/${build}`);
+    await expect(buildChoice).toHaveValue("paper/1.21.11/130");
+    await buildChoice.selectOption(`paper/1.21.11/${build}`);
     await expect(page.locator(".hosting-create-summary")).toContainText(
       `Paper 1.21.11 · build ${build}`,
     );
-    await expect(form.locator(".field-help").first()).toHaveText(
-      catalogs.en["hosting.software_help.paper"],
+    await expect(
+      form.getByRole("radio", { name: /^Paper/ }),
+    ).toHaveAccessibleName(
+      "Paper " + catalogs.en["hosting.software_help.paper"],
     );
     await expect(memory).toHaveValue("4");
     await expect(memory).toHaveAttribute("min", "4");
@@ -1422,6 +1455,7 @@ for (const build of ["116", "130"])
         cpu_millis: 2000,
         storage_mib: 1024,
         visibility: "private",
+        settings: starting(),
       },
     ]);
   });
@@ -1454,47 +1488,47 @@ test("Hosting runtime switching raises minima, preserves larger drafts, and bloc
   ];
   await page.goto(url("/hosting/servers/new"));
   const form = page.locator(".hosting-create-form");
-  const software = form.locator("select").first();
+  const version = (value: string) =>
+    form.locator(`input[name="minecraft-version"][value="${value}"]`);
   const memory = form.locator('input[name="memory"]');
   const cpu = form.locator('input[name="cpu"]');
-  await expect(software.locator("optgroup")).toHaveCount(2);
-  await expect(software.locator("optgroup").nth(0)).toHaveAttribute(
-    "label",
-    catalogs.en["hosting.group_plugins"],
-  );
-  await expect(software.locator("optgroup").nth(1)).toHaveAttribute(
-    "label",
-    catalogs.en["hosting.group_modded"],
-  );
-  await software.selectOption("forge/1.20.1/47.4.10");
+  // Newest first, each version naming the software it offers.
+  await expect(form.locator(".version-row")).toHaveText([
+    "1.21.11Paper",
+    "1.20.1Forge",
+    catalogs.en["hosting.other_version"] + catalogs.en["text.custom_jar"],
+  ]);
+  await version("1.20.1").check();
   await expect(page.locator(".hosting-create-summary")).toContainText(
     "Forge 1.20.1 · loader 47.4.10",
   );
-  await expect(form.locator(".field-help").first()).toHaveText(
-    catalogs.en["hosting.software_help.forge"],
-  );
+  await expect(form.getByRole("radio", { name: /^Forge/ })).toBeChecked();
+  await expect(form.locator(".build-note")).toHaveText("loader 47.4.10");
+  await expect(
+    form.locator(".check-field").filter({ hasText: "Forge" }),
+  ).toContainText(catalogs.en["hosting.software_help.forge"]);
   await expect(memory).toHaveValue("12");
   await expect(memory).toHaveAttribute("min", "12");
   await expect(cpu).toHaveValue("6");
   await expect(cpu).toHaveAttribute("min", "6");
   await memory.fill("14");
   await cpu.fill("7");
-  await software.selectOption("paper/1.21.11/130");
+  await version("1.21.11").check();
   await expect(memory).toHaveValue("14");
   await expect(cpu).toHaveValue("7");
-  await software.selectOption("custom");
+  await version("custom").check();
   await expect(memory).toHaveAttribute("min", "0.5");
   await expect(cpu).toHaveAttribute("min", "1");
   await memory.fill("1");
   await cpu.fill("1");
-  await software.selectOption("forge/1.20.1/47.4.10");
+  await version("1.20.1").check();
   await expect(memory).toHaveValue("12");
   await expect(cpu).toHaveValue("6");
 
   state.hosting.limits.memory_mib = 4096;
   state.hosting.limits.cpu_millis = 4000;
   await page.reload();
-  await software.selectOption("forge/1.20.1/47.4.10");
+  await version("1.20.1").check();
   await form.locator('input[name="name"]').fill("Too large");
   await form
     .getByRole("button", { name: "Create server", exact: true })

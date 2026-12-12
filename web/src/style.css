@@ -3324,6 +3324,84 @@ progress::-moz-progress-bar {
   display: block;
   margin-top: 4px;
 }
+/* Version-first server creation: Minecraft, then software, then build. */
+.version-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 8px;
+}
+.version-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 8px;
+  row-gap: 2px;
+  align-items: center;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.version-row:hover {
+  background: var(--hover);
+}
+.version-row:has(input:checked) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+.version-row:has(input:focus-visible) {
+  box-shadow: var(--focus);
+}
+.version-name {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.version-row small {
+  grid-column: 2;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.hosting-form-section .build-field {
+  margin: 14px 0 0;
+}
+.build-note {
+  margin: 12px 0 0;
+}
+.starting-settings {
+  margin-top: 20px;
+}
+.hosting-form-section .starting-settings legend {
+  margin-bottom: 4px;
+  font-size: 14px;
+}
+.starting-settings .field-help {
+  margin: 0 0 12px;
+}
+.starting-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.starting-grid .field {
+  margin-bottom: 0;
+}
+.starting-flags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 14px;
+}
+.starting-flags .check-field {
+  display: flex;
+  align-items: center;
+  font-size: 14px;
+  font-weight: 500;
+}
+@media (max-width: 480px) {
+  .starting-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 @media (max-width: 600px) {
   .hosting-members .member-add .action-form fieldset {
     grid-template-columns: minmax(0, 1fr);

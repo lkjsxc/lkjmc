@@ -471,32 +471,53 @@ test("creation offers every pinned runtime and carries its exact build into impo
   state.hosting.limits.memory_mib = 131072;
   state.hosting.limits.cpu_millis = 32000;
   await page.goto(url("/hosting/servers/new"));
-  const software = page.getByRole("combobox", {
-    name: "Server software",
-    exact: true,
-  });
-  for (const runtime of catalog)
-    await expect(
-      software.locator(
-        `option[value="${runtime.software}/${runtime.version}/${runtime.loader_version}"]`,
-      ),
-    ).toHaveCount(1);
-  await software.selectOption("fabric/1.19.4/0.19.3");
-  const help = page.locator(".hosting-form-section .field-help").first();
-  await expect(help).toContainText(
+  const form = page.locator(".hosting-create-form");
+  const version = (value: string) =>
+    form.locator(`input[name="minecraft-version"][value="${value}"]`);
+  const software = (value: string) =>
+    form.locator(`input[name="server-software"][value="${value}"]`);
+  const summary = page.locator(".hosting-create-summary");
+  // Every pinned row is reachable as version → software → build.
+  for (const runtime of catalog) {
+    await version(runtime.version).check();
+    await software(runtime.software).check();
+    const builds = catalog.filter(
+      (r: any) =>
+        r.software === runtime.software && r.version === runtime.version,
+    );
+    if (builds.length > 1)
+      await form
+        .locator('select[name="build"]')
+        .selectOption(
+          `${runtime.software}/${runtime.version}/${runtime.loader_version}`,
+        );
+    else await expect(form.locator('select[name="build"]')).toHaveCount(0);
+    await expect(summary).toContainText(
+      `${runtime.version} · ${runtime.software === "forge" || runtime.software === "neoforge" || runtime.software === "fabric" ? "loader" : "build"} ${runtime.loader_version}`,
+    );
+  }
+  const help = (value: string) =>
+    form.locator(
+      `.check-field:has(input[name="server-software"][value="${value}"])`,
+    );
+  await version("1.19.4").check();
+  await expect(help("fabric")).toContainText(
     "These mods run on the server only. Friends join with the normal game.",
   );
-  await software.selectOption("forge/1.20.1/47.4.10");
-  await expect(help).toHaveText(
+  await version("1.20.1").check();
+  await expect(help("forge")).toContainText(
     "For large modpacks. Everyone who joins installs the same modpack.",
   );
-  await software.selectOption("paper/1.21.11/116");
-  await expect(help).toHaveText(
+  await version("1.21.11").check();
+  await expect(help("paper")).toContainText(
     "The usual choice. It supports plugins, and friends join with the normal game.",
   );
-  await software.selectOption("forge/1.20.1/47.4.10");
+  await version("1.20.1").check();
   await page.getByLabel("Name", { exact: true }).fill("Rehearsal pack");
+  await expect(form.locator(".starting-settings")).toBeVisible();
   await page.getByRole("radio", { name: /Import an existing world/ }).check();
+  // An imported server keeps its own settings; none are offered or sent.
+  await expect(form.locator(".starting-settings")).toHaveCount(0);
   // The 50 GiB question is answered where storage is chosen.
   await expect(page.locator(".import-storage-hint")).toContainText(
     "about one and a half times the size of the server you are importing",
@@ -511,6 +532,7 @@ test("creation offers every pinned runtime and carries its exact build into impo
     version: "1.20.1",
     loader_version: "47.4.10",
   });
+  expect(created).not.toHaveProperty("settings");
 });
 
 test("server owners see multi-gigabyte administrator import progress and no submit control", async ({
