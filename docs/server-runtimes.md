@@ -141,6 +141,24 @@ The markers test path checks only. Record the application and GitOps revisions,
 the two export digests and the staged tenant image fingerprint alongside an
 actual release result.
 
+To test the packaged agent before an image is available, use a clean checkout
+of the archive commit and the SHA-256 from the trusted build receipt. Supply
+two independently rendered fixture arrays. The Paper check stays in the checkout
+because GitOps accepts a fixed set of release files.
+
+```sh
+python3 scripts/test_paper_release.py \
+  --archive "$archive" --sha256 "$sha256" \
+  --core-presets fixtures/core.json --host-presets fixtures/host.json
+```
+
+The rehearsal verifies a private copy of the archive and compares its runtime
+lock with the checkout. It runs the extracted agent with disposable Java 17,
+21 and 25 file markers. For each required build it checks rejection after
+removing the row from the host alone and then from both exports. The original
+exports stay intact. Repeat the staged check above with the actual guest tree
+before drawing any conclusions about the image.
+
 ## Artifact and build boundary
 
 `ops/server-runtime-sources.json` records official upstream resolution evidence.
