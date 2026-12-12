@@ -110,6 +110,37 @@ The operator must associate the rendered inputs and image tree with the target
 release. A passing check cannot establish the image fingerprint, JVM version,
 game readiness or deployed state.
 
+### Checking the Paper creation cases
+
+For a release that should offer both Paper builds in `tests/fixtures/paper_starts.json`,
+run the following from the matching application checkout. Use the verified release
+agent. Capture Core's file and the host renderer's array independently from the
+same GitOps revision. Keep those files and the unpacked image read-only during
+the check. Match the staged image's provenance to the published tenant fingerprint
+in both the image receipt and host configuration. The Debian base fingerprint and
+builder input hash identify earlier steps.
+
+```sh
+python3 scripts/check_paper_runtimes.py \
+  --agent release/bin/lkjmc-agent \
+  --core-presets staged/core-presets.json \
+  --host-presets staged/host-presets.json \
+  --guest-root staged/guest-root
+```
+
+This runs `check-runtimes` on the full exports, then requires both tested builds
+in Core and compares their JAR URLs, SHA-256 pins and Java majors to the reviewed
+lock. Both renderers can agree while dropping the same build. They can also
+agree on listing metadata that differs from the lock. Use the lock only for the
+pin comparison. Keep all offered Java majors in the image, including Java 17
+when Forge 1.20.1 is offered.
+
+To rehearse with public pins and disposable executable markers, run
+`cargo test --locked --offline -p lkjmc-agent --test runtime_check`.
+The markers test path checks only. Record the application and GitOps revisions,
+the two export digests and the staged tenant image fingerprint alongside an
+actual release result.
+
 ## Artifact and build boundary
 
 `ops/server-runtime-sources.json` records official upstream resolution evidence.

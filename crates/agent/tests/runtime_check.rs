@@ -49,10 +49,25 @@ impl Fixture {
     }
 
     fn check(&self) -> Output {
-        agent()
+        self.run(agent().arg("check-runtimes"))
+    }
+
+    fn check_paper(&self) -> Output {
+        self.run(
+            Command::new("python3")
+                .arg(concat!(
+                    env!("CARGO_MANIFEST_DIR"),
+                    "/../../scripts/check_paper_runtimes.py"
+                ))
+                .args(["--agent", env!("CARGO_BIN_EXE_lkjmc-agent")])
+                .env("TOKIO_WORKER_THREADS", "1"),
+        )
+    }
+
+    fn run(&self, command: &mut Command) -> Output {
+        command
             .current_dir(&self.0)
             .args([
-                "check-runtimes",
                 "--core-presets",
                 "core.json",
                 "--host-presets",
@@ -65,11 +80,14 @@ impl Fixture {
     }
 
     fn rejects(&self, reason: &str) {
-        let output = self.check();
-        assert!(!output.status.success());
-        let message = String::from_utf8(output.stderr).unwrap();
-        assert!(message.contains(reason), "{message}");
+        assert_rejected(self.check(), reason);
     }
+}
+
+fn assert_rejected(output: Output, reason: &str) {
+    assert!(!output.status.success(), "{output:?}");
+    let message = String::from_utf8(output.stderr).unwrap();
+    assert!(message.contains(reason), "{message}");
 }
 
 #[test]
@@ -162,4 +180,53 @@ fn guest_java_must_be_executable_inside_the_image() {
     fs::remove_file(&file).unwrap();
     symlink(std::env::current_exe().unwrap(), &file).unwrap();
     fixture.rejects(problem);
+}
+
+#[test]
+fn staged_paper_check_requires_both_reviewed_builds_and_checks_other_offers() {
+    let fixture = Fixture::new();
+    let mut rows: Vec<_> = catalog()
+        .into_iter()
+        .filter(|r| r["software"] == "paper" || r["software"] == "forge")
+        .collect();
+    // The two renderers can agree on metadata different from the public lock.
+    let paper = rows.iter_mut().find(|r| r["version"] == "26.2").unwrap();
+    paper.as_object_mut().unwrap().remove("category");
+    fixture.write("core.json", &rows);
+    rows.reverse();
+    fixture.write("host.json", &rows);
+    fixture.java(21);
+    fixture.java(25);
+    assert_rejected(fixture.check_paper(), "/java/17/bin/java");
+    fixture.java(17);
+    let result = fixture.check_paper();
+    assert!(result.status.success(), "{result:?}");
+
+    let agree_but_reject = |changed: &[Value], reason: &str| {
+        fixture.write("core.json", changed);
+        fixture.write("host.json", changed);
+        assert!(fixture.check().status.success());
+        assert_rejected(fixture.check_paper(), reason);
+    };
+    for build in ["130", "129"] {
+        let mut changed = rows.clone();
+        let i = changed
+            .iter()
+            .position(|r| r["software"] == "paper" && r["loader_version"] == build)
+            .unwrap();
+        let mut paper = changed.remove(i);
+        let key = format!("paper:{}:{build}", paper["version"].as_str().unwrap());
+        assert!(String::from_utf8_lossy(&result.stdout).contains(&key));
+        agree_but_reject(&changed, &format!("Missing Core offer {key}"));
+
+        let hash = "a".repeat(64);
+        let url = paper["url"].as_str().unwrap();
+        paper["url"] = json!(url.replace(paper["sha256"].as_str().unwrap(), &hash));
+        paper["sha256"] = json!(hash);
+        changed.push(paper);
+        agree_but_reject(&changed, &format!("pin differs for {key}"));
+    }
+    fs::remove_file(fixture.0.join("host.json")).unwrap();
+    fs::hard_link(fixture.0.join("core.json"), fixture.0.join("host.json")).unwrap();
+    assert_rejected(fixture.check_paper(), "independent Core and host exports");
 }
