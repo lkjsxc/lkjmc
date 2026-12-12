@@ -15,6 +15,17 @@ is allowed only when the catalogue contains one match. Core snapshots the comple
 descriptor into `servers.runtime`; a catalogue update cannot silently upgrade a
 server. The host verifies that this exact descriptor is admitted locally.
 
+The Web create form is version-first, like a launcher: Minecraft version (newest
+first, each naming its software), then the software offered for it, then the build
+(newest by default). It copies the triple from one configured row and never sends
+`runtime_ref`; "Another version" creates a custom-JAR server. An optional `settings`
+document (same shape and validation as `server_settings`) becomes settings revision 1,
+so the first start's `settings_apply` writes seed, world type, mode, difficulty,
+players and distances before Minecraft generates the world. Because applying settings
+replaces the editable `server.properties` keys, the form shows and submits every
+starting value, including the host bootstrap's 40 players and 8/6 chunk distances.
+Imports omit `settings`; the imported server keeps its own.
+
 Creates queued before runtime descriptors keep the original Paper jar-install
 contract, including the existing bootstrap configuration and prepared/committed
 install receipts. Only successful provisioning publishes their resolved ingress

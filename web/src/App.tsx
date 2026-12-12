@@ -68,7 +68,8 @@ import {
   childPages,
   type Route,
 } from "./routes";
-import { ManagedList, CreateServer, AdminHome, PageNavigation } from "./pages";
+import { ManagedList, AdminHome, PageNavigation } from "./pages";
+import { CreateServer } from "./serverCreate";
 import { joinProfile, loaderName, serverName } from "./serverProfile";
 import { Inbox, Social, Life, Market, Settings, Admin } from "./views";
 
