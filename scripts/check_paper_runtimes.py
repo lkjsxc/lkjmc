@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify the two Paper builds exercised by the creation tests in a staged release."""
+"""Verify the Paper builds exercised by the creation tests in a staged release."""
 import argparse
 import json
 from pathlib import Path

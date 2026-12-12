@@ -240,5 +240,23 @@
     "category": "modpack",
     "modpack": null,
     "components": []
+  },
+  {
+    "software": "paper",
+    "version": "1.21.11",
+    "loader_version": "132",
+    "java": 21,
+    "url": "https://fill-data.papermc.io/v1/objects/5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba/paper-1.21.11-132.jar",
+    "sha256": "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba",
+    "launch": {
+      "kind": "jar"
+    },
+    "memory_profile": "standard",
+    "startup": "standard",
+    "required_client_mods": false,
+    "description": "",
+    "category": "",
+    "modpack": null,
+    "components": []
   }
 ]

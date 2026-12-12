@@ -17,6 +17,10 @@
       "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds/130",
       "sha256": "25eb85bd8415195ce4bc188e1939e0c7cef77fb51d26d4e766407ee922561097"
     },
+    "paper-1.21.11-132": {
+      "metadata": "https://fill.papermc.io/v3/projects/paper/versions/1.21.11/builds/132",
+      "sha256": "5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba"
+    },
     "folia-1.21.8-6": {
       "metadata": "https://fill.papermc.io/v3/projects/folia/versions/1.21.8/builds/6",
       "sha256": "233843cfd5001b6f658fcab549178d694cc37f0277d004ea295de0a94c57278f"

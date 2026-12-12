@@ -2,7 +2,7 @@
 
 `ops/server-runtimes.lock.json` is the reviewed catalogue for Minecraft consolidation
 plan §§1.2, 3, 4. It includes Paper 1.21.4 build 232, 1.21.8 build 60,
-1.21.11 builds 116 and 130, and the existing 26.2 build 129; Purpur 26.2 build
+1.21.11 builds 116, 130 and 132, and 26.2 build 129; Purpur 26.2 build
 2633 and experimental 26.3 build 2637; Folia 1.21.8 build 6 and 1.21.11 build 14;
 Fabric 1.19.4 / 0.19.3 and 26.1.2 / 0.20.1; Forge 1.20.1 / 47.4.10;
 NeoForge 1.21.1 / 21.1.265. Archived zenmc02/03 are not startable presets.
@@ -40,6 +40,12 @@ Unknown or ambiguous selections return HTTP 400 before a server or job is create
 `runtime_ref` identifies a row for readback. The creation command rejects extra
 fields including `runtime_ref`. `software: "custom"` selects a separate manual JAR
 workflow and leaves the runtime descriptor empty.
+
+The legacy `paper:1.21.11:` offer and `paper:1.21.11:132` share JAR bytes but
+have distinct identities. Keep the legacy offer in its original position for
+queued creates and saved descriptors. Append the explicit build to both
+catalogues and include `"launch": {"kind": "jar"}` in the lock because the
+importer compares that field before Rust applies defaults.
 
 Core stores the exact descriptor in `servers.runtime`. The response includes
 `request_id` and a `result` object with `server_id`, `job_id` and `state`.
@@ -112,7 +118,7 @@ game readiness or deployed state.
 
 ### Checking the Paper creation cases
 
-For a release that should offer both Paper builds in `tests/fixtures/paper_starts.json`,
+For a release that should offer all Paper builds in `tests/fixtures/paper_starts.json`,
 run the following from the matching application checkout. Use the verified release
 agent. Capture Core's file and the host renderer's array independently from the
 same GitOps revision. Keep those files and the unpacked image read-only during
@@ -128,9 +134,10 @@ python3 scripts/check_paper_runtimes.py \
   --guest-root staged/guest-root
 ```
 
-This runs `check-runtimes` on the full exports, then requires both tested builds
-in Core and compares their JAR URLs, SHA-256 pins and Java majors to the reviewed
-lock. Both renderers can agree while dropping the same build. They can also
+This runs `check-runtimes` on the full exports. Core must offer Paper 1.21.11
+builds 130 and 132 plus Paper 26.2 build 129. The check compares their JAR
+URLs, SHA-256 pins and Java majors to the reviewed lock. Both renderers can
+agree while dropping the same build. They can also
 agree on listing metadata that differs from the lock. Use the lock only for the
 pin comparison. Keep all offered Java majors in the image, including Java 17
 when Forge 1.20.1 is offered.
@@ -258,7 +265,7 @@ The existing host resource accounting serializes starts and preserves host reser
 Run `cargo test --workspace --locked --offline` with an isolated PostgreSQL 18 and
 matching `LKJMC_PG_DUMP`. Limit build/test parallelism to four.
 `cargo test --workspace --locked --offline paper_versions` runs the two tests
-sharing `tests/fixtures/paper_starts.json`. Both Paper versions exercise explicit
+sharing `tests/fixtures/paper_starts.json`. Each Paper build exercises explicit
 starting settings and omitted settings. Core checks the HTTP creation and
 first-start job contexts. A separate agent test uses fixture bytes and simulated
 Incus to check guest properties before the first systemd start. Guest log tests

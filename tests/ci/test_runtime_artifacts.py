@@ -1,6 +1,7 @@
 import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -15,8 +16,17 @@ spec.loader.exec_module(artifacts)
 class ArtifactPins(unittest.TestCase):
     def test_catalog_is_immutable_and_shared_installer_is_deduplicated(self):
         pins=artifacts.pins()
-        self.assertEqual(len(pins),13)
+        self.assertEqual(len(pins),14)
         self.assertEqual(sum('/fabric-installer/' in p['url'] for p in pins),1)
+
+    def test_paper_132_matches_source_and_declares_jar_launch(self):
+        catalog = json.loads((ROOT/'ops/server-runtimes.lock.json').read_bytes())
+        sources = json.loads((ROOT/'ops/server-runtime-sources.json').read_bytes())['sources']
+        paper, = (r for r in catalog if r['software'] == 'paper'
+                  and r['version'] == '1.21.11' and r['loader_version'] == '132')
+        self.assertEqual(paper['sha256'], sources['paper-1.21.11-132']['sha256'])
+        # The importer compares raw JSON before Rust can supply its default launch.
+        self.assertEqual(paper['launch'], {'kind': 'jar'})
 
     def test_failed_download_cannot_replace_a_verified_pin(self):
         data=b'official fixture'

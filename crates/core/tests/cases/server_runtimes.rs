@@ -58,13 +58,18 @@ async fn paper_versions_and_settings_survive_http_creation_and_first_start_dispa
         catalog["presets"].as_array().unwrap().iter().find(|row| row["runtime_ref"] == reference).unwrap()
     };
     for (key, value) in [
-        ("loader_version", Value::Null),  // Two Paper builds for 1.21.11.
-        ("loader_version", json!("129")), // A build of 26.2.
-        ("software", json!("folia")),     // Same Minecraft version, different builds.
-        ("version", json!("1.20.1")),     // Only Forge in this catalogue.
+        ("loader_version", None),              // Omitted and null are both ambiguous.
+        ("loader_version", Some(Value::Null)),
+        ("loader_version", Some(json!("129"))), // A build of 26.2.
+        ("software", Some(json!("folia"))),     // Same Minecraft version, different builds.
+        ("version", Some(json!("1.20.1"))),     // Only Forge in this catalogue.
     ] {
         let mut request = create(preset("paper:1.21.11:130"));
-        request["command"][key] = value;
+        if let Some(value) = value {
+            request["command"][key] = value;
+        } else {
+            request["command"].as_object_mut().unwrap().remove(key);
+        }
         let (status, body) = http(&app, &owner, "POST", "/api/v1/commands", request, true).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(body["error"]["code"], "invalid_request");
@@ -142,7 +147,7 @@ async fn paper_versions_and_settings_survive_http_creation_and_first_start_dispa
             StatusCode::FORBIDDEN
         );
 
-        // Stop at the first start lease. The agent test consumes the same four cases.
+        // Stop at the first start lease. The agent test consumes the same cases.
         let request = json!({"request_id":Uuid::new_v4(),"command":{"type":"server_start","id":server}});
         let (status, body) = http(&restarted, &owner, "POST", "/api/v1/commands", request, true).await;
         assert_eq!(status, StatusCode::OK, "{body}");

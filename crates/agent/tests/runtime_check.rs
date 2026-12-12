@@ -183,12 +183,20 @@ fn guest_java_must_be_executable_inside_the_image() {
 }
 
 #[test]
-fn staged_paper_check_requires_both_reviewed_builds_and_checks_other_offers() {
+fn staged_paper_check_requires_each_reviewed_build_and_checks_other_offers() {
     let fixture = Fixture::new();
     let mut rows: Vec<_> = catalog()
         .into_iter()
         .filter(|r| r["software"] == "paper" || r["software"] == "forge")
         .collect();
+    // The legacy offer shares 132's JAR, but cannot satisfy an explicit build request.
+    let mut legacy = rows
+        .iter()
+        .find(|r| r["version"] == "1.21.11" && r["loader_version"] == "132")
+        .unwrap()
+        .clone();
+    legacy.as_object_mut().unwrap().remove("loader_version");
+    rows.insert(0, legacy);
     // The two renderers can agree on metadata different from the public lock.
     let paper = rows.iter_mut().find(|r| r["version"] == "26.2").unwrap();
     paper.as_object_mut().unwrap().remove("category");
@@ -208,15 +216,20 @@ fn staged_paper_check_requires_both_reviewed_builds_and_checks_other_offers() {
         assert!(fixture.check().status.success());
         assert_rejected(fixture.check_paper(), reason);
     };
-    for build in ["130", "129"] {
+    for (version, build) in [("1.21.11", "130"), ("1.21.11", "132"), ("26.2", "129")] {
         let mut changed = rows.clone();
         let i = changed
             .iter()
-            .position(|r| r["software"] == "paper" && r["loader_version"] == build)
+            .position(|r| {
+                r["software"] == "paper" && r["version"] == version && r["loader_version"] == build
+            })
             .unwrap();
         let mut paper = changed.remove(i);
-        let key = format!("paper:{}:{build}", paper["version"].as_str().unwrap());
+        let key = format!("paper:{version}:{build}");
         assert!(String::from_utf8_lossy(&result.stdout).contains(&key));
+        fixture.write("core.json", &rows);
+        fixture.write("host.json", &changed);
+        assert_rejected(fixture.check_paper(), &format!("Host is missing {key}"));
         agree_but_reject(&changed, &format!("Missing Core offer {key}"));
 
         let hash = "a".repeat(64);

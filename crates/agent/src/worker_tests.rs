@@ -339,6 +339,37 @@ async fn paper_versions_and_settings_reach_the_guest_before_first_start() {
 }
 
 #[tokio::test]
+async fn paper_132_keeps_the_legacy_null_loader_distinct_for_saved_servers() {
+    let mut fixture = Fixture::new().await;
+    let explicit = serde_json::from_str::<Vec<crate::config::Preset>>(include_str!(
+        "../../../ops/server-runtimes.lock.json"
+    ))
+    .unwrap()
+    .into_iter()
+    .find(|p| p.reference() == "paper:1.21.11:132")
+    .unwrap();
+    let mut legacy = explicit.clone();
+    legacy.loader_version = None;
+    fixture.worker.config.presets = vec![legacy.clone(), explicit.clone()];
+
+    let mut server = json!({"software":"paper","version":"1.21.11"});
+    assert_eq!(fixture.worker.preset(&server), Some(&legacy));
+    server["runtime"] = Value::Null;
+    assert_eq!(fixture.worker.preset(&server), Some(&legacy));
+    server["runtime"] = json!(legacy);
+    assert_eq!(fixture.worker.preset(&server), Some(&legacy));
+    server["runtime"]
+        .as_object_mut()
+        .unwrap()
+        .remove("loader_version");
+    assert!(fixture.worker.preset(&server).is_none());
+    server["runtime"] = json!(explicit);
+    assert_eq!(fixture.worker.preset(&server), Some(&explicit));
+    fixture.worker.config.presets.pop();
+    assert!(fixture.worker.preset(&server).is_none());
+}
+
+#[tokio::test]
 async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingress() {
     let mut fixture = Fixture::new().await;
     let mut preset: crate::config::Preset = serde_json::from_str::<Vec<crate::config::Preset>>(

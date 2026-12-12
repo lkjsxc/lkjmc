@@ -11,6 +11,17 @@
     }
   },
   {
+    "runtime_ref": "paper:1.21.11:132",
+    "settings_revision": 1,
+    "settings": {
+      "properties": {
+        "level-seed": "oak", "difficulty": "normal", "gamemode": "survival",
+        "max-players": "18", "view-distance": "11", "simulation-distance": "6"
+      },
+      "configs": {}, "jvm_args": null
+    }
+  },
+  {
     "runtime_ref": "paper:26.2:129",
     "settings_revision": 1,
     "settings": {
@@ -23,6 +34,11 @@
   },
   {
     "runtime_ref": "paper:1.21.11:130",
+    "settings_revision": 0,
+    "settings": {"properties": {}, "configs": {}, "jvm_args": null}
+  },
+  {
+    "runtime_ref": "paper:1.21.11:132",
     "settings_revision": 0,
     "settings": {"properties": {}, "configs": {}, "jvm_args": null}
   },
