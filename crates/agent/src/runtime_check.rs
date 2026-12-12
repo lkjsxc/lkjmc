@@ -3,9 +3,10 @@ use crate::server_runtime::{Runtime, validate_catalog};
 use anyhow::{Context, Result, ensure};
 use std::{
     collections::{BTreeMap, BTreeSet},
+    ffi::OsString,
     fs,
     os::unix::fs::PermissionsExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
 };
 
 #[derive(clap::Args)]
@@ -30,6 +31,46 @@ fn catalog(path: &Path) -> Result<Vec<Runtime>> {
     Ok(rows)
 }
 
+/// Follow `path` inside `root` the way the booted guest sees it. The image links
+/// /opt/lkjmc/java/N to absolute targets, which start again at `root`, and `..`
+/// stops at `root`, so no step can reach the build host's files.
+fn resolve_in(root: &Path, path: &Path) -> Result<PathBuf> {
+    // Remaining names, last first; `None` stands for `..`.
+    fn push(pending: &mut Vec<Option<OsString>>, path: &Path) {
+        for part in path.components().rev() {
+            match part {
+                Component::Normal(name) => pending.push(Some(name.to_owned())),
+                Component::ParentDir => pending.push(None),
+                _ => (),
+            }
+        }
+    }
+    let mut pending = Vec::new();
+    push(&mut pending, path);
+    let mut resolved = PathBuf::new();
+    let mut links = 0;
+    while let Some(part) = pending.pop() {
+        let Some(name) = part else {
+            resolved.pop();
+            continue;
+        };
+        let candidate = resolved.join(name);
+        let full = root.join(&candidate);
+        if full.symlink_metadata()?.file_type().is_symlink() {
+            links += 1;
+            ensure!(links <= 40, "Too many links below the guest root");
+            let target = fs::read_link(&full)?;
+            if target.is_absolute() {
+                resolved = PathBuf::new();
+            }
+            push(&mut pending, &target);
+        } else {
+            resolved = candidate;
+        }
+    }
+    Ok(root.join(resolved))
+}
+
 impl Inputs {
     pub fn check(&self) -> Result<()> {
         let offers = catalog(&self.core_presets).context("Invalid Core presets")?;
@@ -49,13 +90,13 @@ impl Inputs {
             if java.insert(offer.java) {
                 let command = offer.command(offer.memory_profile.memory_mib())?;
                 let executable = Path::new(&command[0]);
-                let path = root.join(executable.strip_prefix("/")?);
-                // A link resolving outside the extracted image could select the build host's JDK.
+                // Resolve as the guest would, so the build host's JDK is never selected.
                 ensure!(
-                    path.canonicalize().is_ok_and(|file| file.starts_with(&root)
-                        && file.metadata().is_ok_and(
-                            |info| info.is_file() && info.permissions().mode() & 0o111 != 0
-                        )),
+                    resolve_in(&root, executable).is_ok_and(|file| {
+                        file.symlink_metadata().is_ok_and(|info| {
+                            info.is_file() && info.permissions().mode() & 0o111 != 0
+                        })
+                    }),
                     "Guest requires executable {} for {key}",
                     executable.display()
                 );

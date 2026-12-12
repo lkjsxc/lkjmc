@@ -243,3 +243,35 @@ fn staged_paper_check_requires_each_reviewed_build_and_checks_other_offers() {
     fs::hard_link(fixture.0.join("core.json"), fixture.0.join("host.json")).unwrap();
     assert_rejected(fixture.check_paper(), "independent Core and host exports");
 }
+
+#[test]
+fn guest_java_links_resolve_inside_the_guest_root() {
+    let fixture = Fixture::new();
+    let rows = catalog();
+    fixture.write("core.json", &rows);
+    fixture.write("host.json", &rows);
+    fixture.java(17);
+    fixture.java(21);
+    let problem = "Guest requires executable /opt/lkjmc/java/25/bin/java";
+    // The real image links each Java major to an absolute distribution path.
+    let jdk = fixture.0.join("guest/usr/lib/jvm/jdk-25/bin/java");
+    fs::create_dir_all(jdk.parent().unwrap()).unwrap();
+    fs::write(&jdk, "fixture, never executed").unwrap();
+    fs::set_permissions(&jdk, fs::Permissions::from_mode(0o755)).unwrap();
+    let link = fixture.0.join("guest/opt/lkjmc/java/25");
+    symlink("/usr/lib/jvm/jdk-25", &link).unwrap();
+    let output = fixture.check();
+    assert!(output.status.success(), "{output:?}");
+    // `..` stops at the guest root instead of reaching the build host.
+    fs::remove_file(&link).unwrap();
+    symlink("../../../../../../../../usr/lib/jvm/jdk-25", &link).unwrap();
+    let output = fixture.check();
+    assert!(output.status.success(), "{output:?}");
+    // The same absolute target missing from the image is rejected even if the host has it.
+    fs::remove_dir_all(fixture.0.join("guest/usr")).unwrap();
+    fixture.rejects(problem);
+    // A link loop is rejected, not followed forever.
+    fs::remove_file(&link).unwrap();
+    symlink("/opt/lkjmc/java/25", &link).unwrap();
+    fixture.rejects(problem);
+}
