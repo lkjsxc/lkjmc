@@ -216,7 +216,12 @@ fn staged_paper_check_requires_each_reviewed_build_and_checks_other_offers() {
         assert!(fixture.check().status.success());
         assert_rejected(fixture.check_paper(), reason);
     };
-    for (version, build) in [("1.21.11", "130"), ("1.21.11", "132"), ("26.2", "129")] {
+    for (version, build) in [
+        ("1.21.4", "232"),
+        ("1.21.11", "130"),
+        ("1.21.11", "132"),
+        ("26.2", "129"),
+    ] {
         let mut changed = rows.clone();
         let i = changed
             .iter()

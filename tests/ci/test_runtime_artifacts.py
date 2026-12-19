@@ -19,14 +19,16 @@ class ArtifactPins(unittest.TestCase):
         self.assertEqual(len(pins),14)
         self.assertEqual(sum('/fabric-installer/' in p['url'] for p in pins),1)
 
-    def test_paper_132_matches_source_and_declares_jar_launch(self):
+    def test_paper_builds_match_source_and_declare_jar_launch(self):
         catalog = json.loads((ROOT/'ops/server-runtimes.lock.json').read_bytes())
         sources = json.loads((ROOT/'ops/server-runtime-sources.json').read_bytes())['sources']
-        paper, = (r for r in catalog if r['software'] == 'paper'
-                  and r['version'] == '1.21.11' and r['loader_version'] == '132')
-        self.assertEqual(paper['sha256'], sources['paper-1.21.11-132']['sha256'])
-        # The importer compares raw JSON before Rust can supply its default launch.
-        self.assertEqual(paper['launch'], {'kind': 'jar'})
+        for version, build in [('1.21.4', '232'), ('1.21.11', '132')]:
+            with self.subTest(version=version, build=build):
+                paper, = (r for r in catalog if r['software'] == 'paper'
+                          and r['version'] == version and r['loader_version'] == build)
+                self.assertEqual(paper['sha256'], sources[f'paper-{version}-{build}']['sha256'])
+                # The importer compares raw JSON before Rust can supply its default launch.
+                self.assertEqual(paper['launch'], {'kind': 'jar'})
 
     def test_failed_download_cannot_replace_a_verified_pin(self):
         data=b'official fixture'
