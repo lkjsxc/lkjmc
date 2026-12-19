@@ -2123,5 +2123,17 @@
   "hosting.world_type_normal": "デフォルト",
   "hosting.world_type_flat": "スーパーフラット",
   "hosting.world_type_large_biomes": "大きなバイオーム",
-  "hosting.world_type_amplified": "アンプリファイド"
+  "hosting.world_type_amplified": "アンプリファイド",
+  "hosting.version_search": "バージョンを検索",
+  "hosting.version_filter": "サーバーソフトで絞り込む",
+  "hosting.version_filter_all": "すべてのソフト",
+  "hosting.show_previews": "スナップショットとプレリリースも表示",
+  "hosting.channel_snapshot": "スナップショット",
+  "hosting.channel_pre_release": "プレリリース",
+  "hosting.version_count": "{total} 件中 {shown} 件のバージョン",
+  "hosting.version_none": "条件に合うバージョンはありません。",
+  "hosting.clear_filters": "検索を解除",
+  "hosting.build_pinned": "固定ビルド",
+  "hosting.newest_tag": "最新",
+  "hosting.build_java": "Java {java}"
 }

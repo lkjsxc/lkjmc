@@ -2123,5 +2123,17 @@
   "hosting.world_type_normal": "Default",
   "hosting.world_type_flat": "Superflat",
   "hosting.world_type_large_biomes": "Large biomes",
-  "hosting.world_type_amplified": "Amplified"
+  "hosting.world_type_amplified": "Amplified",
+  "hosting.version_search": "Search versions",
+  "hosting.version_filter": "Filter by server software",
+  "hosting.version_filter_all": "All software",
+  "hosting.show_previews": "Show snapshots and pre-releases",
+  "hosting.channel_snapshot": "Snapshot",
+  "hosting.channel_pre_release": "Pre-release",
+  "hosting.version_count": "{shown} of {total} versions",
+  "hosting.version_none": "No version matches this search.",
+  "hosting.clear_filters": "Clear search",
+  "hosting.build_pinned": "pinned build",
+  "hosting.newest_tag": "Newest",
+  "hosting.build_java": "Java {java}"
 }

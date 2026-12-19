@@ -21,6 +21,10 @@ const {
   builds,
   choose,
   initial,
+  newestFor,
+  channel,
+  filterVersions,
+  softwareFamilies,
   presetKey,
   startingDefaults,
   startingDocument,
@@ -119,4 +123,97 @@ test("starting settings submit every shown value as Core property strings", () =
   assert.equal(doc.properties["level-seed"], "lkjmc");
   assert.equal(doc.properties.hardcore, "true");
   assert.equal(doc.properties["level-type"], "minecraft:flat");
+});
+
+test("release channels come from Mojang's version ids", () => {
+  for (const id of ["1.21.11", "26.2", "26.1.2", "1.19.4"])
+    assert.equal(channel(id), "release", id);
+  for (const id of ["25w45a", "26.1-snapshot-1", "26.1-snapshot1"])
+    assert.equal(channel(id), "snapshot", id);
+  for (const id of ["1.21.11-pre1", "1.21.11-rc1", "26.1-pre-1", "26.1-rc-2"])
+    assert.equal(channel(id), "pre_release", id);
+});
+
+test("search and software filters keep catalogue order and hide previews", () => {
+  const wide = [
+    ...catalog,
+    { software: "paper", version: "26.3-snapshot-2", loader_version: "1" },
+    { software: "fabric", version: "25w45a", loader_version: "0.20.1" },
+  ];
+  const listed = versions(wide);
+  const pick = (filter) =>
+    filterVersions(listed, {
+      query: "",
+      software: "",
+      previews: false,
+      ...filter,
+    }).map((v) => v.version);
+  assert.deepEqual(
+    pick({}),
+    versions(catalog).map((v) => v.version),
+  );
+  assert.ok(pick({ previews: true }).includes("26.3-snapshot-2"));
+  assert.deepEqual(pick({ query: "1.21" }), [
+    "1.21.11",
+    "1.21.8",
+    "1.21.4",
+    "1.21.1",
+  ]);
+  assert.deepEqual(pick({ software: "fabric" }), ["26.1.2", "1.19.4"]);
+  assert.deepEqual(pick({ software: "fabric", previews: true }), [
+    "26.1.2",
+    "25w45a",
+    "1.19.4",
+  ]);
+  // A query also matches the software names offered for a version.
+  assert.deepEqual(
+    filterVersions(
+      listed,
+      { query: "neo", software: "", previews: false },
+      (s) => (s === "neoforge" ? "NeoForge" : s),
+    ).map((v) => v.version),
+    ["1.21.1"],
+  );
+  assert.deepEqual(pick({ query: "nothing" }), []);
+  assert.deepEqual(softwareFamilies(catalog), [
+    "paper",
+    "purpur",
+    "folia",
+    "fabric",
+    "forge",
+    "neoforge",
+  ]);
+});
+
+test("the first choice and a software filter prefer the newest release", () => {
+  const previewFirst = [
+    { software: "paper", version: "26.3-snapshot-2", loader_version: "1" },
+    ...catalog,
+  ];
+  assert.equal(presetKey(initial(previewFirst)), "paper/26.2/129");
+  assert.equal(presetKey(newestFor(catalog, "fabric")), "fabric/26.1.2/0.20.1");
+  const onlyPreview = [
+    { software: "paper", version: "25w45a", loader_version: "3" },
+  ];
+  assert.equal(presetKey(initial(onlyPreview)), "paper/25w45a/3");
+  assert.equal(newestFor(catalog, "quilt"), undefined);
+});
+
+test("a release sorts above its own previews", () => {
+  const ids = [
+    "1.21.11-rc1",
+    "1.21.11",
+    "26.1-snapshot-1",
+    "26.1",
+    "1.21.11-pre1",
+    "26.1.1",
+  ];
+  assert.deepEqual([...ids].sort(newerFirst), [
+    "26.1.1",
+    "26.1",
+    "26.1-snapshot-1",
+    "1.21.11",
+    "1.21.11-rc1",
+    "1.21.11-pre1",
+  ]);
 });

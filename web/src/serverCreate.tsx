@@ -3,37 +3,21 @@ import { useApp } from "./App";
 import { money, type Data } from "./api";
 import { t, messageError } from "./i18n";
 import { creationReason, HostingAllowance } from "./pages";
+import { runtimeLabel } from "./serverProfile";
 import {
-  family,
-  loaderName,
-  runtimeLabel,
-  softwareHelp,
-} from "./serverProfile";
-import {
-  builds,
-  choose,
   initial,
   presetKey,
   startingDefaults,
   startingDocument,
-  versions,
   worldTypes,
   type Preset,
   type StartingSettings,
 } from "./runtimePicker";
+import { VersionPicker } from "./versionPicker";
 
 const CUSTOM = "custom";
 const presetLabel = (preset: Preset) =>
   runtimeLabel(preset.software, preset.version, preset.loader_version);
-const buildLabel = (preset: Preset) =>
-  t(
-    family(preset.software) === "modded"
-      ? "hosting.loader_version"
-      : "hosting.build",
-    {
-      version: preset.loader_version ?? "",
-    },
-  );
 const worldTypeLabels: Record<(typeof worldTypes)[number], string> = {
   "minecraft:normal": "hosting.world_type_normal",
   "minecraft:flat": "hosting.world_type_flat",
@@ -57,26 +41,11 @@ const choices = (values: string[]) =>
     </option>
   ));
 
-/** What one software choice means for the people who will join. */
-function softwareNote(preset: Preset) {
-  return [
-    softwareHelp(preset.software),
-    ["fabric", "quilt"].includes(preset.software)
-      ? preset.listing?.requires_client_mods === true
-        ? t("hosting.import_pack")
-        : t("hosting.import_server_side")
-      : null,
-  ]
-    .filter(Boolean)
-    .join(" ");
-}
-
 export function CreateServer({ data }: { data: Data }) {
   const { send, go } = useApp();
   const hosting: Data | undefined = data.hosting;
   const limits = hosting?.limits ?? {};
   const presets: Preset[] = data.presets ?? [];
-  const catalogue = versions(presets);
   const [key, setKey] = useState(() => {
     const first = initial(presets);
     return first ? presetKey(first) : CUSTOM;
@@ -131,12 +100,6 @@ export function CreateServer({ data }: { data: Data }) {
       cpu: String(Math.max(Number(old.cpu), minimum.cpu)),
     }));
   };
-  const software = selected
-    ? (catalogue.find((v) => v.version === selected.version)?.software ?? [])
-    : [];
-  const buildChoices = selected
-    ? builds(presets, selected.version, selected.software)
-    : [];
   const access = [
     ["private", "text.you_and_administrators"],
     ["invite", "text.invited_players"],
@@ -199,127 +162,37 @@ export function CreateServer({ data }: { data: Data }) {
             </label>
           </section>
           <section className="hosting-form-section">
-            <fieldset className="version-picker">
-              <legend>{t("hosting.minecraft_version")}</legend>
-              <div className="version-list">
-                {catalogue.map((choice) => (
-                  <label className="version-row" key={choice.version}>
+            <VersionPicker
+              presets={presets}
+              selected={selected}
+              custom={custom}
+              onSelect={select}
+              customFields={
+                <>
+                  <h2>{t("text.custom_jar")}</h2>
+                  <p className="field-help">
+                    {t(
+                      "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
+                    )}
+                  </p>
+                  <label className="field">
+                    {t("hosting.custom_version")}
                     <input
-                      type="radio"
-                      name="minecraft-version"
-                      value={choice.version}
-                      checked={selected?.version === choice.version}
-                      onChange={() =>
-                        select(
-                          choose(presets, choice.version, selected?.software),
-                        )
+                      required
+                      name="version"
+                      maxLength={32}
+                      value={draft.version}
+                      onChange={(event) =>
+                        update("version", event.target.value)
                       }
                     />
-                    <span className="version-name">{choice.version}</span>
-                    <small>{choice.software.map(loaderName).join(" · ")}</small>
+                    <small>
+                      {t("text.match_this_to_the_jar_you_will_use")}
+                    </small>
                   </label>
-                ))}
-                <label className="version-row">
-                  <input
-                    type="radio"
-                    name="minecraft-version"
-                    value={CUSTOM}
-                    checked={custom}
-                    onChange={() => select(undefined)}
-                  />
-                  <span className="version-name">
-                    {t("hosting.other_version")}
-                  </span>
-                  <small>{t("text.custom_jar")}</small>
-                </label>
-              </div>
-            </fieldset>
-          </section>
-          <section className="hosting-form-section">
-            {selected ? (
-              <fieldset>
-                <legend>
-                  {t("hosting.software_for", { version: selected.version })}
-                </legend>
-                <div className="choice-list">
-                  {software.map((name) => {
-                    const newest = builds(presets, selected.version, name)[0];
-                    return (
-                      <label className="check-field" key={name}>
-                        <input
-                          type="radio"
-                          name="server-software"
-                          value={name}
-                          checked={selected.software === name}
-                          onChange={() => select(newest)}
-                        />
-                        <span>
-                          {loaderName(name)}
-                          <small>{softwareNote(newest)}</small>
-                        </span>
-                      </label>
-                    );
-                  })}
-                </div>
-                {buildChoices.length > 1 ? (
-                  <label className="field build-field">
-                    {family(selected.software) === "modded"
-                      ? t("hosting.loader_version_label")
-                      : t("hosting.build_label")}
-                    <select
-                      name="build"
-                      value={key}
-                      onChange={(event) =>
-                        select(
-                          presets.find(
-                            (p) => presetKey(p) === event.target.value,
-                          ),
-                        )
-                      }
-                    >
-                      {buildChoices.map((choice, index) => (
-                        <option
-                          key={presetKey(choice)}
-                          value={presetKey(choice)}
-                        >
-                          {index === 0
-                            ? t("hosting.newest_build", {
-                                build: buildLabel(choice),
-                              })
-                            : buildLabel(choice)}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                ) : (
-                  selected.loader_version && (
-                    <p className="field-help build-note">
-                      {buildLabel(selected)}
-                    </p>
-                  )
-                )}
-              </fieldset>
-            ) : (
-              <>
-                <h2>{t("text.custom_jar")}</h2>
-                <p className="field-help">
-                  {t(
-                    "text.create_an_isolated_server_and_upload_your_own_jar_afterward",
-                  )}
-                </p>
-                <label className="field">
-                  {t("hosting.custom_version")}
-                  <input
-                    required
-                    name="version"
-                    maxLength={32}
-                    value={draft.version}
-                    onChange={(event) => update("version", event.target.value)}
-                  />
-                  <small>{t("text.match_this_to_the_jar_you_will_use")}</small>
-                </label>
-              </>
-            )}
+                </>
+              }
+            />
           </section>
           <section className="hosting-form-section">
             <h2>{t("hosting.create_resources")}</h2>

@@ -58,10 +58,15 @@ listing metadata and idle timeout. [Server settings](server-import.md#editing-se
 cover revisioned properties, configuration files and JVM flags applied on start.
 All three preserve the selected runtime.
 
-The Web create form is version-first, like a launcher: Minecraft version (newest
-first, each naming its software), then the software offered for it, then the build
-(newest by default). It copies the triple from one configured row and never sends
-`runtime_ref`; "Another version" creates a custom-JAR server. An optional `settings`
+The Web create form is version-first, like a launcher: a searchable, scrolling
+Minecraft version list (newest first, each naming its software) beside the software
+offered for the selected version and its builds (newest by default, each with its
+Java and catalogue description). Search matches version ids and software names.
+Software filter chips narrow the list and choose that software's newest release.
+Snapshots and pre-releases, recognised from Mojang's version ids, stay hidden until
+"Show snapshots and pre-releases" is ticked; the default is the newest release.
+It copies the triple from one configured row and never sends `runtime_ref`;
+"Another version" creates a custom-JAR server. An optional `settings`
 document (same shape and validation as `server_settings`) becomes settings revision 1,
 so the first start's `settings_apply` writes seed, world type, mode, difficulty,
 players and distances before Minecraft generates the world. Because applying settings

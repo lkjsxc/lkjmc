@@ -485,13 +485,14 @@ test("creation offers every pinned runtime and carries its exact build into impo
       (r: any) =>
         r.software === runtime.software && r.version === runtime.version,
     );
-    if (builds.length > 1)
-      await form
-        .locator('select[name="build"]')
-        .selectOption(
-          `${runtime.software}/${runtime.version}/${runtime.loader_version}`,
-        );
-    else await expect(form.locator('select[name="build"]')).toHaveCount(0);
+    await expect(form.locator('input[name="build"]')).toHaveCount(
+      builds.length,
+    );
+    await form
+      .locator(
+        `input[name="build"][value="${runtime.software}/${runtime.version}/${runtime.loader_version}"]`,
+      )
+      .check();
     await expect(summary).toContainText(
       `${runtime.version} · ${runtime.software === "forge" || runtime.software === "neoforge" || runtime.software === "fabric" ? "loader" : "build"} ${runtime.loader_version}`,
     );
@@ -633,4 +634,91 @@ test("server settings save the exact pack reference through the implemented meta
   await expect(
     page.getByRole("region", { name: "How players join", exact: true }),
   ).toContainText("Community Create 6.0.10");
+});
+
+test("creation searches and filters a wide version list and submits the chosen row", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.hosting.limits.memory_mib = 16384;
+  state.hosting.limits.cpu_millis = 8000;
+  const row = (software: string, version: string, loader_version: string) => ({
+    software,
+    version,
+    loader_version,
+    java: 21,
+    memory_mib: 4096,
+    cpu_millis: 2000,
+  });
+  state.presets = [
+    row("paper", "26.3-snapshot-2", "1"),
+    row("paper", "26.2", "129"),
+    row("purpur", "26.2", "2633"),
+    row("paper", "1.21.11", "132"),
+    row("paper", "1.21.11", "130"),
+    row("paper", "1.21.11-rc1", "4"),
+    row("fabric", "1.21.11", "0.19.3"),
+    row("fabric", "1.20.1", "0.18.0"),
+    ...Array.from({ length: 20 }, (_, i) =>
+      row("paper", `1.${19 - Math.floor(i / 5)}.${i % 5}`, "1"),
+    ),
+  ];
+  await page.goto(url("/hosting/servers/new"));
+  const form = page.locator(".hosting-create-form");
+  const rows = form.locator(".version-scroll .version-row");
+  const count = form.locator(".version-count");
+  const summary = page.locator(".hosting-create-summary");
+  // The newest release is the default; previews stay hidden until asked for.
+  await expect(form.getByRole("radio", { name: /^26\.2/ })).toBeChecked();
+  await expect(summary).toContainText("Paper 26.2 · build 129");
+  await expect(count).toHaveText("23 of 25 versions");
+  // A long catalogue scrolls inside the picker instead of stretching the form.
+  const scroll = form.locator(".version-scroll");
+  expect((await scroll.boundingBox())!.height).toBeLessThanOrEqual(330);
+  await form.getByLabel("Show snapshots and pre-releases").check();
+  await expect(count).toHaveText("25 of 25 versions");
+  await expect(rows.first()).toContainText("26.3-snapshot-2");
+  await expect(rows.first().locator(".tag")).toHaveText("Snapshot");
+  await expect(
+    rows.filter({ hasText: "1.21.11-rc1" }).locator(".tag"),
+  ).toHaveText("Pre-release");
+  const search = form.getByRole("searchbox", { name: "Search versions" });
+  await search.fill("1.21");
+  await expect(rows.locator(".version-name")).toHaveText([
+    "1.21.11",
+    "1.21.11-rc1",
+  ]);
+  await search.fill("no such version");
+  await expect(rows).toHaveCount(0);
+  await form.getByRole("button", { name: "Clear search" }).click();
+  await expect(search).toHaveValue("");
+  await expect(count).toHaveText("23 of 25 versions");
+  // Choosing a software filters the list and selects that software's newest
+  // release; the selected version keeps it when it offers that software.
+  const filter = form.getByRole("group", { name: "Filter by server software" });
+  await filter.getByRole("button", { name: "Fabric" }).click();
+  await expect(rows.locator(".version-name")).toHaveText(["1.21.11", "1.20.1"]);
+  await expect(summary).toContainText("Fabric 1.21.11 · loader 0.19.3");
+  await form.getByRole("radio", { name: /^1\.20\.1/ }).check();
+  await expect(summary).toContainText("Fabric 1.20.1 · loader 0.18.0");
+  await filter.getByRole("button", { name: "All software" }).click();
+  await form.getByRole("radio", { name: /^1\.21\.11/ }).check();
+  await form.locator('input[name="server-software"][value="paper"]').check();
+  await expect(form.locator(".build-row .build-name")).toHaveText([
+    "build 132",
+    "build 130",
+  ]);
+  await form.locator('input[name="build"][value="paper/1.21.11/130"]').check();
+  await form.locator('input[name="name"]').fill("Wide catalogue");
+  await form
+    .getByRole("button", { name: "Create server", exact: true })
+    .click();
+  await expect
+    .poll(() =>
+      state.commands
+        .filter((c: any) => c.type === "server_create")
+        .map((c: any) => [c.software, c.version, c.loader_version]),
+    )
+    .toEqual([["paper", "1.21.11", "130"]]);
 });
