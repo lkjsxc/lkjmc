@@ -1,6 +1,7 @@
 async fn runtime_owner(app: &App) -> Actor {
     let owner=account(app,"Runtime owner",false).await;
-    sqlx::query("INSERT INTO trust_ranks(id,name,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib) VALUES(99,'Runtime test',20,8,131072,48000,1048576)").execute(&app.db).await.unwrap();
+    // The Paper cases all retain their start leases alongside an existing running server.
+    sqlx::query("INSERT INTO trust_ranks(id,name,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib) VALUES(99,'Runtime test',20,20,131072,48000,1048576)").execute(&app.db).await.unwrap();
     sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(owner.id).execute(&app.db).await.unwrap();
     owner
 }

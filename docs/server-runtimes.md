@@ -149,12 +149,12 @@ python3 scripts/check_paper_runtimes.py \
   --guest-root staged/guest-root
 ```
 
-This runs `check-runtimes` on the full exports. Core must offer Paper 1.21.11
-builds 130 and 132 plus Paper 26.2 build 129. The check compares their JAR
-URLs, SHA-256 pins and Java majors to the reviewed lock. Both renderers can
-agree while dropping the same build. They can also
-agree on listing metadata that differs from the lock. Use the lock only for the
-pin comparison. Keep all offered Java majors in the image, including Java 17
+This runs `check-runtimes` on the full exports. The creation cases require Paper
+1.21.4 build 232 and 1.21.11 builds 130 and 132 on Java 21, plus Paper 26.2
+build 129 on Java 25. The check compares their JAR URLs, SHA-256 pins and
+Java majors to the reviewed lock. Both renderers can omit the same build or
+use the same listing metadata that differs from the lock. Use the lock only
+for the pin comparison. Keep all offered Java majors in the image, including Java 17
 when Forge 1.20.1 is offered.
 
 To rehearse with public pins and disposable executable markers, run
@@ -162,6 +162,14 @@ To rehearse with public pins and disposable executable markers, run
 The markers test path checks only. Record the application and GitOps revisions,
 the two export digests and the staged tenant image fingerprint alongside an
 actual release result.
+
+For a new Paper offer, append the full locked descriptor to the shared GitOps
+preset array and compare the old rows in order. This preserves existing offers,
+including the null-loader identity. Test the new JAR in a disposable guest with
+the pinned Java runtime. Verify a status reply after readiness, a console stop
+that saves all dimensions, and a restart with the same world IDs. Repeat after
+restoring the stopped worlds. A local status reply cannot establish a player
+login through Velocity or a successful client world load.
 
 To test the packaged agent before an image is available, use a clean checkout
 of the archive commit and the SHA-256 from the trusted build receipt. Supply
