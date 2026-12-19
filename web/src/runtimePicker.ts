@@ -29,17 +29,23 @@ const parts = (value: string) =>
     .split(/[.\-+_]/)
     .map((part) => (/^\d+$/.test(part) ? Number(part) : part));
 
-/** Newer first: 26.3 > 26.2 > 26.1.2 > 1.21.11 > 1.21.8; builds 130 > 116. */
+/** Newer first: 26.3 > 26.2 > 26.1.2 > 1.21.11 > 1.21.11-rc1 > 1.21.8;
+ * builds 130 > 116. */
 export function newerFirst(a: string, b: string) {
   const left = parts(a);
   const right = parts(b);
   for (let i = 0; i < Math.max(left.length, right.length); i++) {
     const x = left[i];
     const y = right[i];
-    if (x === undefined) return 1;
-    if (y === undefined) return -1;
+    // A suffix after an equal release (`-rc1`, `-pre-1`, `-snapshot-2`) marks
+    // a preview of that release, which is older; another number is newer.
+    if (x === undefined) return typeof y === "string" ? -1 : 1;
+    if (y === undefined) return typeof x === "string" ? 1 : -1;
     if (x === y) continue;
     if (typeof x === "number" && typeof y === "number") return y - x;
+    // After a shared prefix, a number continues a release and a word starts a
+    // preview: 26.1.1 > 26.1-snapshot-1.
+    if (i > 0 && typeof x !== typeof y) return typeof x === "number" ? -1 : 1;
     return String(y).localeCompare(String(x));
   }
   return 0;
@@ -66,6 +72,47 @@ export function versions(presets: Preset[]): VersionChoice[] {
     .sort((a, b) => newerFirst(a.version, b.version));
 }
 
+/** Mojang's release channel, read from the version id itself (standard):
+ * `25w45a` and `26.1-snapshot-1` are snapshots, `1.21.11-pre1`, `1.21.11-rc1`
+ * and `26.1-pre-1` are pre-releases; everything else is a release. */
+export type Channel = "release" | "snapshot" | "pre_release";
+export function channel(version: string): Channel {
+  if (/^\d{2}w\d{2}[a-z]$/.test(version) || /-snapshot-?\d+$/.test(version))
+    return "snapshot";
+  if (/-(pre|rc)-?\d+$/.test(version)) return "pre_release";
+  return "release";
+}
+
+/** Every server software the catalogue offers, in the usual order. */
+export function softwareFamilies(presets: Preset[]) {
+  return [...new Set(presets.map((p) => p.software))].sort(
+    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
+  );
+}
+
+export type VersionFilter = {
+  query: string;
+  software: string;
+  previews: boolean;
+};
+/** The version rows a search and filter leave, in catalogue order. A query
+ * matches the version id or the name of any software offered for it. */
+export function filterVersions(
+  catalogue: VersionChoice[],
+  filter: VersionFilter,
+  name: (software: string) => string = (software) => software,
+) {
+  const query = filter.query.trim().toLowerCase();
+  return catalogue.filter(
+    (choice) =>
+      (filter.previews || channel(choice.version) === "release") &&
+      (!filter.software || choice.software.includes(filter.software)) &&
+      (!query ||
+        choice.version.toLowerCase().includes(query) ||
+        choice.software.some((s) => name(s).toLowerCase().includes(query))),
+  );
+}
+
 /** The builds of one software for one version, newest first. */
 export function builds(presets: Preset[], version: string, software: string) {
   return presets
@@ -86,14 +133,22 @@ export function choose(
   return pick ? builds(presets, version, pick)[0] : undefined;
 }
 
+/** The newest build of one software on its newest release version, or on its
+ * newest version when it offers only snapshots and pre-releases. */
+export function newestFor(presets: Preset[], software: string) {
+  const offered = versions(presets).filter((v) =>
+    v.software.includes(software),
+  );
+  const version =
+    offered.find((v) => channel(v.version) === "release") ?? offered[0];
+  return version ? choose(presets, version.version, software) : undefined;
+}
+
 /** The first choice offered: the usual software (Paper when configured) on
- * the newest version that has it, at its newest build. */
+ * the newest release that has it, at its newest build. */
 export function initial(presets: Preset[]) {
-  const usual = [...new Set(presets.map((p) => p.software))].sort(
-    (a, b) => rank(a) - rank(b) || a.localeCompare(b),
-  )[0];
-  const version = versions(presets).find((v) => v.software.includes(usual));
-  return version ? choose(presets, version.version, usual) : undefined;
+  const usual = softwareFamilies(presets)[0];
+  return usual ? newestFor(presets, usual) : undefined;
 }
 
 /** World types by the identifiers current Minecraft servers accept. */

@@ -8805,5 +8805,58 @@
   "hosting.world_type_amplified": {
     "source": "Amplified",
     "params": []
+  },
+  "hosting.version_search": {
+    "source": "Search versions",
+    "params": []
+  },
+  "hosting.version_filter": {
+    "source": "Filter by server software",
+    "params": []
+  },
+  "hosting.version_filter_all": {
+    "source": "All software",
+    "params": []
+  },
+  "hosting.show_previews": {
+    "source": "Show snapshots and pre-releases",
+    "params": []
+  },
+  "hosting.channel_snapshot": {
+    "source": "Snapshot",
+    "params": []
+  },
+  "hosting.channel_pre_release": {
+    "source": "Pre-release",
+    "params": []
+  },
+  "hosting.version_count": {
+    "source": "{shown} of {total} versions",
+    "params": [
+      "shown",
+      "total"
+    ]
+  },
+  "hosting.version_none": {
+    "source": "No version matches this search.",
+    "params": []
+  },
+  "hosting.clear_filters": {
+    "source": "Clear search",
+    "params": []
+  },
+  "hosting.build_pinned": {
+    "source": "pinned build",
+    "params": []
+  },
+  "hosting.newest_tag": {
+    "source": "Newest",
+    "params": []
+  },
+  "hosting.build_java": {
+    "source": "Java {java}",
+    "params": [
+      "java"
+    ]
   }
 }

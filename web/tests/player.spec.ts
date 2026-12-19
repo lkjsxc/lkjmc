@@ -1392,19 +1392,27 @@ for (const build of ["116", "130", "132"])
       .map((p: any) => ({ ...p, memory_mib: 4096, cpu_millis: 2000 }));
     await page.goto(url("/hosting/servers/new"));
     const form = page.locator(".hosting-create-form");
-    const buildChoice = form.locator('select[name="build"]');
+    const buildChoice = form.locator('input[name="build"]');
+    const buildRows = form.locator(".build-row");
     const memory = form.locator('input[name="memory"]');
     const cpu = form.locator('input[name="cpu"]');
     await expect(form.getByRole("radio", { name: /^1\.21\.11/ })).toBeChecked();
     await expect(form.getByRole("radio", { name: /^Paper/ })).toBeChecked();
-    // Builds are named as builds, newest first; Java is not a choice.
-    await expect(buildChoice.locator("option")).toHaveText([
-      "build 132 (newest)",
+    // Builds are named as builds, newest first; Java is shown, not chosen.
+    await expect(buildRows.locator(".build-name")).toHaveText([
+      "build 132",
       "build 130",
       "build 116",
     ]);
-    await expect(buildChoice).toHaveValue("paper/1.21.11/132");
-    await buildChoice.selectOption(`paper/1.21.11/${build}`);
+    await expect(buildRows.first()).toContainText("Newest");
+    await expect(buildRows.first()).toContainText("Java 21");
+    await expect(
+      form.locator('input[name="build"][value="paper/1.21.11/132"]'),
+    ).toBeChecked();
+    await expect(buildChoice).toHaveCount(3);
+    await form
+      .locator(`input[name="build"][value="paper/1.21.11/${build}"]`)
+      .check();
     await expect(page.locator(".hosting-create-summary")).toContainText(
       `Paper 1.21.11 · build ${build}`,
     );
@@ -1499,12 +1507,15 @@ test("Hosting runtime switching raises minima, preserves larger drafts, and bloc
     "1.20.1Forge",
     catalogs.en["hosting.other_version"] + catalogs.en["text.custom_jar"],
   ]);
+  await expect(form.locator(".version-count")).toHaveText("2 of 2 versions");
   await version("1.20.1").check();
   await expect(page.locator(".hosting-create-summary")).toContainText(
     "Forge 1.20.1 · loader 47.4.10",
   );
   await expect(form.getByRole("radio", { name: /^Forge/ })).toBeChecked();
-  await expect(form.locator(".build-note")).toHaveText("loader 47.4.10");
+  await expect(form.locator(".build-row .build-name")).toHaveText(
+    "loader 47.4.10",
+  );
   await expect(
     form.locator(".check-field").filter({ hasText: "Forge" }),
   ).toContainText(catalogs.en["hosting.software_help.forge"]);

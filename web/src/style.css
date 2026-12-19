@@ -3287,11 +3287,6 @@ progress::-moz-progress-bar {
   gap: 6px;
   margin-bottom: 14px;
 }
-.memory-profiles button[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--accent-text);
-}
 .choice-list {
   display: flex;
   flex-direction: column;
@@ -3324,48 +3319,154 @@ progress::-moz-progress-bar {
   display: block;
   margin-top: 4px;
 }
-/* Version-first server creation: Minecraft, then software, then build. */
-.version-list {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-  gap: 8px;
+/* Launcher-style server creation: a searchable version list beside the
+   software and build offered for the selected version. */
+/* The section width, not the viewport, decides the two-column layout. */
+.version-picker-frame {
+  container-type: inline-size;
 }
-.version-row {
+.version-picker {
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: 8px;
-  row-gap: 2px;
+  gap: 20px;
+}
+@container (min-width: 640px) {
+  .version-picker {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.version-browser {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+.version-tools {
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--r);
-  cursor: pointer;
+  gap: 8px 14px;
 }
-.version-row:hover {
-  background: var(--hover);
+.version-tools input[type="search"] {
+  flex: 1 1 180px;
+  min-width: 0;
 }
-.version-row:has(input:checked) {
+.version-tools .version-previews {
+  margin: 0;
+  font-size: 13px;
+}
+.software-filter {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.software-filter button[aria-pressed="true"],
+.memory-profiles button[aria-pressed="true"] {
   border-color: var(--accent);
   background: var(--accent-soft);
+  color: var(--accent-text);
 }
-.version-row:has(input:focus-visible) {
+.version-count {
+  margin: 0;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.version-scroll {
+  max-height: 324px;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  background: var(--surface);
+  overscroll-behavior: contain;
+}
+.version-row,
+.build-row {
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 12px;
+  cursor: pointer;
+}
+.version-scroll .version-row + .version-row {
+  border-top: 1px solid var(--border);
+}
+.version-row:hover,
+.build-row:hover {
+  background: var(--hover);
+}
+.version-row:has(input:checked),
+.build-row:has(input:checked) {
+  background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+.version-row:has(input:focus-visible),
+.build-row:has(input:focus-visible) {
   box-shadow: var(--focus);
 }
-.version-name {
+.version-name,
+.build-name {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.version-row small {
-  grid-column: 2;
+.version-row .tag,
+.build-row .tag {
+  grid-column: 3;
+  justify-self: start;
+}
+.version-row small,
+.build-row small {
+  grid-column: 3;
+  grid-row: 1;
+  justify-self: end;
+  text-align: end;
   color: var(--muted);
   font-size: 12.5px;
 }
-.hosting-form-section .build-field {
-  margin: 14px 0 0;
+.version-row:has(.tag) small,
+.build-row:has(.tag) small {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  justify-self: start;
+  text-align: start;
 }
-.build-note {
-  margin: 12px 0 0;
+.version-custom {
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r);
+}
+.version-empty {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+  padding: 16px 14px;
+  color: var(--muted);
+}
+.version-empty p {
+  margin: 0;
+}
+.version-detail {
+  display: grid;
+  gap: 18px;
+  min-width: 0;
+}
+.build-list {
+  display: grid;
+  border: 1px solid var(--border);
+  border-radius: var(--r);
+  overflow: hidden;
+}
+.build-list legend {
+  float: left;
+  width: 100%;
+  margin: 0;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+}
+.build-list .build-row + .build-row {
+  border-top: 1px solid var(--border);
 }
 .starting-settings {
   margin-top: 20px;

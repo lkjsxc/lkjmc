@@ -2126,6 +2126,18 @@ export interface MessageParameters {
   "hosting.world_type_flat": Record<string, never>;
   "hosting.world_type_large_biomes": Record<string, never>;
   "hosting.world_type_amplified": Record<string, never>;
+  "hosting.version_search": Record<string, never>;
+  "hosting.version_filter": Record<string, never>;
+  "hosting.version_filter_all": Record<string, never>;
+  "hosting.show_previews": Record<string, never>;
+  "hosting.channel_snapshot": Record<string, never>;
+  "hosting.channel_pre_release": Record<string, never>;
+  "hosting.version_count": { "shown": MessageParameter; "total": MessageParameter };
+  "hosting.version_none": Record<string, never>;
+  "hosting.clear_filters": Record<string, never>;
+  "hosting.build_pinned": Record<string, never>;
+  "hosting.newest_tag": Record<string, never>;
+  "hosting.build_java": { "java": MessageParameter };
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4254,5 +4266,17 @@ export interface MessageArguments {
   "hosting.world_type_flat": [];
   "hosting.world_type_large_biomes": [];
   "hosting.world_type_amplified": [];
+  "hosting.version_search": [];
+  "hosting.version_filter": [];
+  "hosting.version_filter_all": [];
+  "hosting.show_previews": [];
+  "hosting.channel_snapshot": [];
+  "hosting.channel_pre_release": [];
+  "hosting.version_count": [MessageParameters["hosting.version_count"]];
+  "hosting.version_none": [];
+  "hosting.clear_filters": [];
+  "hosting.build_pinned": [];
+  "hosting.newest_tag": [];
+  "hosting.build_java": [MessageParameters["hosting.build_java"]];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];
