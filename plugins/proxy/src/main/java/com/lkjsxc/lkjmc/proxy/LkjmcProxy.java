@@ -54,6 +54,7 @@ public final class LkjmcProxy {
   private SignedBridge bridge;
   private Journal receipts;
   private UUID lobby;
+  private volatile SocietyRoute society;
 
   /** Forced hosts from config.json: typed host name to a world ID (or world name). */
   private volatile Map<String, String> hosts = Map.of();
@@ -115,6 +116,12 @@ public final class LkjmcProxy {
                   .forEach(
                       e -> configured.put(Hosts.normalize(e.getKey()), e.getValue().getAsString()));
               hosts = Map.copyOf(configured);
+            }
+            if (config.has("society")) {
+              var route = SocietyRoute.configured(proxy, config.getAsJsonObject("society"));
+              if (hosts.containsKey(route.host()))
+                throw new IllegalArgumentException("Conflicting Society forced host");
+              society = route;
             }
             refresh();
             if (!proxy.getConfiguration().isOnlineMode() && !offlineFixture)
@@ -201,6 +208,10 @@ public final class LkjmcProxy {
     projectionContact = System.nanoTime();
   }
 
+  private boolean societyPlayer(Player player) {
+    return society != null && society.selected(player);
+  }
+
   private boolean privateFixture(Player player) {
     return offlineFixture
         && proxy.getBoundAddress() != null
@@ -215,6 +226,14 @@ public final class LkjmcProxy {
           if (!event.getResult().isAllowed()) return;
           Player player = event.getPlayer();
           try {
+            if (societyPlayer(player)) {
+              if (!ready
+                  || !society.permits(player)
+                  || (proxy.getPluginManager().isLoaded("floodgate")
+                      && FloodgateApi.getInstance().getPlayer(player.getUniqueId()) != null))
+                event.setResult(ResultedEvent.ComponentResult.denied(SocietyRoute.DENIED));
+              return;
+            }
             if (!ready || System.nanoTime() - projectionContact > TimeUnit.SECONDS.toNanos(30))
               throw new IllegalArgumentException(
                   com.lkjsxc.lkjmc.common.SystemMessage.of(
@@ -281,6 +300,11 @@ public final class LkjmcProxy {
     return EventTask.async(
         () -> {
           Player player = event.getPlayer();
+          if (societyPlayer(player)) {
+            if (ready && society.permits(player)) event.setInitialServer(society.server());
+            else player.disconnect(SocietyRoute.DENIED);
+            return;
+          }
           Session s = session(player);
           try {
             if (!ready || s == null) throw new IllegalStateException("Proxy not ready");
@@ -315,6 +339,20 @@ public final class LkjmcProxy {
     return EventTask.async(
         () -> {
           if (!event.getResult().isAllowed()) return;
+          Player player = event.getPlayer();
+          if (societyPlayer(player)) {
+            if (!ready
+                || !society.permits(player)
+                || player.getCurrentServer().isPresent()
+                || event.getResult().getServer().orElse(null) != society.server()) {
+              event.setResult(ServerPreConnectEvent.ServerResult.denied());
+              player.disconnect(SocietyRoute.DENIED);
+            } else if (!society.running()) {
+              event.setResult(ServerPreConnectEvent.ServerResult.denied());
+              player.disconnect(SocietyRoute.STOPPED);
+            }
+            return;
+          }
           Session session = session(event.getPlayer());
           JoinAttempt connectingAttempt = null;
           try {
@@ -499,6 +537,10 @@ public final class LkjmcProxy {
 
   @Subscribe
   public void backendFailure(KickedFromServerEvent event) {
+    if (societyPlayer(event.getPlayer())) {
+      event.setResult(KickedFromServerEvent.DisconnectPlayer.create(SocietyRoute.STOPPED));
+      return;
+    }
     Session session = session(event.getPlayer());
     if (session == null) return;
     try {
@@ -551,6 +593,13 @@ public final class LkjmcProxy {
   public EventTask connected(ServerConnectedEvent event) {
     return EventTask.async(
         () -> {
+          if (societyPlayer(event.getPlayer())) {
+            if (!ready
+                || event.getServer() != society.server()
+                || !society.permits(event.getPlayer()))
+              event.getPlayer().disconnect(SocietyRoute.DENIED);
+            return;
+          }
           Session session = session(event.getPlayer());
           if (session == null) {
             event

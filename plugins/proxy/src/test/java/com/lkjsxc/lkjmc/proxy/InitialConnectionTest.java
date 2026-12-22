@@ -23,6 +23,7 @@ public final class InitialConnectionTest {
   private static final String WORLD_ID = "00000000-0000-0000-0000-000000000001";
 
   public static void main(String[] args) throws Exception {
+    SocietyRouteTest.check();
     Path credential = Files.createTempFile("initial-connection-", ".token");
     Files.writeString(credential, "isolated-test-credential-" + UUID.randomUUID());
     HttpServer view = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
@@ -110,6 +111,7 @@ public final class InitialConnectionTest {
             (object, method, args) ->
                 switch (method.getName()) {
                   case "getUniqueId" -> playerId;
+                  case "getRawVirtualHost" -> Optional.of("lkjsxc.com");
                   case "getProtocolVersion" -> null;
                   case "disconnect" -> {
                     disconnected.set((Component) args[0]);
@@ -140,6 +142,8 @@ public final class InitialConnectionTest {
     try {
       field(LkjmcProxy.class, "core").set(plugin, core);
       field(LkjmcProxy.class, "ready").set(plugin, ready);
+      field(LkjmcProxy.class, "society")
+          .set(plugin, new SocietyRoute("society.lkjsxc.com", target, Set.of(playerId)));
       field(LkjmcProxy.class, "lobby").set(plugin, UUID.randomUUID());
       know(plugin, playerId, language);
       Class<?> sessionType = Class.forName(LkjmcProxy.class.getName() + "$Session");
