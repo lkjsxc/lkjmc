@@ -143,7 +143,7 @@ public final class InitialConnectionTest {
       field(LkjmcProxy.class, "core").set(plugin, core);
       field(LkjmcProxy.class, "ready").set(plugin, ready);
       field(LkjmcProxy.class, "society")
-          .set(plugin, new SocietyRoute("society.lkjsxc.com", target, Set.of(playerId)));
+          .set(plugin, new SocietyRoute("society.lkjsxc.com", target, () -> Set.of(playerId)));
       field(LkjmcProxy.class, "lobby").set(plugin, UUID.randomUUID());
       know(plugin, playerId, language);
       Class<?> sessionType = Class.forName(LkjmcProxy.class.getName() + "$Session");

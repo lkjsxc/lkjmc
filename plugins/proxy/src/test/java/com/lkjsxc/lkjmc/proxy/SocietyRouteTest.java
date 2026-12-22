@@ -13,7 +13,9 @@ import com.velocitypowered.api.proxy.server.RegisteredServer;
 import com.velocitypowered.api.proxy.server.ServerPing;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -76,15 +78,18 @@ final class SocietyRouteTest {
                   default -> throw new AssertionError(m);
                 });
     LkjmcProxy plugin = new LkjmcProxy(proxy, null, Path.of("."));
+    var file = Files.createTempFile("membership", ".txt");
     try {
       var config =
           JsonParser.parseString(
                   """
-                  {"host":"society.lkjsxc.com","server":"society-pilot","whitelist":["%s"]}
-                  """
-                      .formatted(id))
+                  {"host":"society.lkjsxc.com","server":"society-pilot","membership":"crew"}
+                  """)
               .getAsJsonObject();
-      SocietyRoute route = SocietyRoute.configured(proxy, config);
+      var configured = SocietyRoute.configured(proxy, config);
+      var route =
+          new SocietyRoute(configured.host(), configured.server(), () -> SocietyRoute.current(file, 100));
+      Files.writeString(file, "110\n" + id + "\n");
       set(plugin, "society", route);
       set(plugin, "ready", true);
       checkLogin(plugin, player, true);
@@ -103,6 +108,18 @@ final class SocietyRouteTest {
       if (!connect.getResult().isAllowed()) throw new AssertionError("valid path blocked");
       run(plugin.connected(new ServerConnectedEvent(player, target, null)));
       if (reason.get() != null) throw new AssertionError("valid player disconnected");
+      route.enforce(List.of(player));
+      if (reason.get() != null) throw new AssertionError("current member disconnected");
+      for (String bad : List.of("110", "100\n" + id, "221\n" + id, "110\n" + id + "\nbad")) {
+        Files.writeString(file, bad);
+        checkLogin(plugin, player, false);
+        route.enforce(List.of(player));
+        if (!SocietyRoute.DENIED.equals(reason.getAndSet(null))) throw new AssertionError("revoke");
+      }
+      Files.delete(file);
+      checkLogin(plugin, player, false);
+      Files.writeString(file, "110\n" + id);
+      checkLogin(plugin, player, true);
       var redirected = new ServerPreConnectEvent(player, lobby);
       run(plugin.connecting(redirected));
       if (redirected.getResult().isAllowed()) throw new AssertionError("redirect allowed");
@@ -124,6 +141,7 @@ final class SocietyRouteTest {
         if (route.selected(player)) throw new AssertionError("host collision");
       }
     } finally {
+      Files.deleteIfExists(file);
       plugin.shutdown(null);
     }
     System.out.println(

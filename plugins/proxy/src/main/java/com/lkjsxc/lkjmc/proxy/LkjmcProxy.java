@@ -122,6 +122,17 @@ public final class LkjmcProxy {
               if (hosts.containsKey(route.host()))
                 throw new IllegalArgumentException("Conflicting Society forced host");
               society = route;
+              timers.scheduleWithFixedDelay(
+                  () -> {
+                    try {
+                      route.enforce(proxy.getAllPlayers());
+                    } catch (RuntimeException failure) {
+                      log.warn("Society membership check awaits retry");
+                    }
+                  },
+                  1,
+                  1,
+                  TimeUnit.SECONDS);
             }
             refresh();
             if (!proxy.getConfiguration().isOnlineMode() && !offlineFixture)
