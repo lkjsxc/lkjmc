@@ -691,10 +691,15 @@ function SettingsFrame({
       noValidate
       onSubmit={(event) => {
         event.preventDefault();
-        if (invalid) {
-          form.current
-            ?.querySelector<HTMLElement>("[aria-invalid=true]")
-            ?.focus();
+        // A config value that cannot be read yet is only marked in its row.
+        const unread = form.current?.querySelector<HTMLElement>(
+          ".setting-row [aria-invalid=true]",
+        );
+        if (invalid || unread) {
+          (
+            unread ??
+            form.current?.querySelector<HTMLElement>("[aria-invalid=true]")
+          )?.focus();
           return;
         }
         if (changes && !waiting) void settings.save();
@@ -806,6 +811,11 @@ function SettingsFrame({
   );
 }
 
+/** A one-line input deletes line breaks, so a value that has them gets a
+ * textarea. */
+const multiline = (...values: unknown[]) =>
+  values.some((value) => typeof value === "string" && /[\r\n]/.test(value));
+
 function PropertyRow({ name, settings }: { name: string; settings: Settings }) {
   const id = useId();
   const draft = settings.draft!;
@@ -886,6 +896,16 @@ function PropertyRow({ name, settings }: { name: string; settings: Settings }) {
             min={kind.min}
             max={kind.max}
             value={value}
+            onChange={(event) => set(event.target.value)}
+          />
+        ) : multiline(original, value) ? (
+          <textarea
+            {...shared}
+            rows={3}
+            value={value}
+            maxLength={1024}
+            spellCheck={false}
+            autoComplete="off"
             onChange={(event) => set(event.target.value)}
           />
         ) : (
@@ -1232,8 +1252,18 @@ function LeafRow({
             onChange={(event) => {
               const number = event.target.valueAsNumber;
               setInvalid(!Number.isFinite(number));
-              if (Number.isFinite(number)) set(number);
+              // Never keep a half-typed number as the edit.
+              set(Number.isFinite(number) ? number : original);
             }}
+          />
+        ) : kind === "string" && multiline(original, value) ? (
+          <textarea
+            id={id}
+            rows={3}
+            value={String(value ?? "")}
+            spellCheck={false}
+            autoComplete="off"
+            onChange={(event) => set(event.target.value)}
           />
         ) : kind === "string" ? (
           <input
@@ -1257,6 +1287,7 @@ function LeafRow({
                 setInvalid(false);
               } catch {
                 setInvalid(true);
+                set(original);
               }
             }}
           />

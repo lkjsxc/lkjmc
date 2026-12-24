@@ -257,6 +257,54 @@ test("config files edit typed values in place and keep the rest of the mapping",
   );
 });
 
+test("editing a two-line message or config text keeps its line break", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.scenario("settings");
+  const { properties, configs } = state.settings.settings;
+  properties.motd = "ようこそ\n土曜は建築の日";
+  configs["spigot.yml"].messages.restart = "再起動中\nPlease wait";
+  await page.goto(settings("game"));
+  const motd = page.getByLabel(/Server list message/);
+  await motd.fill((await motd.inputValue()).replace("土曜", "日曜"));
+  await page.getByRole("link", { name: "Config files" }).click();
+  await page.locator(".setting-head select").selectOption("spigot.yml");
+  const restart = page.getByLabel("messages.restart");
+  await restart.fill((await restart.inputValue()) + "!");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.locator(".save-bar")).toContainText("Saved");
+  const sent = last(state, "server_settings").settings;
+  expect(sent.properties.motd).toBe("ようこそ\n日曜は建築の日");
+  expect(sent.configs["spigot.yml"].messages.restart).toBe(
+    "再起動中\nPlease wait!",
+  );
+});
+
+test("an emptied config number blocks saving, never saves a leftover digit", async ({
+  context,
+  page,
+}) => {
+  const state = await mountFixture(context);
+  state.scenario("settings");
+  await page.goto(settings("files"));
+  await page.getByLabel("spawn-limits.monsters").fill("50");
+  const throttle = page.getByLabel("settings.connection-throttle");
+  // Backspacing 4000 passes through 400, 40 and 4.
+  for (const text of ["400", "40", "4", ""]) await throttle.fill(text);
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(throttle).toBeFocused();
+  expect(last(state, "server_settings")).toBeUndefined();
+  await throttle.fill("5000");
+  await page.getByRole("button", { name: "Save settings" }).click();
+  await expect(page.locator(".save-bar")).toContainText("Saved");
+  expect(last(state, "server_settings").settings.configs["bukkit.yml"]).toEqual({
+    settings: { "allow-end": true, "connection-throttle": 5000 },
+    "spawn-limits": { monsters: 50, animals: 10 },
+  });
+});
+
 test("a server without a recorded document shows no editor that could wipe it", async ({
   context,
   page,
