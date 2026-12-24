@@ -286,7 +286,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
         .bind(id)
         .fetch_one(&mut *db)
         .await?;
-    let busy: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting','delivery_unknown'))").bind(id).fetch_one(&mut *db).await?;
+    let busy: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting'))").bind(id).fetch_one(&mut *db).await?;
     if row.get::<String, _>("kind") != "custom"
         || row.get::<bool, _>("maintenance")
         || row.get::<Option<Value>, _>("inspection").is_some()

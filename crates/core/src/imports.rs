@@ -97,7 +97,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                     return Err(Error::invalid("text.the_server_software_is_invalid"));
                 }
             }
-            let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting','delivery_unknown'))").bind(id).fetch_one(&mut *db).await?;
+            let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting'))").bind(id).fetch_one(&mut *db).await?;
             if busy {
                 return Err(Error::conflict(
                     "text.waiting_for_an_earlier_server_operation_to_recover",

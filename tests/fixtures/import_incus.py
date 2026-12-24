@@ -104,6 +104,8 @@ elif args[0] == 'exec':
         elif action == 'inspection_release':
             assert not (root / 'stale-helper').exists()
             print('{"released":true}')
+        elif action == 'start' and (root / 'exits-after-start').exists():
+            print('{"starting":true}')
         elif action == 'status':
             print('{"active":false}')
         elif action in ('bootstrap', 'runtime_build', 'settings_apply', 'import_release', 'import_restore_release', 'start'):

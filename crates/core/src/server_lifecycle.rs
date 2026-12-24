@@ -35,7 +35,7 @@ pub async fn delete(db: &mut PgConnection, actor: &Actor, command: &Command) -> 
             json!({"job_id":job_id,"deleted":row.get::<Option<chrono::DateTime<chrono::Utc>>,_>("deleted_at").is_some()}),
         );
     }
-    let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting','delivery_unknown'))").bind(id).fetch_one(&mut *db).await?;
+    let busy:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE server_id=$1 AND worker='host' AND state IN ('queued','leased','waiting'))").bind(id).fetch_one(&mut *db).await?;
     if row.get::<String, _>("kind") != "custom"
         || row.get::<bool, _>("maintenance")
         || row.get::<Option<Value>, _>("inspection").is_some()

@@ -12,6 +12,7 @@ struct Fixture {
     server: Value,
     observations: Arc<Mutex<Vec<Value>>>,
     progress: Arc<Mutex<Vec<Value>>>,
+    projection: Arc<Mutex<Value>>,
     _runtime: FixtureRuntime,
 }
 struct FixtureRuntime {
@@ -43,7 +44,8 @@ impl Fixture {
             queued["id"] = json!(Uuid::new_v4());
             queued
         }));
-        let projection = json!({"servers":servers}).to_string();
+        let projection = Arc::new(Mutex::new(json!({"servers":servers})));
+        let served = projection.clone();
         let observations = Arc::new(Mutex::new(Vec::new()));
         let received = observations.clone();
         let progress = Arc::new(Mutex::new(Vec::new()));
@@ -83,15 +85,15 @@ impl Fixture {
                     let value: Value =
                         serde_json::from_slice(&request[header_end..header_end + length]).unwrap();
                     reported.lock().unwrap().push(value["progress"].clone());
-                    "{\"state\":\"leased\"}"
+                    "{\"state\":\"leased\"}".to_owned()
                 } else if observation {
                     received.lock().unwrap().push(
                         serde_json::from_slice(&request[header_end..header_end + length]).unwrap(),
                     );
-                    "{}"
+                    "{}".to_owned()
                 } else {
                     assert!(request.starts_with(b"GET /internal/v1/projection "));
-                    &projection
+                    served.lock().unwrap().to_string()
                 };
                 stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await.unwrap();
             }
@@ -156,6 +158,7 @@ impl Fixture {
             server,
             observations,
             progress,
+            projection,
             _runtime: FixtureRuntime { root, core },
         }
     }
@@ -796,6 +799,31 @@ async fn deletion_takes_final_backup_and_recovers_lost_delete_reply_without_a_gu
         );
         assert_eq!(f.calls().matches("[\"delete\"").count(), 1);
     }
+}
+
+#[tokio::test]
+async fn backup_finishes_and_stops_the_vm_when_the_game_cannot_start_again() {
+    let mut f = Fixture::new().await;
+    f.server["desired"] = json!("running");
+    f.server["backup_limit_mib"] = json!(1024);
+    f.projection.lock().unwrap()["servers"][0]["desired"] = json!("running");
+    std::fs::write(f.root.join("exits-after-start"), b"").unwrap();
+    let backup = Uuid::new_v4();
+    let archives = f.worker.store.root.join("backups");
+    std::fs::write(archives.join(format!("{backup}.tar.gz")), b"backup bytes").unwrap();
+    let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}});
+    let result = f
+        .worker
+        .backup(&job, &f.binding, &f.server)
+        .await
+        .expect("a verified backup must not wait for a game that cannot start");
+    assert_eq!(result["effect"], "committed");
+    assert_eq!(result["verified"], true);
+    assert_eq!(result["resume_rolled_back"], true);
+    assert!(result["resumed_settings_revision"].is_null());
+    let instance: Value =
+        serde_json::from_slice(&std::fs::read(f.root.join("instance.json")).unwrap()).unwrap();
+    assert_eq!(instance["status"], "Stopped");
 }
 
 #[tokio::test]
