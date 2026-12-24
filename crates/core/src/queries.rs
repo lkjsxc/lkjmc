@@ -240,8 +240,9 @@ pub async fn view_section(
             } else {
                 json!([])
             };
+            // Retained official backups must stay listed, or they could not be unpinned.
             let backups: Value = if wants("backups") {
-                sqlx::query_scalar("SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.created_at DESC),'[]') FROM (SELECT * FROM backups ORDER BY created_at DESC LIMIT 100) v").fetch_one(&app.db).await?
+                sqlx::query_scalar("SELECT coalesce(jsonb_agg(to_jsonb(v) ORDER BY v.created_at DESC),'[]') FROM (SELECT * FROM backups WHERE (kind='official' AND state='ready') OR id IN (SELECT id FROM backups ORDER BY created_at DESC LIMIT 100)) v").fetch_one(&app.db).await?
             } else {
                 json!([])
             };

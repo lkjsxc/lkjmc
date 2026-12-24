@@ -122,6 +122,15 @@ pub async fn control(
     if owner != json!(id) {
         return Err(Error::conflict("text.you_do_not_own_the_save_barrier"));
     }
+    // Report a failed dump once, so the host can release its job lane and retry.
+    if step["phase"] == "frozen" && !step["error"].is_null() {
+        sqlx::query("UPDATE official_backup_steps SET error=NULL WHERE backup_id=$1")
+            .bind(backup)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        return Ok(Json(step));
+    }
     let directory = directory(&app)?;
     let file = OpenOptions::new()
         .read(true)
