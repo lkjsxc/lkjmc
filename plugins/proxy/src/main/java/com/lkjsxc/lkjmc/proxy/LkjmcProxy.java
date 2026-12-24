@@ -1342,8 +1342,7 @@ public final class LkjmcProxy {
           s.join = null;
           release(s);
           String state = CoreClient.string(fenced, "state", "failed");
-          if (state.equals("succeeded"))
-            notice(s, job, state, "text.your_arrival_at_0_was_confirmed", targetName);
+          if (state.equals("succeeded")) arrived(s, job, targetName);
           else
             notice(
                 s,
@@ -1609,6 +1608,20 @@ public final class LkjmcProxy {
     }
   }
 
+  /** A slow arrival is still a welcome, unless the player has moved on since. */
+  private void arrived(Session s, JsonObject job, String targetName) {
+    boolean stillHere =
+        s.player.getCurrentServer().isPresent()
+            && id(s.player.getCurrentServer().get().getServer())
+                .equals(CoreClient.uuid(job, "server_id"));
+    notice(
+        s,
+        job,
+        "succeeded",
+        stillHere ? "text.arrived_at_0" : "text.your_arrival_at_0_was_confirmed",
+        targetName);
+  }
+
   private void confirmArrivals(Session s) {
     if (session(s.player) != s) return;
     List<JsonObject> pending;
@@ -1625,18 +1638,7 @@ public final class LkjmcProxy {
                   job.getAsJsonObject("payload"),
                   "server_name",
                   job.get("server_id").getAsString());
-          if (state.equals("succeeded")) {
-            boolean stillHere =
-                s.player.getCurrentServer().isPresent()
-                    && id(s.player.getCurrentServer().get().getServer())
-                        .equals(CoreClient.uuid(job, "server_id"));
-            notice(
-                s,
-                job,
-                state,
-                stillHere ? "text.arrived_at_0" : "text.your_arrival_at_0_was_confirmed",
-                targetName);
-          }
+          if (state.equals("succeeded")) arrived(s, job, targetName);
         }
       } catch (Exception e) {
         log.warn("Arrival record awaits retry: {}", e.getMessage());
