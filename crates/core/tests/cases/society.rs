@@ -59,7 +59,26 @@ async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool
     run(&app, &member, Command::DiscordLinkEnd).await;
     assert_eq!(society(&app, "view", json!({"discord_id":MEMBER})).await.1["linked"], false);
     society_link(&app, &member, MEMBER).await;
-    // The newest confirmed link of one Discord user replaces the earlier account.
+    // A link is never replaced, from either side, and a refusal does not use up the code.
+    let (_, code) = society(&app, "link/start", json!({"discord_id":MEMBER,"discord_username":"name"})).await;
+    let show = |code: &Value| Request {
+        request_id: Uuid::new_v4(),
+        command: Command::DiscordLinkShow { code: code["code"].as_str().unwrap().into() },
+    };
+    for request in [show(&code), confirm(&code)] {
+        let error = commands::execute(&app, &other, request).await.unwrap_err();
+        assert_eq!((error.status, error.code), (StatusCode::CONFLICT, "conflict"), "Discord user linked elsewhere");
+    }
+    let (_, second) = society(&app, "link/start", json!({"discord_id":GUEST,"discord_username":"name"})).await;
+    for request in [show(&second), confirm(&second)] {
+        let error = commands::execute(&app, &member, request).await.unwrap_err();
+        assert_eq!((error.status, error.code), (StatusCode::CONFLICT, "conflict"), "account linked elsewhere");
+    }
+    assert_eq!(society(&app, "view", json!({"discord_id":MEMBER})).await.1["name"], "Member");
+    assert_eq!(society(&app, "view", json!({"discord_id":GUEST})).await.1["linked"], false);
+    run(&app, &member, Command::DiscordLinkEnd).await;
+    commands::execute(&app, &other, confirm(&code)).await.unwrap();
+    // The same pair may link again.
     society_link_again(&app, &other).await;
     assert_eq!(society(&app, "view", json!({"discord_id":MEMBER})).await.1["name"], "Other");
     for _ in 0..2 {
@@ -188,6 +207,7 @@ async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
     // Relinked to another account in between, a retry must not create a second server.
     let other = account(&app, "Other", false).await;
     sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(other.id).execute(&app.db).await.unwrap();
+    society(&app, "link/end", json!({"discord_id":MEMBER})).await;
     society_link_again(&app, &other).await;
     assert_eq!(society(&app, "command", request).await.1, body);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM servers").fetch_one(&app.db).await.unwrap(), 1);

@@ -2171,5 +2171,7 @@
   "text.link_your_discord_account_in_the_game_first": "先にゲーム内でDiscordアカウントを連携してください。",
   "text.no_player_with_that_name_has_joined_yet": "その名前の人は、まだサーバーに参加したことがありません。",
   "text.more_than_one_player_has_used_that_name": "その名前を使ったことのある人が複数います。",
-  "text.the_request_is_malformed": "リクエストの形式が正しくありません。"
+  "text.the_request_is_malformed": "リクエストの形式が正しくありません。",
+  "text.your_account_is_linked_to_another_discord_account": "別のDiscordアカウントと連携済みです。先に /lkjmc discord unlink で解除してください。",
+  "text.that_discord_account_is_linked_to_another_player": "そのDiscordアカウントは別のプレイヤーと連携済みです。先にその連携を解除してください。"
 }

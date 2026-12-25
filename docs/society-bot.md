@@ -14,12 +14,14 @@ opens only these five calls. Each is a `POST` with a JSON body.
 
 ## Linking
 
-The bot shows the code only to the person who asked. They type
+The bot shows the code only in a private answer to the person who asked, never in
+a channel, where someone else could type it first. They type
 `/lkjmc discord CODE` in the game, see the Discord username and confirm. Send the
 unique username, never a display name, which anyone can copy. A code works
 once, for 10 minutes, and a newer one replaces it. A Discord user and an account
-have one link each, and the newest confirmed link wins. `/lkjmc discord unlink`
-and `link/end` both end it.
+have one link each. A link is never replaced: the game refuses the code until the
+old link ends, and the same code then works. `/lkjmc discord unlink` and
+`link/end` both end it.
 
 ## Commands
 

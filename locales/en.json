@@ -2171,5 +2171,7 @@
   "text.link_your_discord_account_in_the_game_first": "Link your Discord account in the game first.",
   "text.no_player_with_that_name_has_joined_yet": "No player with that name has joined yet.",
   "text.more_than_one_player_has_used_that_name": "More than one player has used that name.",
-  "text.the_request_is_malformed": "The request is malformed."
+  "text.the_request_is_malformed": "The request is malformed.",
+  "text.your_account_is_linked_to_another_discord_account": "Your account is already linked to another Discord account. Type /lkjmc discord unlink first.",
+  "text.that_discord_account_is_linked_to_another_player": "That Discord account is already linked to another player. End that link first."
 }

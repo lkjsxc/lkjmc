@@ -484,6 +484,28 @@ pub async fn job(
     Ok(Json(value))
 }
 
+/// A link is never replaced: whoever holds it has to end it first.
+async fn link_is_free(db: &mut PgConnection, discord: &str, account: Uuid) -> Result<()> {
+    let held: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT account_id FROM discord_links WHERE (discord_id=$1)<>(account_id=$2)",
+    )
+    .bind(discord)
+    .bind(account)
+    .fetch_all(db)
+    .await?;
+    if held.contains(&account) {
+        return Err(Error::conflict(
+            "text.your_account_is_linked_to_another_discord_account",
+        ));
+    }
+    if !held.is_empty() {
+        return Err(Error::conflict(
+            "text.that_discord_account_is_linked_to_another_player",
+        ));
+    }
+    Ok(())
+}
+
 /// The member's half of linking, sent from the game as ordinary commands.
 pub async fn link_command(
     db: &mut PgConnection,
@@ -495,13 +517,14 @@ pub async fn link_command(
     match command {
         // Shows whose Discord this is and changes nothing.
         Command::DiscordLinkShow { code } => {
-            let name: String = sqlx::query_scalar(
-                "SELECT discord_name FROM discord_link_codes WHERE code_hash=$1 AND expires_at>now()",
+            let (id, name): (String, String) = sqlx::query_as(
+                "SELECT discord_id,discord_name FROM discord_link_codes WHERE code_hash=$1 AND expires_at>now()",
             )
             .bind(clean(code))
-            .fetch_optional(db)
+            .fetch_optional(&mut *db)
             .await?
             .ok_or_else(invalid)?;
+            link_is_free(db, &id, actor.id).await?;
             Ok(json!({"discord_name":name}))
         }
         Command::DiscordLinkConfirm { code } => {
@@ -513,15 +536,10 @@ pub async fn link_command(
             let row = sqlx::query("DELETE FROM discord_link_codes WHERE code_hash=$1 AND expires_at>now() RETURNING discord_id,discord_name")
                 .bind(clean(code)).fetch_optional(&mut *db).await?.ok_or_else(invalid)?;
             let (id, name): (String, String) = (row.get("discord_id"), row.get("discord_name"));
-            // One Discord user and one account at a time; the newest confirmed link wins.
-            sqlx::query("DELETE FROM discord_links WHERE account_id=$1 OR discord_id=$2")
-                .bind(actor.id)
-                .bind(&id)
-                .execute(&mut *db)
-                .await?;
-            sqlx::query(
-                "INSERT INTO discord_links(discord_id,account_id,discord_name) VALUES($1,$2,$3)",
-            )
+            // A refusal rolls back, so the code still works after unlinking.
+            link_is_free(db, &id, actor.id).await?;
+            // Linking the same pair again only refreshes the name.
+            sqlx::query("INSERT INTO discord_links(discord_id,account_id,discord_name) VALUES($1,$2,$3) ON CONFLICT(discord_id) DO UPDATE SET discord_name=excluded.discord_name,linked_at=now()")
             .bind(&id)
             .bind(actor.id)
             .bind(&name)

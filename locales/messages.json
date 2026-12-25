@@ -9009,5 +9009,13 @@
   "text.the_request_is_malformed": {
     "source": "The request is malformed.",
     "params": []
+  },
+  "text.your_account_is_linked_to_another_discord_account": {
+    "source": "Your account is already linked to another Discord account. Type /lkjmc discord unlink first.",
+    "params": []
+  },
+  "text.that_discord_account_is_linked_to_another_player": {
+    "source": "That Discord account is already linked to another player. End that link first.",
+    "params": []
   }
 }
