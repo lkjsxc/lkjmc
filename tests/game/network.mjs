@@ -247,7 +247,8 @@ try {
     async () => (await session(a)).server_id === ids.lobby,
     "initial lobby",
   );
-  assert(a.positions.some(p => p.x === 0.5 && p.y === 71 && p.z === 0.5), "exact lobby arrival on the wire");
+  // Core records the lobby before the client has read its position, so wait for the packet.
+  await until(() => a.positions.some(p => p.x === 0.5 && p.y === 71 && p.z === 0.5), "exact lobby arrival on the wire");
   await until(() => Number.isFinite(a.bot.health), "initial health packet");
   const healthBeforeFall = a.bot.health;
   const fallenAfter = a.positions.length;
