@@ -121,6 +121,8 @@ async fn society_forgets_an_unlinked_discord_user(pool: PgPool) {
     maintenance.abort();
     assert_eq!(sqlx::query_scalar::<_, i64>(kept).fetch_one(&app.db).await.unwrap(), 1, "retries within 30 days");
     sqlx::query("UPDATE society_requests SET created_at=now()-interval '31 days'").execute(&app.db).await.unwrap();
+    // The other periodic work fails without this setting; forgetting must not wait for it.
+    sqlx::query("DELETE FROM settings WHERE key='official_mutations_paused'").execute(&app.db).await.unwrap();
     let maintenance = tokio::spawn(lkjmc_core::services::maintenance(app.clone()));
     for _ in 0..100 {
         if sqlx::query_scalar::<_, i64>(kept).fetch_one(&app.db).await.unwrap() == 0 { break; }

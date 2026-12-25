@@ -39,9 +39,10 @@ nothing in the live database names the Discord user; backups made before then st
 
 Create, start and stop return `result.job_id`. Ask `job` until `state` is
 `succeeded`, `failed` or `cancelled`. Two starts differ: a server that already runs
-answers `result.state` `running` without a job, and one with an operation under way
-answers with that job. Read its `kind`: after a finished create or stop, look at
-`view` and start again if needed. To retry, send the same `request_id` with
+answers `result.state` `running` without a job, and one still being created or already
+starting answers with that job. Read its `kind`: after a finished create, look at
+`view` and start again if needed. A server that is stopping or under maintenance
+answers `unavailable`; try again when `view` shows it stopped. To retry, send the same `request_id` with
 the same command: it runs once. Use a new one for a new action.
 
 There is no console command. The official world and the lobby cannot be

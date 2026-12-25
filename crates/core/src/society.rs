@@ -297,13 +297,15 @@ async fn runs(db: &mut PgConnection, account: Uuid, server: Uuid, administer: bo
     }
     Ok(())
 }
-/// Locks the server, so that a file inspection cannot open between this check and the action.
+/// Locks the server before any right is checked: until commit nobody can open a file
+/// inspection or take the member's role away. An unknown server is refused by `runs`.
 async fn inspected(db: &mut PgConnection, server: Uuid) -> Result<bool> {
     Ok(
         sqlx::query_scalar("SELECT inspection IS NOT NULL FROM servers WHERE id=$1 FOR UPDATE")
             .bind(server)
-            .fetch_one(db)
-            .await?,
+            .fetch_optional(db)
+            .await?
+            .unwrap_or(false),
     )
 }
 
@@ -411,16 +413,15 @@ pub async fn command(
             }
         }
         BotCommand::ServerStart { id } => {
-            runs(&mut tx, account, id, false).await?;
             // Starting ends an open file inspection, which only its administrators may do.
-            if inspected(&mut tx, id).await? {
-                runs(&mut tx, account, id, true).await?;
-            }
+            let administer = inspected(&mut tx, id).await?;
+            runs(&mut tx, account, id, administer).await?;
             Command::ServerStart { id }
         }
         BotCommand::ServerStop { id } => {
+            let open = inspected(&mut tx, id).await?;
             runs(&mut tx, account, id, false).await?;
-            if inspected(&mut tx, id).await? {
+            if open {
                 return Err(Error::conflict(
                     "text.close_file_inspection_before_stopping_the_guest",
                 ));

@@ -504,7 +504,24 @@ pub async fn maintenance(app: App) {
         }
     }
 }
+/// Apart from the other work, so that a failure there cannot keep these longer than promised.
+async fn forget_discord_users(app: &App) -> Result<()> {
+    let mut tx = app.db.begin().await?;
+    if !crate::deployment::permits(&mut tx).await? {
+        return Ok(());
+    }
+    // Both name a Discord user; a retry needs its answer only briefly.
+    sqlx::query("DELETE FROM society_requests WHERE created_at<now()-interval '30 days'")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(())
+}
 async fn tick(app: &App) -> Result<()> {
+    forget_discord_users(app).await?;
     let mut tx = app.db.begin().await?;
     if !crate::deployment::permits(&mut tx).await? {
         return Ok(());
@@ -575,13 +592,6 @@ async fn tick(app: &App) -> Result<()> {
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM sessions WHERE expires_at<now()")
-        .execute(&mut *tx)
-        .await?;
-    // Both name a Discord user; a retry needs its answer only briefly.
-    sqlx::query("DELETE FROM society_requests WHERE created_at<now()-interval '30 days'")
-        .execute(&mut *tx)
-        .await?;
-    sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
