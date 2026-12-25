@@ -18,6 +18,7 @@ import {
   familyLabel,
   joinProfile,
   serverName,
+  shownWorlds,
   versionRange,
 } from "./serverProfile";
 
@@ -355,11 +356,21 @@ function ConnectPanel({ play, worlds }: { play?: Data; worlds: Data[] }) {
 }
 export function PlayHub({ data }: { data: Data }) {
   const { act } = useApp();
-  const worlds: Data[] = data.servers ?? [];
+  const { worlds } = shownWorlds<Data>(
+    data.servers ?? [],
+    data.play?.game_session?.server_id,
+  );
   return (
     <div className="play-layout">
       <div className="play-main">
         <ConnectPanel play={data.play} worlds={worlds} />
+        <a className="guide-link" href="#/guide">
+          <div>
+            <strong>{t("guide.link")}</strong>
+            <small>{t("guide.link_hint")}</small>
+          </div>
+          <Icon name="arrow" />
+        </a>
         <section aria-labelledby="play-worlds-title">
           <div className="section-title">
             <h2 id="play-worlds-title">{t("text.worlds")}</h2>
@@ -455,7 +466,10 @@ export function PlayHub({ data }: { data: Data }) {
   );
 }
 export function Worlds({ data }: { data: Data }) {
-  const worlds: Data[] = data.servers ?? [];
+  const { worlds, official, closed } = shownWorlds<Data>(
+    data.servers ?? [],
+    data.play?.game_session?.server_id,
+  );
   return (
     <>
       <div className="world-grid">
@@ -502,7 +516,27 @@ export function Worlds({ data }: { data: Data }) {
           </a>
         ))}
       </div>
-      {!worlds.length && <Empty>{t("text.no_worlds_are_available_yet")}</Empty>}
+      {!worlds.length && (
+        <Empty>
+          {t(
+            official || closed
+              ? "world.none_open"
+              : "text.no_worlds_are_available_yet",
+          )}
+        </Empty>
+      )}
+      {official && (
+        <p className="worlds-closed">
+          <a href={"#/worlds/" + official.id}>
+            {t("world.official_closed", { name: official.name })}
+          </a>
+        </p>
+      )}
+      {closed > 0 && (
+        <p className="worlds-closed">
+          {t("world.closed_count", { count: closed })}
+        </p>
+      )}
     </>
   );
 }

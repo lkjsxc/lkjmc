@@ -115,7 +115,8 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                       default -> World.Environment.NORMAL;
                     };
                 WorldCreator creator = new WorldCreator(name).environment(environment);
-                if (Set.of("holding", "lobby").contains(kind))
+                if (kind.equals("holding") || (kind.equals("lobby")
+                    && getConfig().getString("lobby-native-install-file", "").isBlank()))
                   creator.generator(new SpawnPolicy.VoidGenerator());
                 World world = creator.createWorld();
                 if (world == null) throw new IllegalStateException("World creation failed");
@@ -131,6 +132,8 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                         "native_uuid",
                         world.getUID()));
               }
+              NativeLobby nativeLobby = official() ? null
+                  : NativeLobby.verify(this, Objects.requireNonNull(Bukkit.getWorld("lobby")));
               WorldDurability.flushWorldIdentities(registeredWorlds);
               if (official()) {
                 spawns =
@@ -158,8 +161,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
               menus = new GameMenus(this, claims);
               Bukkit.getPluginManager().registerEvents(menus, this);
               if (!official()) {
-                LobbyInstallation.install(this, Objects.requireNonNull(Bukkit.getWorld("lobby")));
-                lobbyHooks = new LobbyHooks(this, menus);
+                if (nativeLobby == null) {
+                  LobbyInstallation.install(this, Objects.requireNonNull(Bukkit.getWorld("lobby")));
+                  lobbyHooks = new LobbyHooks(this, menus);
+                } else {
+                  lobbyHooks = new LobbyHooks(this, menus::servers, nativeLobby.manifest, null);
+                }
                 Bukkit.getPluginManager().registerEvents(lobbyHooks, this);
                 LobbySafety safety = new LobbySafety(lobbyHooks.spawn().getWorld());
                 safety.configure();
@@ -175,11 +182,13 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                       "tpaccept",
                       "tpdeny",
                       "worlds",
+                      "guide",
                       "expedition")) {
                 GameCommands commands = new GameCommands(menus, this);
                 Objects.requireNonNull(getCommand(command)).setExecutor(commands);
                 Objects.requireNonNull(getCommand(command)).setTabCompleter(commands);
               }
+              if (nativeLobby != null) nativeLobby.publish(getDataFolder().toPath());
               return registered;
             });
     core.post("/internal/v1/worlds/ready", identities);

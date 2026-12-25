@@ -8858,5 +8858,136 @@
     "params": [
       "java"
     ]
+  },
+  "guide.title": {
+    "source": "Guide",
+    "params": []
+  },
+  "guide.description": {
+    "source": "What this server is and how to play here",
+    "params": []
+  },
+  "guide.link": {
+    "source": "New here? Read the guide",
+    "params": []
+  },
+  "guide.link_hint": {
+    "source": "What this server is, how to join and how to play",
+    "params": []
+  },
+  "guide.back": {
+    "source": "Back",
+    "params": []
+  },
+  "guide.about.title": {
+    "source": "About this server",
+    "params": []
+  },
+  "guide.about.who": {
+    "source": "lkjmc is a Minecraft server run by lkjsxc. It is also the official server of the ZEN University Minecraft society.",
+    "params": []
+  },
+  "guide.about.editions": {
+    "source": "Java Edition and Bedrock Edition players share it.",
+    "params": []
+  },
+  "guide.join.title": {
+    "source": "Joining",
+    "params": []
+  },
+  "guide.join.java": {
+    "source": "Java Edition: open Multiplayer, choose Add Server and enter the address.",
+    "params": []
+  },
+  "guide.join.bedrock": {
+    "source": "Bedrock Edition: open the Servers tab, choose Add Server and enter the address. The port stays 19132.",
+    "params": []
+  },
+  "guide.worlds.title": {
+    "source": "Choosing a world",
+    "params": []
+  },
+  "guide.worlds.lobby": {
+    "source": "You arrive in the lobby. Pick a world with the star you are holding, or type /worlds. /hub brings you back.",
+    "params": []
+  },
+  "guide.worlds.asleep": {
+    "source": "An asleep world wakes when you pick it, usually in a minute or two. A large one can take longer.",
+    "params": []
+  },
+  "guide.worlds.mods": {
+    "source": "Some worlds need mods. Their pages list what to install and which address to use.",
+    "params": []
+  },
+  "guide.smp.title": {
+    "source": "lkjmcsmp is the survival world",
+    "params": []
+  },
+  "guide.smp.what": {
+    "source": "The main world, for playing survival over a long time.",
+    "params": []
+  },
+  "guide.smp.keep": {
+    "source": "There, the /home menu saves places to return to and the /claim menu protects what you build.",
+    "params": []
+  },
+  "guide.friends.title": {
+    "source": "Playing together",
+    "params": []
+  },
+  "guide.friends.people": {
+    "source": "Add friends and make teams or parties under People, or in the game with /lkjmc people.",
+    "params": []
+  },
+  "guide.friends.teleport": {
+    "source": "In lkjmcsmp, /tpa and a name asks to go to that player.",
+    "params": []
+  },
+  "guide.host.title": {
+    "source": "Your own server",
+    "params": []
+  },
+  "guide.host.what": {
+    "source": "Members with a hosting allowance can create and run their own server under Hosting.",
+    "params": []
+  },
+  "guide.help.title": {
+    "source": "When you are stuck",
+    "params": []
+  },
+  "guide.help.commands": {
+    "source": "In the game, /menu opens the menu, /guide a short version of this page, and /lkjmc help the list of commands.",
+    "params": []
+  },
+  "guide.help.language": {
+    "source": "/lkjmc language changes the language.",
+    "params": []
+  },
+  "world.official_description": {
+    "source": "Survival. Build, gather and explore in a world that is here to stay.",
+    "params": []
+  },
+  "world.closed_count": {
+    "source": "Other worlds you cannot join are not shown: {count}",
+    "params": [
+      "count"
+    ]
+  },
+  "guide.join.bedrock_address": {
+    "source": "Bedrock Edition: open the Servers tab, choose Add Server, then enter {host} as the server address and {port} as the port.",
+    "params": [
+      "host",
+      "port"
+    ]
+  },
+  "world.official_closed": {
+    "source": "{name} cannot be joined right now.",
+    "params": [
+      "name"
+    ]
+  },
+  "world.none_open": {
+    "source": "No world can be joined right now.",
+    "params": []
   }
 }

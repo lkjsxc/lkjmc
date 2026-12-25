@@ -100,4 +100,27 @@ final class Chat {
       text = text.substring(0, text.offsetByCodePoints(0, 120)) + "…";
     return muted(text);
   }
+
+  /** The guide as chat lines: a heading and its sentences per page; commands can be clicked. */
+  public static java.util.List<Component> guide(java.util.List<com.lkjsxc.lkjmc.common.Guide.Page> pages) {
+    java.util.List<Component> out = new java.util.ArrayList<>();
+    for (var page : pages) {
+      out.add(heading(page.title()));
+      for (String line : page.lines()) out.add(Component.text("  " + line, BODY));
+      if (!page.commands().isEmpty()) out.add(Component.text("  ").append(commands(page.commands(), ACCENT)));
+    }
+    return out;
+  }
+
+  private static Component commands(java.util.List<String> commands, TextColor color) {
+    Component line = Component.empty();
+    for (String command : commands) {
+      if (!line.equals(Component.empty())) line = line.append(Component.text("  "));
+      line =
+          line.append(
+              Component.text(command, color, TextDecoration.UNDERLINED)
+                  .clickEvent(ClickEvent.runCommand(command)));
+    }
+    return line;
+  }
 }

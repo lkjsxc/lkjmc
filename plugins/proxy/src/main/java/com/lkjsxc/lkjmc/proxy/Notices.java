@@ -148,14 +148,16 @@ final class Notices {
    *     and the last line says what to type
    */
   static List<Component> worldList(
-      String language, String district, Collection<Directory.Entry> entries, boolean clickable) {
+      String language, String district, Directory.Shown shown, boolean clickable) {
     List<Component> out = new ArrayList<>();
+    List<Directory.Entry> entries = shown.entries();
+    List<Component> hidden =
+        DirectoryText.hidden(language, shown, !clickable).stream()
+            .map(line -> (Component) Chat.muted("  " + line))
+            .toList();
     if (entries.isEmpty()) {
-      out.add(
-          Chat.line(
-              Tone.INFO,
-              Messages.text(
-                  language, district == null ? "game.worlds.empty" : "game.worlds.empty_district")));
+      out.add(Chat.line(Tone.INFO, DirectoryText.empty(language, district, shown, !clickable)));
+      out.addAll(hidden);
       return out;
     }
     out.add(Chat.line(Tone.INFO, DirectoryForm.title(language, district)));
@@ -165,7 +167,7 @@ final class Notices {
         out.add(
             Chat.heading("  " + Messages.text(language, "game.dir.category." + group.getKey())));
       for (Directory.Entry w : group.getValue()) {
-        boolean acts = clickable && (w.joinable() || w.modded());
+        boolean acts = clickable && (w.joinable() || w.state().equals("modded"));
         Component name =
             acts
                 ? Chat.action(DirectoryText.name(language, w))
@@ -183,10 +185,12 @@ final class Notices {
                 .append(Chat.muted("  " + DirectoryText.summary(language, w))));
         String note = DirectoryText.supersededNote(language, w);
         if (note != null) out.add(Chat.muted("      " + note));
-        if (w.description() != null && !w.description().isBlank())
-          out.add(Chat.muted("      " + Lines.clip(w.description(), Lines.DESCRIPTION)));
+        String description = DirectoryText.description(language, w);
+        if (description != null)
+          out.add(Chat.muted("      " + Lines.clip(description, Lines.DESCRIPTION)));
       }
     }
+    out.addAll(hidden);
     out.add(
         Chat.muted(
             "  "

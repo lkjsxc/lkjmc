@@ -2,6 +2,7 @@ package com.lkjsxc.lkjmc.paper;
 
 import com.google.gson.JsonParser;
 import com.lkjsxc.lkjmc.common.Directory;
+import com.lkjsxc.lkjmc.common.DirectoryText;
 import com.lkjsxc.lkjmc.common.Lines;
 import java.util.List;
 
@@ -105,9 +106,67 @@ public final class DirectoryRowsTest {
         ordered.get(0).title().equals("Survival") && ordered.get(1).title().equals("Sky"),
         "category order");
 
-    // The lobby: three lines the very first time, one after that, and only what works here.
+    // The official world says what it is even when nobody has described it.
+    String smp =
+        sleeping.replace("\"id\":\"a\"", "\"id\":\"s\",\"kind\":\"official\"")
+            .replace(",\"description\":\"Long-lived world\"", "");
+    check(
+        DirectoryRows.row("ja", null, entry(smp, "java", null, null)).description().contains("サバイバルのワールドです"),
+        "official description");
+
+    // A list offers what can be entered, and counts the rest instead of showing it.
+    String closed = sleeping.replace("\"a\"", "\"m\"").replace("\"allowed\":true", "\"allowed\":false");
+    String others = sleeping.replace("\"id\":\"a\"", "\"id\":\"p\",\"listed\":false");
+    List<Directory.Entry> all =
+        List.of(
+            entry(sleeping, "java", null, null),
+            entry(closed, "java", null, null),
+            entry(others, "java", null, null),
+            entry(neo, "java", null, null));
+    var full = Directory.shown(all, null, false);
+    check(
+        full.entries().size() == 1 && full.closed() == 1 && full.modded() == 1,
+        "only joinable worlds are listed; an administrator's extra view is not counted");
+    check(Directory.shown(all, "modded", false).entries().size() == 1, "the modded lectern keeps its worlds");
+    check(Directory.shown(all, "modded", true).entries().isEmpty(), "Bedrock is never offered them");
+    check(
+        Directory.shown(List.of(entry(closed, "java", null, "m")), null, false).entries().size() == 1,
+        "the world the player is in stays listed");
+
+    // A world being started accepts a waiting player, so its maintenance fence does not hide it.
+    var waking =
+        entry(
+            sleeping
+                .replace("\"id\":\"a\"", "\"id\":\"w\",\"maintenance\":true")
+                .replace("\"observed\":\"stopped\"", "\"observed\":\"starting\""),
+            "java", null, null);
+    check(waking.joinable() && waking.state().equals("starting"), "a waking world: " + waking.state());
+    // The official world is named when it is closed, since everyone looks for it.
+    var shut =
+        Directory.shown(
+            List.of(entry(smp.replace("\"allowed\":true", "\"allowed\":false"), "java", null, null)),
+            null, false);
+    check(shut.official() != null && shut.closed() == 0, "the closed official world is named");
+    check(DirectoryText.hidden("en", shut, false).get(0).startsWith("Survival cannot be joined"), "named");
+    // A closed modded world is closed, not an invitation; the one the player is in says so.
+    String shutMods = neo.replaceFirst("\\{", "{\"status\":{\"actions\":{\"join\":{\"allowed\":false,\"reason\":\"maintenance\"}}},");
+    var closedMods = entry(shutMods, "java", null, null);
+    check(closedMods.state().equals("maintenance"), "closed modded world: " + closedMods.state());
+    check(Directory.shown(List.of(closedMods), "modded", false).entries().isEmpty(), "not offered");
+    check(DirectoryText.blocked("en", closedMods, false, null) != null, "and says why");
+
+    // Every page fits a book page: 14 lines of 114 pixels, about 6 per letter and 9 per kana.
+    for (String language : List.of("ja", "en"))
+      for (var page : com.lkjsxc.lkjmc.common.Guide.pages(language, true)) {
+        int lines = 1 + page.commands().size();
+        for (String text : page.lines())
+          lines += 1 + (int) Math.ceil(text.codePoints().map(c -> c > 0x2E80 ? 9 : 6).sum() / 100.0);
+        check(lines <= 14, language + " guide page too long: " + page.title() + " " + lines);
+      }
+
+    // The lobby: five lines the very first time, one after that, and only what works here.
     for (String language : List.of("ja", "en")) {
-      check(GameText.greeting(language, true).size() == 3, "first greeting");
+      check(GameText.greeting(language, true).size() == 5, "first greeting");
       List<String> back = GameText.greeting(language, false);
       check(back.size() == 1 && back.get(0).contains("/worlds"), "returning greeting");
       check(GameText.helpText(language, false).stream().noneMatch(l -> l.contains("/home")), "lobby help");

@@ -19,6 +19,11 @@ Bedrock); interacting with its manifest block opens that district's directory:
   proxy instructions or direct address from the common listing contract.
 - Creative: creative and minigames.
 
+A natural lobby (manifest `gateway_mode` `region`, the installed Greenfall world)
+has no lecterns. Its `directory_hooks` mark places in the world, and none of them
+opens a menu or shows a prompt on entry or while lingering: menus that open by themselves at
+particular spots are not wanted. Players open menus with the star in their hand, `/menu` or `/worlds`.
+
 The directory fetches the player's authorized server list on each interaction and
 uses the existing empty/unavailable rows and join authorization. No server IDs or
 runtime engines are hard-coded into district hooks. `gradle -p plugins check` runs

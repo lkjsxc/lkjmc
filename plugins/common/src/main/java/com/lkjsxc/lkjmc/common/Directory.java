@@ -33,7 +33,10 @@ public final class Directory {
       boolean java,
       boolean bedrock,
       /** Core: an imported server that shares the official server's name. */
-      boolean superseded) {
+      boolean superseded,
+      boolean official,
+      /** Core: false when an administrator sees this world only because of that role. */
+      boolean listed) {
     public String directoryCommand() {
       return "/go " + id;
     }
@@ -102,12 +105,14 @@ public final class Directory {
     if (observed == null) observed = "unknown";
     String id = string(server, "id");
     String state;
-    if (modded) state = "modded";
-    else if (!proxyJoin) state = "unsupported";
+    if (id != null && id.equals(current)) state = "here";
+    else if (modded && (bedrockClient || join == null || allowed)) state = "modded";
+    else if (!modded && !proxyJoin) state = "unsupported";
     else if (bedrockClient && !bedrockOk) state = "no_bedrock";
-    else if (!bedrockClient && !VersionGate.atLeast(clientVersion, minVersion)) state = "too_old";
-    else if (id != null && id.equals(current)) state = "here";
-    else if (maintenance || "maintenance".equals(reason)) state = "maintenance";
+    else if (!modded && !bedrockClient && !VersionGate.atLeast(clientVersion, minVersion))
+      state = "too_old";
+    // Core decides: a world being started is under maintenance yet accepts a waiting player.
+    else if (!allowed && (maintenance || "maintenance".equals(reason))) state = "maintenance";
     else if (!allowed)
       state =
           "provisioning".equals(reason)
@@ -149,7 +154,39 @@ public final class Directory {
         string(listing, "proxy_address"),
         true,
         bedrockOk,
-        flag(server, "superseded"));
+        flag(server, "superseded"),
+        "official".equals(string(server, "kind")),
+        !server.has("listed") || flag(server, "listed"));
+  }
+
+  /**
+   * What a list shows, and what the same place leaves out: how many worlds are closed, how many
+   * need mods, and the official world when it is closed, because everyone looks for that one.
+   */
+  public record Shown(List<Entry> entries, int closed, int modded, Entry official) {}
+
+  /**
+   * The worlds a list offers: those the player can enter now, and the one they are in. A list of
+   * places to go should not be padded with places they cannot go; the count keeps a missing world
+   * explainable, and {@code /go NAME} still says why.
+   *
+   * <p>Worlds that need mods cannot be entered from here, so only their own lectern lists them,
+   * with instructions, and never for Bedrock. Worlds an administrator sees only by role are
+   * neither listed nor counted; Hosting has them.
+   */
+  public static Shown shown(Collection<Entry> all, String district, boolean bedrock) {
+    List<Entry> entries = new ArrayList<>();
+    int closed = 0, modded = 0;
+    Entry official = null;
+    for (Entry e : all) {
+      if (!e.listed() || !inDistrict(district, e.category(), e.modded())) continue;
+      if (e.joinable() || e.state().equals("here")) entries.add(e);
+      else if (e.state().equals("modded") && !bedrock && "modded".equals(district)) entries.add(e);
+      else if (e.state().equals("modded")) modded++;
+      else if (e.official()) official = e;
+      else closed++;
+    }
+    return new Shown(List.copyOf(entries), closed, modded, official);
   }
 
   private static String modpackLabel(JsonObject modpack) {

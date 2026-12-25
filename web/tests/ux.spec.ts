@@ -634,6 +634,8 @@ for (const language of ["en", "ja"])
       context,
       page,
     }, testInfo) => {
+      // Seventeen pages in one test: a busy CI host has stalled it past 30 s.
+      test.setTimeout(90_000);
       await page.setViewportSize({ width, height: 900 });
       // Japanese runs in the dark theme so both themes stay covered.
       if (language === "ja") await page.emulateMedia({ colorScheme: "dark" });

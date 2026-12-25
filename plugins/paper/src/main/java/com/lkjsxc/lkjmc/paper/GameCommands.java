@@ -52,6 +52,7 @@ final class GameCommands implements CommandExecutor, TabCompleter {
             }
           } else m.teleportRequests(p, null, "review");
         }
+        case "guide" -> m.guide(p);
         case "menu" -> m.root(p);
         case "help", "?" -> help(p);
         default -> {
@@ -63,6 +64,7 @@ final class GameCommands implements CommandExecutor, TabCompleter {
     }
     switch (command.getName()) {
       case "worlds" -> m.servers(p);
+      case "guide" -> m.guide(p);
       case "home", "claim" -> {
         if (ctx.official()) m.life(p, command.getName().equals("home") ? "homes" : "land");
         else {
@@ -87,7 +89,7 @@ final class GameCommands implements CommandExecutor, TabCompleter {
   }
 
   private static final List<String> SUBCOMMANDS =
-      List.of("help", "menu", "worlds", "people", "timeline", "language");
+      List.of("help", "guide", "menu", "worlds", "people", "timeline", "language");
 
   /** One short list of what players can type here, with the same wording everywhere. */
   private void help(Player p) {

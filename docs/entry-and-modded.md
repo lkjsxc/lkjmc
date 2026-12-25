@@ -139,6 +139,28 @@ Direct entry has no lkjmc proxy session, combat gate or durable travel receipt o
 `/worlds`, `/servers` and `/play` forward to the Paper menu only on a backend reporting
 `capabilities.adapter_ready=true`. Other backends keep the proxy chat directory. The directory
 groups visible worlds by category and shows descriptions, players, version and compatibility.
+
+Lists offer only worlds the player can enter now, plus the one they are in.
+`Directory.shown` decides this for the Paper menu, the proxy chat list and the Bedrock form, and
+`shownWorlds` for the Web. A muted line counts what is left out and names the official
+world when it is closed. A world whose authorised start is running stays listed as starting, because
+Core already lets a player wait for it (`start_in_progress`), and `/go NAME` still says why a
+world is closed. Worlds that need mods are listed only at the Modded lectern of a lobby that has
+lecterns, for Java, with their instructions; elsewhere the muted line points at the Web, whose
+pages carry the same instructions. Core sets
+`listed: false` on a server an administrator sees only through that role: player lists neither
+show nor count it, and Hosting keeps it.
+
+The official server has a built-in description and the `survival` category, because its name does
+not say what it is. A description stored with `server_runtime_metadata` replaces the built-in one.
+
+`/guide` opens a short guide: a book from the Paper adapter for Java, chat lines elsewhere. The Web
+has a longer one at `#/guide`, readable without an account. Both say that this is lkjsxc's server and
+also the official server of the ZEN University Minecraft society. The MOTD does not say it: it stays
+"A Minecraft Server". In a world without the adapter the proxy answers `/guide` with only the
+commands that work there; a plugin's own guide stays reachable under its namespace, such as
+`/plugin:guide`.
+
 `/go` accepts IDs or unambiguous names; duplicate names never affect generated click targets.
 
 Core reports `superseded: true` for an imported custom server whose name matches the official

@@ -38,9 +38,34 @@ const stopped = (state) => {
 };
 const pages = [
   ["landing", "/play", (state) => (state.failures["/api/v1/me"] = 401)],
+  [
+    "guide-signed-out",
+    "/guide",
+    (state) => (state.failures["/api/v1/me"] = 401),
+  ],
+  ["guide", "/guide"],
   ["play", "/play"],
   ["notifications", "/play/notifications"],
   ["worlds", "/worlds"],
+  [
+    "worlds-closed",
+    "/worlds",
+    (s) => {
+      const join = (allowed, reason) => ({
+        ...s.server.status,
+        actions: { ...s.server.status?.actions, join: { allowed, reason } },
+      });
+      s.worlds = [
+        {
+          ...s.server,
+          name: "lkjmcsmp",
+          kind: "official",
+          status: join(true, null),
+        },
+        { ...s.server, id: teamId, status: join(false, "maintenance") },
+      ];
+    },
+  ],
   ["world", `/worlds/${sid}`],
   ["world-land", `/worlds/${sid}/world`, (s) => (s.server.kind = "official")],
   [
@@ -178,7 +203,7 @@ for (const variant of only) {
       hasTouch: width === "390",
       isMobile: width === "390",
       timezoneId: "Asia/Tokyo",
-      locale: "en-US",
+      locale: language === "ja" ? "ja-JP" : "en-US",
     });
     const state = await mountFixture(context, {
       language,

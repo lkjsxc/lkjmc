@@ -16,6 +16,11 @@ final class LobbyManifest {
   final float yaw, pitch;
   final double rescueBelow;
   final String world;
+  /**
+   * True for a natural lobby (manifest {@code gateway_mode} "region"): its directory hooks mark
+   * places in the world, not lectern blocks, and none of them opens a menu.
+   */
+  final boolean naturalGateways;
   final Map<String, Point> hooks, approaches;
 
   private LobbyManifest(JsonObject data) {
@@ -33,6 +38,9 @@ final class LobbyManifest {
         || min.x >= max.x || min.y >= max.y || min.z >= max.z || rescueBelow < min.y || rescueBelow >= max.y)
       throw new IllegalArgumentException("Invalid lobby rescue contract");
     world = data.getAsJsonObject("world").get("name").getAsString();
+    String mode = data.has("gateway_mode") ? data.get("gateway_mode").getAsString() : "block";
+    if (!mode.equals("block") && !mode.equals("region")) throw new IllegalArgumentException("Invalid gateway mode");
+    naturalGateways = mode.equals("region");
     if (!world.matches("[a-z0-9_-]{1,80}") || rescue(spawn.x, spawn.y, spawn.z))
       throw new IllegalArgumentException("Unsafe lobby spawn");
     Map<String, Point> positions = new LinkedHashMap<>();

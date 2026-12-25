@@ -40,12 +40,18 @@ pub async fn can_join(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()
     }
     Ok(())
 }
+/// Also projected into the player views, so that a list offers exactly what joining accepts.
+pub(crate) const START_IN_PROGRESS_SQL: &str = "(s.desired='running' AND s.inspection IS NULL AND EXISTS(SELECT 1 FROM jobs sj WHERE sj.id=s.maintenance_job_id AND sj.server_id=s.id AND sj.worker='host' AND sj.kind='server.start' AND sj.state IN ('leased','waiting') AND sj.host_authorized_at IS NOT NULL))";
 // Only the exact host-authorized start may keep a queued join waiting through
 // the maintenance fence. Backups, restores, inspections, stops and manual
 // maintenance remain closed. The route still requires fresh runtime readiness.
-async fn join_start_in_progress(db: &mut PgConnection, id: Uuid) -> Result<bool> {
-    Ok(sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s JOIN jobs j ON j.id=s.maintenance_job_id AND j.server_id=s.id WHERE s.id=$1 AND s.desired='running' AND s.inspection IS NULL AND j.worker='host' AND j.kind='server.start' AND j.state IN ('leased','waiting') AND j.host_authorized_at IS NOT NULL)")
-        .bind(id).fetch_one(db).await?)
+pub(crate) async fn join_start_in_progress(db: &mut PgConnection, id: Uuid) -> Result<bool> {
+    Ok(sqlx::query_scalar(&format!(
+        "SELECT {START_IN_PROGRESS_SQL} FROM servers s WHERE s.id=$1"
+    ))
+    .bind(id)
+    .fetch_one(db)
+    .await?)
 }
 pub async fn can_remain(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()> {
     let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")

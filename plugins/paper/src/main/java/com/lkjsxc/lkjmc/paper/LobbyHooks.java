@@ -26,7 +26,10 @@ final class LobbyHooks implements Listener {
     try (Reader reader = path.isBlank()
         ? new InputStreamReader(Objects.requireNonNull(plugin.getResource("lobby-manifest.json")), StandardCharsets.UTF_8)
         : Files.newBufferedReader(Path.of(path))) {
-      return LobbyManifest.read(reader);
+      LobbyManifest manifest = LobbyManifest.read(reader);
+      if (manifest.naturalGateways)
+        throw new IllegalStateException("A region lobby requires a native install receipt");
+      return manifest;
     }
   }
   LobbyHooks(LkjmcPaper plugin, java.util.function.BiConsumer<Player, String> menus,
@@ -76,6 +79,9 @@ final class LobbyHooks implements Listener {
               GameText.rescued(plugin == null ? "en" : plugin.language(id), manifest.fell(to.getY()))));
       return;
     }
+    // A natural lobby's gateways open nothing and show nothing: menus that open by themselves at
+    // particular spots are not wanted. The star and /worlds stay.
+    if (manifest.naturalGateways) return;
     String district = manifest.near(to.getX(), to.getY(), to.getZ());
     if (district == null) {
       near.remove(id);
@@ -99,7 +105,7 @@ final class LobbyHooks implements Listener {
     prompted.remove(event.getPlayer().getUniqueId());
   }
   /**
-   * Says where the player is and how to pick a world: three short lines and a title the very
+   * Says where the player is and how to pick a world: a few short lines and a title the very
    * first time, one line on every return. A player whose game is in another language than the
    * account is told, in the game's language, how to switch (at most three times).
    */
@@ -107,8 +113,13 @@ final class LobbyHooks implements Listener {
     java.util.UUID id = player.getUniqueId();
     String language = plugin.language(id);
     boolean first = !player.hasPlayedBefore();
-    for (String line : GameText.greeting(language, first))
-      player.sendMessage(Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, line));
+    for (String line : GameText.greeting(language, first)) {
+      var shown = Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, line);
+      player.sendMessage(
+          line.contains("/guide")
+              ? shown.clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide"))
+              : shown);
+    }
     if (first)
       player.showTitle(
           net.kyori.adventure.title.Title.title(
@@ -154,6 +165,7 @@ final class LobbyHooks implements Listener {
     returnToArrival(event.getPlayer());
   }
   void returnToArrival(Player player) {
+    if (manifest.naturalGateways) player.setGameMode(GameMode.ADVENTURE);
     player.setFlying(false);
     player.setAllowFlight(false);
     player.teleport(spawn());
@@ -168,6 +180,7 @@ final class LobbyHooks implements Listener {
   }
   @EventHandler(priority = EventPriority.HIGHEST)
   public void directory(PlayerInteractEvent event) {
+    if (manifest.naturalGateways) return;
     if (event.getHand() != EquipmentSlot.HAND || event.getClickedBlock() == null || !here(event.getClickedBlock().getLocation())) return;
     var block = event.getClickedBlock();
     String district = manifest.district(block.getX(), block.getY(), block.getZ());

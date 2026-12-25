@@ -1645,6 +1645,39 @@ dialog::backdrop {
   color: var(--muted);
   font-size: 14px;
 }
+.guide-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+  color: var(--text);
+}
+.guide-link small {
+  display: block;
+  color: var(--muted);
+}
+.guide {
+  display: grid;
+  gap: 28px;
+  max-width: 640px;
+}
+.guide h2 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+.guide p {
+  margin: 8px 0 0;
+  line-height: 1.7;
+}
+.worlds-closed {
+  margin: 12px 0 0;
+  color: var(--muted);
+  font-size: 14px;
+}
 .world-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
@@ -2855,6 +2888,18 @@ progress::-moz-progress-bar {
 }
 .landing .error {
   margin-top: 16px;
+}
+.landing-about {
+  margin-top: 20px;
+  color: var(--muted);
+  font-size: 14px;
+}
+.landing-guide {
+  width: 100%;
+  max-width: 640px;
+}
+.landing-guide h1 {
+  margin-bottom: 28px;
 }
 
 /* ---------- Responsive ---------- */

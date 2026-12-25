@@ -13,7 +13,7 @@ final class GameText {
 
   /**
    * Chat lines for arriving in the lobby. The very first time gets a short orientation: where you
-   * are, how to pick a world, where the menu is. Every later arrival gets the one line that
+   * are and whose server it is, how to pick a world, where the menu is, where to read more. Every later arrival gets the one line that
    * matters, how to pick a world: the tab list already says "Lobby", and after a lost connection
    * the proxy has just said what happened.
    */
@@ -21,8 +21,10 @@ final class GameText {
     if (!first) return List.of(Messages.text(language, "game.lobby.first_worlds"));
     return List.of(
         Messages.text(language, "game.lobby.first_welcome"),
+        Messages.text(language, "game.lobby.first_about"),
         Messages.text(language, "game.lobby.first_worlds"),
-        Messages.text(language, "game.lobby.first_menu"));
+        Messages.text(language, "game.lobby.first_menu"),
+        Messages.text(language, "game.lobby.first_guide"));
   }
 
   /** Shown above the hotbar on walking up to a directory lectern: what it lists and how to open it. */
@@ -59,6 +61,7 @@ final class GameText {
   /** Only what works where the player stands: the lobby has no homes, land or expeditions. */
   static List<Help> help(boolean official) {
     List<Help> rows = new ArrayList<>();
+    rows.add(new Help("/guide", "game.help.guide"));
     rows.add(new Help("/menu", "game.help.menu"));
     rows.add(new Help("/worlds", "game.help.worlds"));
     rows.add(new Help("/go", "game.help.go"));

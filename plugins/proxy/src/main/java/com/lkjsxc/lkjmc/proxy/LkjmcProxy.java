@@ -54,6 +54,7 @@ public final class LkjmcProxy {
   private SignedBridge bridge;
   private Journal receipts;
   private UUID lobby;
+  private volatile SocietyRoute society;
 
   /** Forced hosts from config.json: typed host name to a world ID (or world name). */
   private volatile Map<String, String> hosts = Map.of();
@@ -115,6 +116,23 @@ public final class LkjmcProxy {
                   .forEach(
                       e -> configured.put(Hosts.normalize(e.getKey()), e.getValue().getAsString()));
               hosts = Map.copyOf(configured);
+            }
+            if (config.has("society")) {
+              var route = SocietyRoute.configured(proxy, config.getAsJsonObject("society"));
+              if (hosts.containsKey(route.host()))
+                throw new IllegalArgumentException("Conflicting Society forced host");
+              society = route;
+              timers.scheduleWithFixedDelay(
+                  () -> {
+                    try {
+                      route.enforce(proxy.getAllPlayers());
+                    } catch (RuntimeException failure) {
+                      log.warn("Society membership check awaits retry");
+                    }
+                  },
+                  1,
+                  1,
+                  TimeUnit.SECONDS);
             }
             refresh();
             if (!proxy.getConfiguration().isOnlineMode() && !offlineFixture)
@@ -201,6 +219,10 @@ public final class LkjmcProxy {
     projectionContact = System.nanoTime();
   }
 
+  private boolean societyPlayer(Player player) {
+    return society != null && society.selected(player);
+  }
+
   private boolean privateFixture(Player player) {
     return offlineFixture
         && proxy.getBoundAddress() != null
@@ -215,6 +237,14 @@ public final class LkjmcProxy {
           if (!event.getResult().isAllowed()) return;
           Player player = event.getPlayer();
           try {
+            if (societyPlayer(player)) {
+              if (!ready
+                  || !society.permits(player)
+                  || (proxy.getPluginManager().isLoaded("floodgate")
+                      && FloodgateApi.getInstance().getPlayer(player.getUniqueId()) != null))
+                event.setResult(ResultedEvent.ComponentResult.denied(SocietyRoute.DENIED));
+              return;
+            }
             if (!ready || System.nanoTime() - projectionContact > TimeUnit.SECONDS.toNanos(30))
               throw new IllegalArgumentException(
                   com.lkjsxc.lkjmc.common.SystemMessage.of(
@@ -281,6 +311,11 @@ public final class LkjmcProxy {
     return EventTask.async(
         () -> {
           Player player = event.getPlayer();
+          if (societyPlayer(player)) {
+            if (ready && society.permits(player)) event.setInitialServer(society.server());
+            else player.disconnect(SocietyRoute.DENIED);
+            return;
+          }
           Session s = session(player);
           try {
             if (!ready || s == null) throw new IllegalStateException("Proxy not ready");
@@ -315,6 +350,20 @@ public final class LkjmcProxy {
     return EventTask.async(
         () -> {
           if (!event.getResult().isAllowed()) return;
+          Player player = event.getPlayer();
+          if (societyPlayer(player)) {
+            if (!ready
+                || !society.permits(player)
+                || player.getCurrentServer().isPresent()
+                || event.getResult().getServer().orElse(null) != society.server()) {
+              event.setResult(ServerPreConnectEvent.ServerResult.denied());
+              player.disconnect(SocietyRoute.DENIED);
+            } else if (!society.running()) {
+              event.setResult(ServerPreConnectEvent.ServerResult.denied());
+              player.disconnect(SocietyRoute.STOPPED);
+            }
+            return;
+          }
           Session session = session(event.getPlayer());
           JoinAttempt connectingAttempt = null;
           try {
@@ -499,6 +548,13 @@ public final class LkjmcProxy {
 
   @Subscribe
   public void backendFailure(KickedFromServerEvent event) {
+    if (societyPlayer(event.getPlayer())) {
+      // A ban or a manual kick has its own reason; only a silent loss means the server stopped.
+      event.setResult(
+          KickedFromServerEvent.DisconnectPlayer.create(
+              event.getServerKickReason().orElse(SocietyRoute.STOPPED)));
+      return;
+    }
     Session session = session(event.getPlayer());
     if (session == null) return;
     try {
@@ -551,6 +607,13 @@ public final class LkjmcProxy {
   public EventTask connected(ServerConnectedEvent event) {
     return EventTask.async(
         () -> {
+          if (societyPlayer(event.getPlayer())) {
+            if (!ready
+                || event.getServer() != society.server()
+                || !society.permits(event.getPlayer()))
+              event.getPlayer().disconnect(SocietyRoute.DENIED);
+            return;
+          }
           Session session = session(event.getPlayer());
           if (session == null) {
             event
@@ -778,11 +841,11 @@ public final class LkjmcProxy {
     return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
   }
 
-  private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play");
+  private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play", "guide");
 
   /**
-   * Java players on a backend get the in-game directory menu: the proxy hands these commands to the
-   * Paper adapter. Bedrock players and anyone without a backend get the chat list below.
+   * Java players on a backend get the in-game directory menu and the guide's book: the proxy hands
+   * these commands to the Paper adapter. Bedrock players and everyone else get the chat form below.
    */
   @Subscribe
   public void command(CommandExecuteEvent event) {
@@ -791,14 +854,20 @@ public final class LkjmcProxy {
     if (!DIRECTORY_COMMANDS.contains(name) || player.getCurrentServer().isEmpty()) return;
     Session s = session(player);
     if (s == null || CoreClient.string(s.data, "client", "java").equals("bedrock")) return;
-    JsonObject backend;
+    if (adapterHere(player))
+      event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
+  }
+
+  /** Whether the world this player is in runs the lkjmc Paper adapter. */
+  private boolean adapterHere(Player player) {
     try {
-      backend = servers.get(id(player.getCurrentServer().orElseThrow().getServer()));
+      return player
+          .getCurrentServer()
+          .map(c -> JoinPolicy.adapterEnabled(servers.get(id(c.getServer()))))
+          .orElse(false);
     } catch (IllegalArgumentException e) {
-      return;
+      return false;
     }
-    if (!JoinPolicy.adapterEnabled(backend)) return;
-    event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
   }
 
   private void registerCommands() {
@@ -815,6 +884,18 @@ public final class LkjmcProxy {
             invocation -> {
               if (invocation.source() instanceof Player player)
                 io.execute(() -> directory(player, null));
+            });
+    commands.register(
+        commands.metaBuilder("guide").plugin(this).build(),
+        (SimpleCommand)
+            invocation -> {
+              if (invocation.source() instanceof Player player)
+                io.execute(
+                    () -> {
+                      currentLanguage(player);
+                      for (Component line : Chat.guide(Guide.pages(language(player), adapterHere(player))))
+                        player.sendMessage(line);
+                    });
             });
     commands.register(
         commands.metaBuilder("go").aliases("join").plugin(this).build(),
@@ -863,7 +944,8 @@ public final class LkjmcProxy {
             try {
               List<Directory.Entry> all = worlds(s, false);
               if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
-              else all = all.stream().filter(e -> !e.modded()).toList();
+              // Closed worlds stay: naming one is how a player learns why it is closed.
+              else all = all.stream().filter(Directory.Entry::listed).toList();
               out.addAll(Choices.complete(args, choices(all), 20));
             } catch (Exception ignored) {
               // Completion is a convenience; the command itself reports real errors.
@@ -925,7 +1007,7 @@ public final class LkjmcProxy {
       submitJoin(player, UUID.fromString(world.id()));
       return;
     }
-    if (world.modded() && !bedrock(s)) {
+    if (world.state().equals("modded") && !bedrock(s)) {
       sendCard(player, world);
       return;
     }
@@ -1056,15 +1138,13 @@ public final class LkjmcProxy {
         tellId(player, Tone.WARN, "game.session.pending");
         return;
       }
-      List<Directory.Entry> all =
-          worlds(s, true).stream()
-              .filter(w -> Directory.inDistrict(district, w.category(), w.modded()))
-              .toList();
+      List<Directory.Entry> all = worlds(s, true);
+      Directory.Shown shown = Directory.shown(all, district, bedrock(s));
       if (session(player) != s) return;
       String language = language(player);
-      if (bedrock(s) && form(player, s, district, DirectoryForm.list(language, district, all), all))
+      if (bedrock(s) && form(player, s, district, DirectoryForm.list(language, district, shown), all))
         return;
-      for (Component line : Notices.worldList(language, district, all, !bedrock(s)))
+      for (Component line : Notices.worldList(language, district, shown, !bedrock(s)))
         player.sendMessage(line);
     } catch (Exception e) {
       tell(player, message(e));
