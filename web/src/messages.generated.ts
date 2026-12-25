@@ -2169,6 +2169,13 @@ export interface MessageParameters {
   "guide.join.bedrock_address": { "host": MessageParameter; "port": MessageParameter };
   "world.official_closed": { "name": MessageParameter };
   "world.none_open": Record<string, never>;
+  "text.the_discord_account_is_invalid": Record<string, never>;
+  "text.link_your_discord_account_in_the_game_first": Record<string, never>;
+  "text.no_player_with_that_name_has_joined_yet": Record<string, never>;
+  "text.more_than_one_player_has_used_that_name": Record<string, never>;
+  "text.the_request_is_malformed": Record<string, never>;
+  "text.your_account_is_linked_to_another_discord_account": Record<string, never>;
+  "text.that_discord_account_is_linked_to_another_player": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4340,5 +4347,12 @@ export interface MessageArguments {
   "guide.join.bedrock_address": [MessageParameters["guide.join.bedrock_address"]];
   "world.official_closed": [MessageParameters["world.official_closed"]];
   "world.none_open": [];
+  "text.the_discord_account_is_invalid": [];
+  "text.link_your_discord_account_in_the_game_first": [];
+  "text.no_player_with_that_name_has_joined_yet": [];
+  "text.more_than_one_player_has_used_that_name": [];
+  "text.the_request_is_malformed": [];
+  "text.your_account_is_linked_to_another_discord_account": [];
+  "text.that_discord_account_is_linked_to_another_player": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

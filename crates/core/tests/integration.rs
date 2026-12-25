@@ -36,6 +36,7 @@ include!("cases/teams.rs");
 include!("cases/parties.rs");
 include!("cases/teleports.rs");
 include!("cases/operations.rs");
+include!("cases/society.rs");
 
 fn app(pool: PgPool) -> App {
     App {

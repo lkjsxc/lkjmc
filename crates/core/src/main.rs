@@ -138,7 +138,7 @@ async fn main() -> anyhow::Result<()> {
             anyhow::ensure!(
                 matches!(
                     role.as_str(),
-                    "host" | "proxy" | "official" | "lobby" | "direct"
+                    "host" | "proxy" | "official" | "lobby" | "direct" | "society"
                 ),
                 "invalid service role"
             );

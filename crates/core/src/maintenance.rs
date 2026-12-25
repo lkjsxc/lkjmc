@@ -68,6 +68,7 @@ fn allowed(command: &Command) -> bool {
     matches!(
         command,
         Command::HostingAllowance { .. }
+            | Command::RankConfigure { .. }
             | Command::ServerCreate { .. }
             | Command::ServerDelete { .. }
             | Command::ServerImport { .. }
@@ -234,6 +235,20 @@ mod tests {
             target: Uuid::nil()
         }));
         assert!(!allowed(&Command::OfficialBackup));
+        // Root may define a hosting tier; giving it to a player stays with an administrator.
+        assert!(allowed(&Command::RankConfigure {
+            id: 3,
+            name: "Society".into(),
+            server_count: 1,
+            concurrent_servers: 1,
+            memory_mib: 4096,
+            cpu_millis: 2000,
+            storage_mib: 16384,
+        }));
+        assert!(!allowed(&Command::RankSet {
+            target: Uuid::nil(),
+            rank: 3
+        }));
     }
     #[sqlx::test(migrations = "../../migrations")]
     async fn local_administrator_uses_normal_idempotency_and_current_roles_without_sessions(

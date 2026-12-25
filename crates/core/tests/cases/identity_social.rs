@@ -215,6 +215,11 @@ async fn identity_merge_retains_social_authority_invitations_and_late_restrictio
         .fetch_one(&app.db)
         .await
         .unwrap();
+    sqlx::query("INSERT INTO discord_links(discord_id,account_id,discord_name) VALUES('123456789012345678',$1,'name')")
+        .bind(other.id)
+        .execute(&app.db)
+        .await
+        .unwrap();
     let begin = run(&app, &retained, Command::LinkBegin).await;
     run(
         &app,
@@ -277,6 +282,14 @@ async fn identity_merge_retains_social_authority_invitations_and_late_restrictio
     let (status, response) =
         acknowledge(&app, server, id(&migration, "job_id"), "succeeded", proof).await;
     assert_eq!(status, StatusCode::OK, "{response}");
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM discord_links")
+            .fetch_one(&app.db)
+            .await
+            .unwrap(),
+        0,
+        "a Discord link of the merged account could not be ended in the game"
+    );
     assert!(
         sqlx::query_scalar::<_, bool>(
             "SELECT banned_until>now()+interval '23 hours' FROM accounts WHERE id=$1"
