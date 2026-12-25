@@ -2148,7 +2148,7 @@
   "guide.join.java": "Java Edition: open Multiplayer, choose Add Server and enter the address.",
   "guide.join.bedrock": "Bedrock Edition: open the Servers tab, choose Add Server and enter the address. The port stays 19132.",
   "guide.worlds.title": "Choosing a world",
-  "guide.worlds.lobby": "You arrive in the lobby. Pick a world at a lectern, or type /worlds. /hub brings you back.",
+  "guide.worlds.lobby": "You arrive in the lobby. Pick a world with the star you are holding, or type /worlds. /hub brings you back.",
   "guide.worlds.asleep": "An asleep world wakes when you pick it, usually in a minute or two. A large one can take longer.",
   "guide.worlds.mods": "Some worlds need mods. Their pages list what to install and which address to use.",
   "guide.smp.title": "lkjmcsmp is the survival world",

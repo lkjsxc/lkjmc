@@ -145,8 +145,9 @@ Lists offer only worlds the player can enter now, plus the one they are in.
 `shownWorlds` for the Web. A muted line counts what is left out and names the official
 world when it is closed. A world whose authorised start is running stays listed as starting, because
 Core already lets a player wait for it (`start_in_progress`), and `/go NAME` still says why a
-world is closed. Worlds that need mods are listed only at the Modded lectern, for Java, with
-their instructions; the Web lists them because its pages carry the same instructions. Core sets
+world is closed. Worlds that need mods are listed only at the Modded lectern of a lobby that has
+lecterns, for Java, with their instructions; elsewhere the muted line points at the Web, whose
+pages carry the same instructions. Core sets
 `listed: false` on a server an administrator sees only through that role: player lists neither
 show nor count it, and Hosting keeps it.
 

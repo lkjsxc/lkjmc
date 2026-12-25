@@ -28,6 +28,9 @@ public final class LobbyHandlersTest {
   static float fall;
   static boolean flight;
   static int food;
+  static GameMode gameMode;
+  /** Every call a lobby handler makes that would put something on the player's screen. */
+  static final List<String> shown = new ArrayList<>();
   static World world;
   static Block block(int x,int y,int z) {
     return stub(Block.class,(m,a)->switch(m) {
@@ -50,6 +53,8 @@ public final class LobbyHandlersTest {
       case "setFoodLevel" -> { food=(Integer)a[0]; yield null; }
       case "setFallDistance" -> { fall=(Float)a[0]; yield null; }
       case "setAllowFlight", "setFlying" -> { flight=(Boolean)a[0]; yield null; }
+      case "setGameMode" -> { gameMode=(GameMode)a[0]; yield null; }
+      case "openInventory", "openBook", "sendActionBar", "showTitle", "sendMessage" -> { shown.add(m); yield null; }
       default -> null;
     });
     LobbyManifest manifest;
@@ -66,6 +71,36 @@ public final class LobbyHandlersTest {
       var p=entry.getValue(); var e=new PlayerInteractEvent(player,Action.RIGHT_CLICK_BLOCK,null,block((int)p.x(),(int)p.y(),(int)p.z()),BlockFace.UP,EquipmentSlot.HAND);
       hooks.directory(e);check(e.isCancelled());check(opened.getLast().equals(entry.getKey()));
     }
+    // Natural gateways open nothing on entry, while lingering, or on re-entry.
+    LobbyManifest wild;
+    var region=com.google.gson.JsonParser.parseString(Files.readString(Path.of("worlds/lobby/manifest.json"))).getAsJsonObject();
+    region.addProperty("gateway_mode","region");
+    wild=LobbyManifest.read(new java.io.StringReader(region.toString()));
+    List<String> regionOpened=new ArrayList<>();
+    LobbyHooks wildHooks=new LobbyHooks(null,(p,d)->regionOpened.add(d),wild,world);
+    var approach=wild.approaches.get("survival");
+    Location inside=new Location(world,approach.x(),approach.y(),approach.z());
+    Location outside=new Location(world,wild.spawn.x(),wild.spawn.y(),wild.spawn.z());
+    shown.clear();
+    wildHooks.move(new PlayerMoveEvent(player,outside,inside));
+    for(int step=0;step<20;step++) wildHooks.move(new PlayerMoveEvent(player,inside,inside.clone().add(step*.01,0,0)));
+    check(regionOpened.isEmpty() && shown.isEmpty());
+    var naturalBlock=wild.hooks.get("survival");
+    var naturalClick=new PlayerInteractEvent(player,Action.RIGHT_CLICK_BLOCK,null,block((int)naturalBlock.x(),(int)naturalBlock.y(),(int)naturalBlock.z()),BlockFace.UP,EquipmentSlot.HAND);
+    wildHooks.directory(naturalClick);check(regionOpened.isEmpty() && !naturalClick.isCancelled());
+    wildHooks.move(new PlayerMoveEvent(player,inside,outside));
+    wildHooks.move(new PlayerMoveEvent(player,outside,inside));
+    check(regionOpened.isEmpty());
+    wildHooks.move(new PlayerMoveEvent(player,inside,outside));
+    for (var entry : wild.approaches.entrySet()) {
+      var point=entry.getValue();
+      var place=new Location(world,point.x(),point.y(),point.z());
+      var enter=new PlayerMoveEvent(player,outside,place);wildHooks.move(enter);
+      check(regionOpened.isEmpty() && shown.isEmpty() && !enter.isCancelled() && enter.getTo().equals(place));
+      wildHooks.move(new PlayerMoveEvent(player,place,outside));
+    }
+    wildHooks.returnToArrival(player);
+    check(gameMode==GameMode.ADVENTURE && position.getX()==wild.spawn.x() && position.getY()==wild.spawn.y() && position.getZ()==wild.spawn.z());
     var offhand=new PlayerInteractEvent(player,Action.RIGHT_CLICK_BLOCK,null,block(-3,70,-29),BlockFace.UP,EquipmentSlot.OFF_HAND);
     int count=opened.size();hooks.directory(offhand);check(opened.size()==count);
     position=new Location(world,30,80,30);hooks.returnToArrival(player);arrival(position);

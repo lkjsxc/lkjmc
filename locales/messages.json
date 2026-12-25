@@ -8908,7 +8908,7 @@
     "params": []
   },
   "guide.worlds.lobby": {
-    "source": "You arrive in the lobby. Pick a world at a lectern, or type /worlds. /hub brings you back.",
+    "source": "You arrive in the lobby. Pick a world with the star you are holding, or type /worlds. /hub brings you back.",
     "params": []
   },
   "guide.worlds.asleep": {

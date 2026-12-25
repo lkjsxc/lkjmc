@@ -26,7 +26,10 @@ final class LobbyHooks implements Listener {
     try (Reader reader = path.isBlank()
         ? new InputStreamReader(Objects.requireNonNull(plugin.getResource("lobby-manifest.json")), StandardCharsets.UTF_8)
         : Files.newBufferedReader(Path.of(path))) {
-      return LobbyManifest.read(reader);
+      LobbyManifest manifest = LobbyManifest.read(reader);
+      if (manifest.naturalGateways)
+        throw new IllegalStateException("A region lobby requires a native install receipt");
+      return manifest;
     }
   }
   LobbyHooks(LkjmcPaper plugin, java.util.function.BiConsumer<Player, String> menus,
@@ -76,6 +79,9 @@ final class LobbyHooks implements Listener {
               GameText.rescued(plugin == null ? "en" : plugin.language(id), manifest.fell(to.getY()))));
       return;
     }
+    // A natural lobby's gateways open nothing and show nothing: menus that open by themselves at
+    // particular spots are not wanted. The star and /worlds stay.
+    if (manifest.naturalGateways) return;
     String district = manifest.near(to.getX(), to.getY(), to.getZ());
     if (district == null) {
       near.remove(id);
@@ -159,6 +165,7 @@ final class LobbyHooks implements Listener {
     returnToArrival(event.getPlayer());
   }
   void returnToArrival(Player player) {
+    if (manifest.naturalGateways) player.setGameMode(GameMode.ADVENTURE);
     player.setFlying(false);
     player.setAllowFlight(false);
     player.teleport(spawn());
@@ -173,6 +180,7 @@ final class LobbyHooks implements Listener {
   }
   @EventHandler(priority = EventPriority.HIGHEST)
   public void directory(PlayerInteractEvent event) {
+    if (manifest.naturalGateways) return;
     if (event.getHand() != EquipmentSlot.HAND || event.getClickedBlock() == null || !here(event.getClickedBlock().getLocation())) return;
     var block = event.getClickedBlock();
     String district = manifest.district(block.getX(), block.getY(), block.getZ());
