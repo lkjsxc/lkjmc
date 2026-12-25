@@ -8989,5 +8989,21 @@
   "world.none_open": {
     "source": "No world can be joined right now.",
     "params": []
+  },
+  "text.the_discord_account_is_invalid": {
+    "source": "The Discord account is invalid.",
+    "params": []
+  },
+  "text.link_your_discord_account_in_the_game_first": {
+    "source": "Link your Discord account in the game first.",
+    "params": []
+  },
+  "text.no_player_with_that_name_has_joined_yet": {
+    "source": "No player with that name has joined yet.",
+    "params": []
+  },
+  "text.more_than_one_player_has_used_that_name": {
+    "source": "More than one player has used that name.",
+    "params": []
   }
 }

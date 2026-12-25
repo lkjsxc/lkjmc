@@ -838,6 +838,55 @@ public final class GameMenus implements Listener {
         0);
   }
 
+  /** Shows whose Discord a code belongs to before linking, so that a handed-over code is noticed. */
+  void discordLink(Player p, String code) {
+    JsonObject session;
+    try {
+      session = ctx.session(p.getUniqueId());
+    } catch (Exception e) {
+      error(p, e);
+      return;
+    }
+    long navigation = requests.merge(p.getUniqueId(), 1L, Long::sum);
+    ctx.async(
+        () -> {
+          try {
+            JsonObject shown =
+                ctx.core()
+                    .command(session, command("discord_link_show", "code", code), UUID.randomUUID())
+                    .getAsJsonObject("result");
+            String name = shown.get("discord_name").getAsString();
+            ctx.main(
+                () -> {
+                  if (!validPlayer(p, CoreClient.uuid(session, "session_id"))
+                      || !Objects.equals(requests.get(p.getUniqueId()), navigation)) return null;
+                  menu(
+                      p,
+                      tr(p, "game.discord.title"),
+                      List.of(
+                          entry(
+                              Material.LIME_CONCRETE,
+                              tr(p, "game.discord.confirm", name),
+                              tr(p, "game.discord.confirm_hint"),
+                              () -> submit(p, command("discord_link_confirm", "code", code))),
+                          entry(
+                              Material.RED_CONCRETE,
+                              tr(p, "game.discord.cancel"),
+                              tr(p, "game.discord.cancel_hint"),
+                              p::closeInventory)),
+                      0);
+                  return null;
+                });
+          } catch (Exception e) {
+            error(p, e);
+          }
+        });
+  }
+
+  void discordUnlink(Player p) {
+    submit(p, command("discord_link_end"));
+  }
+
   private void linkChoices(Player p) {
     fetch(
         p,

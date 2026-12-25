@@ -1,0 +1,153 @@
+const MEMBER: &str = "123456789012345678";
+const GUEST: &str = "223456789012345678";
+
+async fn society(app: &App, path: &str, body: Value) -> (StatusCode, Value) {
+    internal(app, "society", None, &format!("/internal/v1/society/{path}"), body).await
+}
+async fn society_link(app: &App, actor: &Actor, discord: &str) {
+    let (status, start) =
+        society(app, "link/start", json!({"discord_id":discord,"discord_name":"Discord name"})).await;
+    assert_eq!(status, StatusCode::OK, "{start}");
+    let code = start["code"].as_str().unwrap().to_string();
+    // Showing the name neither links nor uses up the code.
+    let shown = run(app, actor, Command::DiscordLinkShow { code: code.to_lowercase() }).await;
+    assert_eq!(shown["discord_name"], "Discord name");
+    let (_, view) = society(app, "view", json!({"discord_id":discord})).await;
+    assert_eq!(view["linked"], false);
+    run(app, actor, Command::DiscordLinkConfirm { code }).await;
+}
+async fn society_server(app: &App, owner: &Actor, name: &str) -> Uuid {
+    let id = Uuid::new_v4();
+    sqlx::query("INSERT INTO servers(id,name,kind,visibility,owner,desired,observed,version,software,memory_mib,cpu_millis,storage_mib,last_observed_at,machine_observed,machine_observed_at) VALUES($1,$2,'custom','invite',$3,'running','running','26.2','paper',4096,2000,16384,now(),'running',now())")
+        .bind(id).bind(name).bind(owner.id).execute(&app.db).await.unwrap();
+    id
+}
+fn society_command(discord: &str, command: Value) -> Value {
+    json!({"discord_id":discord,"request_id":Uuid::new_v4(),"command":command})
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool: PgPool) {
+    let app = app(pool);
+    let member = account(&app, "Member", false).await;
+    let other = account(&app, "Other", false).await;
+    let start = json!({"discord_id":MEMBER,"discord_name":"Name"});
+    // No other service credential can ask, and a player cannot either.
+    assert_eq!(internal(&app, "proxy", None, "/internal/v1/society/link/start", start.clone()).await.0, StatusCode::FORBIDDEN);
+    let (_, old) = society(&app, "link/start", start.clone()).await;
+    let (_, new) = society(&app, "link/start", start).await;
+    let confirm = |code: &Value| Request {
+        request_id: Uuid::new_v4(),
+        command: Command::DiscordLinkConfirm { code: code["code"].as_str().unwrap().into() },
+    };
+    assert!(commands::execute(&app, &member, confirm(&old)).await.is_err(), "replaced code");
+    sqlx::query("UPDATE discord_link_codes SET expires_at=now()").execute(&app.db).await.unwrap();
+    assert!(commands::execute(&app, &member, confirm(&new)).await.is_err(), "expired code");
+    let (_, code) = society(&app, "link/start", json!({"discord_id":MEMBER,"discord_name":"Name"})).await;
+    commands::execute(&app, &member, confirm(&code)).await.unwrap();
+    assert!(commands::execute(&app, &other, confirm(&code)).await.is_err(), "used code");
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    assert_eq!((&view["linked"], &view["name"]), (&json!(true), &json!("Member")));
+    run(&app, &member, Command::DiscordLinkEnd).await;
+    assert_eq!(society(&app, "view", json!({"discord_id":MEMBER})).await.1["linked"], false);
+    society_link(&app, &member, MEMBER).await;
+    // The newest confirmed link of one Discord user replaces the earlier account.
+    society_link_again(&app, &other).await;
+    assert_eq!(society(&app, "view", json!({"discord_id":MEMBER})).await.1["name"], "Other");
+    for _ in 0..2 {
+        assert_eq!(society(&app, "link/end", json!({"discord_id":MEMBER})).await.0, StatusCode::OK);
+    }
+    let refused = society(&app, "command", society_command(MEMBER, json!({"type":"server_start","id":Uuid::new_v4()}))).await;
+    assert_eq!((refused.0, &refused.1["error"]["code"]), (StatusCode::CONFLICT, &json!("not_linked")));
+    for bad in ["1", "012345678901234567", "12345678901234567x"] {
+        let (status, body) = society(&app, "view", json!({"discord_id":bad})).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::BAD_REQUEST, &json!("invalid_discord_id")));
+    }
+}
+async fn society_link_again(app: &App, actor: &Actor) {
+    let (_, start) = society(app, "link/start", json!({"discord_id":MEMBER,"discord_name":"Name"})).await;
+    run(app, actor, Command::DiscordLinkConfirm { code: start["code"].as_str().unwrap().into() }).await;
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_commands_reach_only_servers_the_member_runs(pool: PgPool) {
+    let app = app(pool);
+    // An lkjmc administrator gains nothing here over an ordinary member.
+    let member = account(&app, "Member", true).await;
+    let stranger = account(&app, "Stranger", false).await;
+    let guest = account(&app, "Guest", false).await;
+    society_link(&app, &member, MEMBER).await;
+    let own = society_server(&app, &member, "Own").await;
+    let foreign = society_server(&app, &stranger, "Foreign").await;
+    let (smp, _) = official(&app).await;
+    for id in [foreign, smp] {
+        for kind in ["server_start", "server_stop"] {
+            let (status, body) = society(&app, "command", society_command(MEMBER, json!({"type":kind,"id":id}))).await;
+            assert_eq!((status, &body["error"]["code"]), (StatusCode::FORBIDDEN, &json!("not_your_server")));
+        }
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap(), 0);
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    let row = |id: Uuid| view["servers"].as_array().unwrap().iter().find(|s| s["id"] == json!(id)).cloned();
+    assert!(row(foreign).is_none(), "private server seen only as administrator");
+    assert_eq!(row(own).unwrap()["can_invite"], true);
+    assert_eq!(row(smp).unwrap()["can_start_stop"], false);
+
+    // The same request twice is one action.
+    let stop = society_command(MEMBER, json!({"type":"server_stop","id":own}));
+    let first = society(&app, "command", stop.clone()).await;
+    assert_eq!(first.0, StatusCode::OK, "{}", first.1);
+    assert_eq!(society(&app, "command", stop).await.1, first.1);
+    let job = first.1["result"]["job_id"].clone();
+    let (status, state) = society(&app, "job", json!({"discord_id":MEMBER,"id":job})).await;
+    assert_eq!((status, &state["state"]), (StatusCode::OK, &json!("queued")));
+    society_link(&app, &guest, GUEST).await;
+    assert_eq!(society(&app, "job", json!({"discord_id":GUEST,"id":job})).await.0, StatusCode::NOT_FOUND);
+
+    // Invitations: by linked Discord user or exact Java name, and never a guess.
+    let invite = |target: Value| society_command(MEMBER, json!({"type":"invite","server":own,"target":target}));
+    let (status, body) = society(&app, "command", invite(json!({"discord_id":GUEST}))).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM server_members WHERE server_id=$1").bind(own).fetch_one(&app.db).await.unwrap(), 0, "the guest still has to accept");
+    for (who, subject) in [(&stranger, "a"), (&guest, "b")] {
+        sqlx::query("INSERT INTO identities(account_id,issuer,subject,display_name) VALUES($1,'java',$2,'Steve')").bind(who.id).bind(subject).execute(&app.db).await.unwrap();
+    }
+    let (_, body) = society(&app, "command", invite(json!({"java_name":"steve"}))).await;
+    assert_eq!(body["error"]["code"], "player_ambiguous");
+    let (_, body) = society(&app, "command", invite(json!({"java_name":"stev"}))).await;
+    assert_eq!(body["error"]["code"], "player_not_found");
+    sqlx::query("UPDATE identities SET display_name='Alex' WHERE account_id=$1").bind(guest.id).execute(&app.db).await.unwrap();
+    assert_eq!(society(&app, "command", invite(json!({"java_name":"steve"}))).await.0, StatusCode::OK);
+
+    // A banned account keeps its link but can do nothing.
+    sqlx::query("UPDATE accounts SET banned_until=now()+interval '1 day' WHERE id=$1").bind(member.id).execute(&app.db).await.unwrap();
+    let (_, body) = society(&app, "command", invite(json!({"java_name":"steve"}))).await;
+    assert_eq!(body["error"]["code"], "not_linked");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
+    let mut app = app(pool);
+    Arc::make_mut(&mut app.config).development = false;
+    app.presets = Arc::new(vec![serde_json::from_value(json!({"software":"paper","version":"1.21.11","java":21,"url":"https://example.com/paper.jar","sha256":"a".repeat(64)})).unwrap()]);
+    let member = account(&app, "Member", false).await;
+    society_link(&app, &member, MEMBER).await;
+    let create = |version: &str| society_command(MEMBER, json!({"type":"server_create","name":"Survival","runtime_ref":version}));
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    assert_eq!((&view["create"]["allowed"], &view["create"]["refusal"]), (&json!(false), &json!("no_allowance")));
+    let version = app.presets[0].reference();
+    let (status, body) = society(&app, "command", create(&version)).await;
+    assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!("no_allowance")));
+    let (_, body) = society(&app, "command", create("paper:0:")).await;
+    assert_eq!(body["error"]["code"], "version_unavailable");
+    sqlx::query("INSERT INTO trust_ranks(id,name,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib) VALUES(99,'Test',1,1,8192,4000,40960)").execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(member.id).execute(&app.db).await.unwrap();
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    assert_eq!(view["create"]["versions"][0]["runtime_ref"], json!(version));
+    let (status, body) = society(&app, "command", create(&version)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let visibility: String = sqlx::query_scalar("SELECT visibility FROM servers WHERE owner=$1").bind(member.id).fetch_one(&app.db).await.unwrap();
+    assert_eq!(visibility, "invite");
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    assert_eq!((&view["create"]["allowed"], &view["create"]["used"]), (&json!(false), &json!(1)));
+}

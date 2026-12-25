@@ -150,6 +150,13 @@ pub enum Command {
         storage_mib: i64,
     },
     LinkBegin,
+    DiscordLinkShow {
+        code: String,
+    },
+    DiscordLinkConfirm {
+        code: String,
+    },
+    DiscordLinkEnd,
     LinkPresent {
         code: String,
     },
@@ -560,6 +567,9 @@ async fn execute_checked(
         | LinkBegin
         | LinkPresent { .. }
         | LinkConfirm { .. } => crate::world::command(&mut tx, actor, &request.command).await?,
+        DiscordLinkShow { .. } | DiscordLinkConfirm { .. } | DiscordLinkEnd => {
+            crate::society::link_command(&mut tx, actor, &request.command).await?
+        }
         ListingCreate { .. } | ListingCancel { .. } | ListingBuy { .. } | WalletTransfer { .. } => {
             crate::economy::command(&mut tx, actor, &request.command, request.request_id).await?
         }

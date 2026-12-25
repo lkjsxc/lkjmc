@@ -2166,5 +2166,9 @@
   "world.closed_count": "参加できないワールドが、ほかに{count}件あります。",
   "guide.join.bedrock_address": "統合版: 「サーバー」タブの「サーバーを追加」で、サーバーアドレスに {host}、ポートに {port} を入力します。",
   "world.official_closed": "{name}には、いま参加できません。",
-  "world.none_open": "いま参加できるワールドはありません。"
+  "world.none_open": "いま参加できるワールドはありません。",
+  "text.the_discord_account_is_invalid": "Discordアカウントの指定が正しくありません。",
+  "text.link_your_discord_account_in_the_game_first": "先にゲーム内でDiscordアカウントを連携してください。",
+  "text.no_player_with_that_name_has_joined_yet": "その名前の人は、まだサーバーに参加したことがありません。",
+  "text.more_than_one_player_has_used_that_name": "その名前を使ったことのある人が複数います。"
 }

@@ -2166,5 +2166,9 @@
   "world.closed_count": "Other worlds you cannot join are not shown: {count}",
   "guide.join.bedrock_address": "Bedrock Edition: open the Servers tab, choose Add Server, then enter {host} as the server address and {port} as the port.",
   "world.official_closed": "{name} cannot be joined right now.",
-  "world.none_open": "No world can be joined right now."
+  "world.none_open": "No world can be joined right now.",
+  "text.the_discord_account_is_invalid": "The Discord account is invalid.",
+  "text.link_your_discord_account_in_the_game_first": "Link your Discord account in the game first.",
+  "text.no_player_with_that_name_has_joined_yet": "No player with that name has joined yet.",
+  "text.more_than_one_player_has_used_that_name": "More than one player has used that name."
 }

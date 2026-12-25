@@ -391,5 +391,11 @@
   "text.make_room_in_your_inventory_first": "Make room in your inventory first",
   "text.committed_participant": "Taking part",
   "text.no_expedition_return_needed": "You are not on an Expedition",
-  "text.there_is_no_expedition_to_return_from": "There is nothing to return from. Start one from Expeditions in the menu."
+  "text.there_is_no_expedition_to_return_from": "There is nothing to return from. Start one from Expeditions in the menu.",
+  "game.discord.title": "Link Discord",
+  "game.discord.usage": "Ask the society's Discord bot for a code, then type /lkjmc discord and the code. To unlink: /lkjmc discord unlink",
+  "game.discord.confirm": "Link {0}",
+  "game.discord.confirm_hint": "Only if this is your own Discord. It will be able to start and stop your servers and send invitations.",
+  "game.discord.cancel": "Do not link",
+  "game.discord.cancel_hint": "Choose this if you do not know the name."
 }
