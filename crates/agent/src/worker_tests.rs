@@ -483,6 +483,29 @@ async fn excess_create_queue_allows_admission_and_existing_guests_to_boot() {
 }
 
 #[tokio::test]
+async fn a_lock_released_in_a_moment_counts_as_free() {
+    let fixture = Fixture::new().await;
+    let path = fixture.worker.config.operations_lock.clone();
+    std::fs::write(&path, "").unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    let release_later = |lock: std::fs::File| {
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(20));
+            drop(lock);
+        })
+    };
+    let take = || crate::management::operations_lock(&path, false);
+    let releasing = release_later(take().unwrap());
+    let lock = take().unwrap();
+    releasing.join().unwrap();
+    assert!(crate::management::operations_held(&path).unwrap());
+    assert!(take().is_err());
+    let releasing = release_later(lock);
+    assert!(!crate::management::operations_held(&path).unwrap());
+    releasing.join().unwrap();
+}
+
+#[tokio::test]
 async fn reported_room_is_what_a_create_would_still_get() {
     let fixture = Fixture::new().await;
     let config = &fixture.worker.config;
