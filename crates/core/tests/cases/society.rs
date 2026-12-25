@@ -16,7 +16,8 @@ async fn society_link(app: &App, actor: &Actor, discord: &str) {
     assert_eq!(view["linked"], false);
     // The website cannot confirm: it does not show whose Discord this is.
     let confirm = || Request { request_id: Uuid::new_v4(), command: Command::DiscordLinkConfirm { code: code.clone() } };
-    assert!(commands::execute(app, actor, confirm()).await.is_err());
+    let website = Actor { session_hash: "website-session".into(), ..actor.clone() };
+    assert!(commands::execute(app, &website, confirm()).await.is_err());
     commands::execute(app, &in_game(actor), confirm()).await.unwrap();
 }
 fn in_game(actor: &Actor) -> Actor {
