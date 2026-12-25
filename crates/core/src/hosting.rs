@@ -178,10 +178,11 @@ impl Room {
         }
     }
 }
-/// None without a report that is recent and newer than the last stop or deletion, whose room it
-/// would miss: the request is then queued, and the host decides.
+/// None without a report that is recent and newer than the last operation that shut a guest down,
+/// whose room it would miss: the request is then queued, and the host decides. Creating a server
+/// and opening its files run its guest for a while, and so does a start that failed.
 pub(crate) async fn room(db: &mut PgConnection) -> Result<Option<Room>> {
-    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.stop','server.delete') AND updated_at>observed_at) ORDER BY observed_at DESC LIMIT 1")
+    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND updated_at>observed_at AND (kind IN ('server.stop','server.delete') OR state IN ('succeeded','failed') AND kind IN ('server.create','server.inspection','server.import','server.install','server.file.write','server.file.delete','server.directory.create','server.operator') OR state='failed' AND kind='server.start')) ORDER BY observed_at DESC LIMIT 1")
         .fetch_optional(db).await?)
 }
 async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) -> Result<()> {

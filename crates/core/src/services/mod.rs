@@ -234,6 +234,17 @@ pub async fn ack(
         {
             sqlx::query("UPDATE servers SET desired='stopped',observed='stopped',last_observed_at=now(),empty_since=NULL WHERE id=$1").bind(server).execute(&mut *tx).await?;
         }
+        // Refused before anything began: give back the allowance and host room `wake` reserved.
+        if kind == "server.start"
+            && row
+                .get::<Option<chrono::DateTime<chrono::Utc>>, _>("host_authorized_at")
+                .is_none()
+        {
+            sqlx::query("UPDATE servers SET desired='stopped' WHERE id=$1 AND observed<>'running'")
+                .bind(server)
+                .execute(&mut *tx)
+                .await?;
+        }
     }
     if service.role == "host"
         && matches!(
