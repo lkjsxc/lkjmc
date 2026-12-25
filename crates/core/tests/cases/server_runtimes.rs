@@ -188,8 +188,8 @@ async fn runtime_creation_freezes_exact_build_and_rejects_ambiguous_or_small_pac
     assert!(catalog["presets"].as_array().unwrap().iter().any(|p|p["runtime_ref"]=="paper:1.21.11:116"));
     assert!(!catalog.to_string().contains("installer.jar"));
     for preset in catalog["presets"].as_array().unwrap() {
-        assert_eq!(preset["capabilities"]["bedrock"], false);
-        assert_eq!(preset["listing"]["bedrock"], false);
+        assert_eq!(preset["capabilities"]["bedrock"], preset["capabilities"]["proxy_join"]);
+        assert_eq!(preset["listing"]["bedrock"], preset["capabilities"]["proxy_join"]);
     }
 }
 

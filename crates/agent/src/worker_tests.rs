@@ -416,7 +416,7 @@ async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingr
         );
         assert_eq!(result["capabilities"]["proxy_join"], true);
         assert_eq!(result["capabilities"]["vanilla_client"], true);
-        assert_eq!(result["capabilities"]["bedrock"], false);
+        assert_eq!(result["capabilities"]["bedrock"], true);
         assert_eq!(result["observed"], "stopped");
         fixture.server["capabilities"] = result["capabilities"].clone();
         for state in ["running", "stopped"] {
@@ -426,7 +426,7 @@ async fn legacy_create_replays_bootstrap_and_install_contract_and_publishes_ingr
             }
             assert_eq!(fixture.server["capabilities"]["proxy_join"], true);
             assert_eq!(fixture.server["capabilities"]["vanilla_client"], true);
-            assert_eq!(fixture.server["capabilities"]["bedrock"], false);
+            assert_eq!(fixture.server["capabilities"]["bedrock"], true);
         }
     }
     let calls = fixture.calls();

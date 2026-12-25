@@ -281,8 +281,10 @@ mod tests {
                     "proxy"
                 }
             );
-            assert_eq!(actual["min_version"], runtime.version);
-            assert_eq!(actual["bedrock"], false);
+            // Behind the proxy, Bedrock and other Java versions are translated.
+            let native = runtime.required_client_mods.then_some(&runtime.version);
+            assert_eq!(actual["min_version"], json!(native));
+            assert_eq!(actual["bedrock"], !runtime.required_client_mods);
         }
     }
 

@@ -1129,16 +1129,9 @@ impl Worker {
         if server["runtime"].is_null()
             && let Some(preset) = preset
         {
-            let mut result = Self::status_result(b, "stopped", &json!({"runtime":preset}));
-            result["capabilities"]["bedrock"] = json!(false);
-            return result;
+            return Self::status_result(b, "stopped", &json!({"runtime":preset}));
         }
-        let mut result = Self::status_result(b, "stopped", server);
-        if b.custom {
-            // A newly provisioned VM has no measured shared-proxy grant yet.
-            result["capabilities"]["bedrock"] = json!(false);
-        }
-        result
+        Self::status_result(b, "stopped", server)
     }
     fn status_result(b: &Binding, state: &str, server: &Value) -> Value {
         let mut result =
@@ -1148,13 +1141,6 @@ impl Worker {
                 serde_json::from_value::<crate::server_runtime::Runtime>(server["runtime"].clone())
             {
                 let mut capabilities = runtime.capabilities();
-                // Runtime forwarding cannot verify the shared proxy's translator.
-                // Preserve an operator's measured Bedrock grant for vanilla-compatible
-                // runtimes. New servers remain denied by Core's creation default;
-                // modpacks and invalid descriptors still explicitly revoke the grant.
-                if !runtime.required_client_mods {
-                    capabilities.as_object_mut().unwrap().remove("bedrock");
-                }
                 // Keep mutable owner metadata and the ingress allocation in Core.
                 for key in ["description", "category", "modpack", "direct_address"] {
                     capabilities.as_object_mut().unwrap().remove(key);
@@ -2139,7 +2125,7 @@ mod runtime_state_tests {
         let result = Worker::create_result(&binding, &server, Some(&preset));
         assert_eq!(result["capabilities"]["proxy_join"], true);
         assert_eq!(result["capabilities"]["vanilla_client"], true);
-        assert_eq!(result["capabilities"]["bedrock"], false);
+        assert_eq!(result["capabilities"]["bedrock"], true);
         // Starting an unprovisioned guest or creating a custom jar cannot grant ingress.
         for result in [
             Worker::status_result(&binding, "running", &server),
@@ -2189,7 +2175,7 @@ mod runtime_state_tests {
     }
 
     #[test]
-    fn custom_status_preserves_only_explicit_compatible_bedrock_grants() {
+    fn custom_status_grants_bedrock_exactly_where_the_proxy_can_translate() {
         let binding = Binding {
             server_id: Uuid::nil(),
             project: "test".into(),
@@ -2215,11 +2201,7 @@ mod runtime_state_tests {
                     for (key, value) in result["capabilities"].as_object().unwrap() {
                         merged[key] = value.clone();
                     }
-                    if runtime.required_client_mods {
-                        assert_eq!(merged["bedrock"], false);
-                    } else {
-                        assert_eq!(merged.get("bedrock"), before.get("bedrock"));
-                    }
+                    assert_eq!(merged["bedrock"], !runtime.required_client_mods);
                 }
             }
         }

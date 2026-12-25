@@ -248,10 +248,11 @@ expose the private backend address or the artifact descriptor.
 Paper, Purpur and Folia use modern Velocity forwarding. Server-only Fabric has
 online-mode enabled and a pinned FabricProxy-Lite component; bootstrap supplies
 its protected forwarding configuration. Both paths advertise proxy/vanilla
-capability after provisioning. Descriptor-based runtimes advertise no Bedrock
-capability: forwarding does not translate Geyser's Java protocol, and these
-presets provision no verified pinned translator. Existing verified legacy ingress
-flags survive ordinary starts, stops and restores. Forge/NeoForge and client-modded Fabric advertise no proxy or
+capability after provisioning. They also advertise `bedrock` and
+`protocol_translation`: the shared proxy's pinned Geyser and Via translate Bedrock
+and other Java versions for every server behind it, and the proxy asks Via for the
+exact path before connecting. An existing server gets both at its next start or
+stop. Ingress flags of servers without a descriptor survive ordinary starts, stops and restores. Forge/NeoForge and client-modded Fabric advertise no proxy or
 Bedrock capability and retain online-mode authentication in the backend.
 Managed direct backends enable `accepts-transfers` for Java 1.20.5+ transfer
 connections; older runtimes ignore the property.

@@ -1,15 +1,8 @@
-# 2026-11-17 cutover: measured Bedrock ingress grants
+# Bedrock and version translation at the proxy
 
-Custom runtime creation still defaults to `bedrock=false`: forwarding alone does
-not establish protocol translation. Once the operator verifies the shared
-proxy's pinned Geyser and translator deployment, the existing authenticated host
-observation API can record a measured `bedrock` grant for a vanilla-compatible
-server. Normal agent start/stop/status results preserve that explicit grant.
-They never create one. Client-modpack runtimes and invalid descriptors still
-explicitly deny Bedrock. This change installs no plugin and claims no real-client
-acceptance; deployment and real-client checks are separate evidence.
+Since 2026-12-25 every proxied runtime admits Bedrock ([server runtimes](server-runtimes.md)).
 
-The first join also stays queued while its exact host-authorized `server.start`
+The first join stays queued while its exact host-authorized `server.start`
 job owns the maintenance fence. Fresh runtime readiness is still required before
 connection; backup, restore, stop, inspection and manual maintenance still refuse
 joins. PostgreSQL route tests cover one initial Java/Bedrock request from sleeping
