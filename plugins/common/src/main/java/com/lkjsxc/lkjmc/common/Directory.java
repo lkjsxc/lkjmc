@@ -58,6 +58,22 @@ public final class Directory {
 
   private Directory() {}
 
+  /**
+   * What a player typed, among all worlds the game knows by name. A world they do not see in any
+   * list never makes a name ambiguous.
+   */
+  public static Choices.Match find(String query, List<Entry> all) {
+    Choices.Match match = Choices.resolve(query, choices(all));
+    if (match.kind() != Choices.Match.Kind.AMBIGUOUS) return match;
+    Choices.Match seen =
+        Choices.resolve(query, choices(all.stream().filter(Entry::listed).toList()));
+    return seen.kind() == Choices.Match.Kind.NONE ? match : seen;
+  }
+
+  public static List<Choices.Choice> choices(List<Entry> worlds) {
+    return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
+  }
+
   private static String string(JsonObject o, String key) {
     JsonElement v = o == null ? null : o.get(key);
     return v == null || v.isJsonNull() || !v.isJsonPrimitive() ? null : v.getAsString();
@@ -97,7 +113,8 @@ public final class Directory {
     boolean proxyJoin = "proxy".equals(string(listing, "connection_mode"));
     boolean bedrockOk = flag(listing, "bedrock") && !modded;
     boolean allowed = flag(join, "allowed");
-    // Core's own word for why joining is closed: maintenance, provisioning or observation_stale.
+    // Core's own word for why joining is closed: maintenance, provisioning, observation_stale or
+    // society_link_required, which comes with the name only.
     String reason = string(join, "reason");
     boolean maintenance = flag(server, "maintenance");
     String minVersion = string(listing, "min_version");
@@ -106,6 +123,7 @@ public final class Directory {
     String id = string(server, "id");
     String state;
     if (id != null && id.equals(current)) state = "here";
+    else if ("society_link_required".equals(reason)) state = "society";
     else if (modded && (bedrockClient || join == null || allowed)) state = "modded";
     else if (!modded && !proxyJoin) state = "unsupported";
     else if (bedrockClient && !bedrockOk) state = "no_bedrock";

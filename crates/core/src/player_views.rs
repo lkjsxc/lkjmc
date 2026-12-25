@@ -22,13 +22,11 @@ pub struct Friend {
 /// A pending request is not permission to observe someone's presence. Blocks
 /// work in either direction, and private destination IDs remain private.
 pub async fn friends(app: &App, account: Uuid) -> Result<Vec<Friend>> {
-    Ok(sqlx::query_as::<_, Friend>(r#"
+    Ok(sqlx::query_as::<_, Friend>(
+        r#"
         SELECT p.id,p.name,f.state,f.requester,
           CASE WHEN f.state='accepted' AND a.activity_policy<>'none'
-            AND (s.visibility='public' OR s.owner=$1
-              OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
-              OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
-              OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1))
+            AND server_enterable(s,$1)
           THEN g.server_id ELSE NULL END AS server_id
         FROM friendships f
         JOIN principals p ON p.id=CASE WHEN f.first_id=$1 THEN f.second_id ELSE f.first_id END
@@ -39,7 +37,11 @@ pub async fn friends(app: &App, account: Uuid) -> Result<Vec<Friend>> {
           AND NOT EXISTS(SELECT 1 FROM blocks b WHERE
             (b.actor=$1 AND b.target=p.id) OR (b.actor=p.id AND b.target=$1))
         ORDER BY f.state,p.name,p.id
-    "#).bind(account).fetch_all(&app.db).await?)
+    "#,
+    )
+    .bind(account)
+    .fetch_all(&app.db)
+    .await?)
 }
 
 #[derive(Serialize, FromRow)]
@@ -66,9 +68,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         'desired',s.desired,'observed',s.observed,'players',s.players,
         'last_observed_at',s.last_observed_at,'maintenance',s.maintenance,'start_in_progress',{starting},
         'machine_observed',s.machine_observed,'machine_observed_at',s.machine_observed_at,
-        'listed',(s.visibility='public' OR s.owner=$1
-          OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
-          OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1)),
+        'listed',server_listed(s,$1),
         'can_manage',(s.owner=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
           OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1 AND role IN ('operator','administrator'))
           OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1 AND administrator)),
@@ -79,10 +79,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
           FROM jobs j WHERE j.server_id=s.id AND j.worker='host' AND j.state IN ('queued','leased','waiting')
             AND j.kind NOT IN ('server.logs','server.files','server.file.read') ORDER BY j.created_at,j.id LIMIT 1))
         || CASE WHEN $2 THEN jsonb_build_object('memory_mib',s.memory_mib,'cpu_millis',s.cpu_millis,'storage_mib',s.storage_mib,'inspection',s.inspection,'runtime_ref',CASE WHEN s.runtime IS NOT NULL THEN concat(s.runtime->>'software',':',s.runtime->>'version',':',s.runtime->>'loader_version') END,'import_state',s.import_state,'delete_job_id',s.delete_job_id) ELSE '{{}}'::jsonb END
-      FROM servers s WHERE s.deleted_at IS NULL AND (s.visibility='public' OR s.owner=$1
-        OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
-        OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
-        OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1))
+      FROM servers s WHERE s.deleted_at IS NULL AND ($2 OR server_enterable(s,$1))
       ORDER BY CASE s.kind WHEN 'official' THEN 0 WHEN 'custom' THEN 1 ELSE 2 END,s.name,s.id
     "#, superseded = crate::server_listing::SUPERSEDED_SQL, starting = crate::hosting::START_IN_PROGRESS_SQL)).bind(actor.id).bind(managed).fetch_all(&app.db).await?;
     if managed {
@@ -98,7 +95,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
 }
 
 pub async fn play(app: &App, actor: &Actor) -> Result<Value> {
-    let servers = servers(app, actor, false).await?;
+    let mut servers = servers(app, actor, false).await?;
     let allowed = |id: Uuid| {
         servers
             .iter()
@@ -132,6 +129,13 @@ pub async fn play(app: &App, actor: &Actor) -> Result<Value> {
         .take(12)
         .collect();
     context.preferred_server_id = preferred_server_id;
+    // Unlisted, so no menu shows them; the game needs the name to tell a player who types it
+    // how to get in.
+    if actor.session_hash.starts_with("game:") {
+        servers.extend(sqlx::query_scalar::<_, Value>(
+            "SELECT jsonb_build_object('id',s.id,'name',s.name,'kind',s.kind,'listed',false,'status',jsonb_build_object('actions',jsonb_build_object('join',jsonb_build_object('allowed',false,'reason','society_link_required')))) FROM servers s WHERE s.deleted_at IS NULL AND s.visibility='society' AND NOT server_enterable(s,$1) ORDER BY s.name,s.id"
+        ).bind(actor.id).fetch_all(&app.db).await?);
+    }
     Ok(json!({"servers":servers,"play":context,"invitations":invitations,"friends":friends}))
 }
 

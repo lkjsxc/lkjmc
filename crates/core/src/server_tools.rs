@@ -131,6 +131,8 @@ pub fn server_status(server: &Value) -> ServerStatus {
         Some("provisioning")
     } else if game == "running" {
         Some("already_running")
+    } else if server["visibility"] == "closed" {
+        Some("closed")
     } else {
         None
     };

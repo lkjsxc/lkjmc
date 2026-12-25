@@ -9,7 +9,7 @@ pub(crate) mod join_state;
 pub use backup::{control as backup_control, download as backup_download};
 mod host;
 mod identity;
-pub use host::context as host_context;
+pub use host::{context as host_context, host_room};
 pub use identity::{ready as identity_ready, status as identity_status};
 mod projection;
 mod settlement;

@@ -2176,6 +2176,13 @@ export interface MessageParameters {
   "text.the_request_is_malformed": Record<string, never>;
   "text.your_account_is_linked_to_another_discord_account": Record<string, never>;
   "text.that_discord_account_is_linked_to_another_player": Record<string, never>;
+  "text.society_members": Record<string, never>;
+  "text.nobody_kept_only": Record<string, never>;
+  "text.only_for_the_society_link_discord_first": Record<string, never>;
+  "guide.about.society": Record<string, never>;
+  "text.there_is_no_room_for_another_server_now": Record<string, never>;
+  "text.a_backup_is_running_try_again_when_it_is_over": Record<string, never>;
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4354,5 +4361,12 @@ export interface MessageArguments {
   "text.the_request_is_malformed": [];
   "text.your_account_is_linked_to_another_discord_account": [];
   "text.that_discord_account_is_linked_to_another_player": [];
+  "text.society_members": [];
+  "text.nobody_kept_only": [];
+  "text.only_for_the_society_link_discord_first": [];
+  "guide.about.society": [];
+  "text.there_is_no_room_for_another_server_now": [];
+  "text.a_backup_is_running_try_again_when_it_is_over": [];
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

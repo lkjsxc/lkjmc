@@ -12,7 +12,7 @@ import { useApp } from "./App";
 import { message, messageError, t } from "./i18n";
 import { ActionForm, Empty } from "./ui";
 import { JoinDetails } from "./playerViews";
-import { categoryLabel } from "./serverProfile";
+import { categoryLabel, visibilities } from "./serverProfile";
 import { hostingStatus } from "./hostingStatus";
 import { PrivateCache } from "./identity";
 import {
@@ -381,11 +381,14 @@ function General({ server: s }: { server: Data }) {
               label: t("text.visibility"),
               type: "select",
               value: s.visibility,
-              options: [
-                { value: "private", label: t("text.you_and_administrators") },
-                { value: "invite", label: t("text.invited_players") },
-                { value: "public", label: t("text.public") },
-              ],
+              options: Object.entries(visibilities)
+                // The lobby and the official world stay open to everyone.
+                .filter(
+                  ([value]) =>
+                    s.kind === "custom" ||
+                    (value !== "society" && value !== "closed"),
+                )
+                .map(([value, label]) => ({ value, label: t(label) })),
             },
           ]}
           onSubmit={(v) => send("server_configure", { id: s.id, ...v })}

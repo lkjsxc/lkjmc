@@ -119,6 +119,7 @@
   "game.blocked.maintenance": "{0} is under maintenance. Please wait until it is done.",
   "game.blocked.provisioning": "{0} is still being set up. You can join once that is done.",
   "game.blocked.starting": "{0} is starting up. Try again in a moment.",
+  "game.blocked.society": "{0} is only for the Minecraft society. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE here with the code it sends you.",
   "game.blocked.unavailable": "We cannot check on {0} right now. Try again in a moment.",
   "game.blocked.unsupported": "{0} cannot be joined from the lobby. Ask an admin how to join.",
   "game.blocked.unsupported_address": "{0} cannot be joined from the lobby. In Multiplayer, connect to {1}.",

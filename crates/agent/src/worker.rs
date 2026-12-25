@@ -85,6 +85,19 @@ pub struct Worker {
     pub client: Client,
     pub incus: Incus,
     pub store: Store,
+    operating: AtomicBool,
+}
+/// Marks the operations lock as ours for as long as it is held or being taken.
+struct Operating<'a>(&'a AtomicBool);
+impl Drop for Operating<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+pub(crate) struct Operation<'a> {
+    // Released in this order: never held while no longer marked as ours.
+    _lock: File,
+    _ours: Operating<'a>,
 }
 impl Worker {
     pub fn new(config: Config) -> Result<Self> {
@@ -111,6 +124,7 @@ impl Worker {
             client,
             incus,
             store,
+            operating: AtomicBool::new(false),
         })
     }
     pub async fn run(self) -> Result<()> {
@@ -129,6 +143,18 @@ impl Worker {
                 interval.tick().await;
                 if let Err(e) = observer.observe().await {
                     tracing::warn!(error=%e,"Host observation failed");
+                }
+            }
+        });
+        // Of its own, because listing every VM can be slow and readiness must not wait for it.
+        let reporter = worker.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(e) = reporter.report_room().await {
+                    tracing::warn!(error=%e,"Host room was not reported");
                 }
             }
         });
@@ -294,8 +320,94 @@ impl Worker {
             heartbeat.abort();
         }
     }
-    pub(crate) fn lock(&self) -> Result<File> {
-        crate::management::operations_lock(&self.config.operations_lock, !self.config.development)
+    pub(crate) fn lock(&self) -> Result<Operation<'_>> {
+        self.operating.store(true, Ordering::Release);
+        let ours = Operating(&self.operating);
+        let lock = crate::management::operations_lock(
+            &self.config.operations_lock,
+            !self.config.development,
+        )?;
+        Ok(Operation {
+            _lock: lock,
+            _ours: ours,
+        })
+    }
+    /// What `capacity` would still admit, so that Core can decline a request at once instead
+    /// of queueing it. `busy`: a backup or maintenance outside this agent holds the host.
+    pub(crate) async fn room(&self) -> Result<Value> {
+        let mib = u128::from(MIB);
+        let (servers, instances, bindings) = self.tenants().await?;
+        let used = capacity::tenant_usage(
+            &servers,
+            &instances,
+            &bindings.iter().map(|b| b.server_id).collect(),
+            None,
+        )?;
+        let left = |limit: u64, used: u128| u128::from(limit).saturating_sub(used.div_ceil(mib));
+        let memory = left(self.config.max_tenant_memory_mib, used.memory).min(
+            (capacity::available_memory()? / mib)
+                .saturating_sub(self.config.host_memory_reserve_mib.into()),
+        );
+        let address = self
+            .config
+            .addresses
+            .iter()
+            .any(|a| !bindings.iter().any(|b| b.address == *a));
+        let storage = if address {
+            left(self.config.max_tenant_storage_mib, used.storage).min(capacity::pool_room(
+                &self.config.storage_pool_path,
+                self.config.pool_free_reserve_mib,
+            )?)
+        } else {
+            0
+        };
+        // Ours before or after the probe: it may have been released, or taken, in between.
+        let ours = self.operating.load(Ordering::Acquire);
+        let held = crate::management::operations_held(&self.config.operations_lock)?;
+        let ours = ours || self.operating.load(Ordering::Acquire);
+        Ok(json!({
+            "memory_mib":memory as u64,
+            "cpu_millis":u128::from(self.config.max_tenant_cpu).saturating_sub(used.cpu) as u64 * 1000,
+            "storage_mib":storage as u64,
+            "busy":held && !ours,
+        }))
+    }
+    async fn report_room(&self) -> Result<()> {
+        let room = self.room().await?;
+        self.client
+            .request("/internal/v1/host-room", Some(room))
+            .await?;
+        Ok(())
+    }
+    /// The server registry, the tenant VMs and their bindings, each VM verified as ours.
+    async fn tenants(&self) -> Result<(Vec<Value>, Vec<Value>, Vec<Binding>)> {
+        let mut projection = self.client.request("/internal/v1/projection", None).await?;
+        let Value::Array(servers) = projection["servers"].take() else {
+            anyhow::bail!("Missing server registry");
+        };
+        let instances = self
+            .incus
+            .json(
+                &self.config.tenant_project,
+                &["list".into(), "--format=json".into()],
+            )
+            .await?;
+        let Value::Array(instances) = instances else {
+            anyhow::bail!("Missing tenant VM inventory");
+        };
+        let bindings = self.store.all::<Binding>("bindings")?;
+        for instance in &instances {
+            let id: Uuid = instance["expanded_config"]["user.lkjmc.server-id"]
+                .as_str()
+                .context("Unidentified tenant VM; reconcile before allocating")?
+                .parse()?;
+            let binding = bindings
+                .iter()
+                .find(|b| b.server_id == id)
+                .context("Unbound tenant VM; reconcile before allocating")?;
+            self.incus.verify(binding, instance)?;
+        }
+        Ok((servers, instances, bindings))
     }
     async fn execute(&self, job: &Value) -> Result<Value> {
         let _lock = self.lock()?;
@@ -769,42 +881,18 @@ impl Worker {
     }
     async fn capacity(&self, server: &Value, creating: bool) -> Result<()> {
         let requested = Resources::requested(server)?;
-        let mut observed = None;
+        let observed;
         if server["kind"] == "custom" {
-            let projection = self.client.request("/internal/v1/projection", None).await?;
-            let servers = projection["servers"]
-                .as_array()
-                .context("Missing server registry")?;
-            let instances = self
-                .incus
-                .json(
-                    &self.config.tenant_project,
-                    &["list".into(), "--format=json".into()],
-                )
-                .await?;
-            let instances = instances
-                .as_array()
-                .context("Missing tenant VM inventory")?;
-            let bindings = self.store.all::<Binding>("bindings")?;
-            for instance in instances {
-                let id: Uuid = instance["expanded_config"]["user.lkjmc.server-id"]
-                    .as_str()
-                    .context("Unidentified tenant VM; reconcile before allocating")?
-                    .parse()?;
-                let binding = bindings
-                    .iter()
-                    .find(|b| b.server_id == id)
-                    .context("Unbound tenant VM; reconcile before allocating")?;
-                self.incus.verify(binding, instance)?;
-                if instance["expanded_config"]["user.lkjmc.server-id"] == server["id"] {
-                    observed = Some(instance.clone());
-                }
-            }
+            let (servers, instances, bindings) = self.tenants().await?;
+            observed = instances
+                .iter()
+                .find(|i| i["expanded_config"]["user.lkjmc.server-id"] == server["id"])
+                .cloned();
             let usage = capacity::tenant_usage(
-                servers,
-                instances,
+                &servers,
+                &instances,
                 &bindings.iter().map(|b| b.server_id).collect(),
-                server,
+                Some(server),
             )?;
             ensure!(
                 usage.storage <= u128::from(self.config.max_tenant_storage_mib) * u128::from(MIB),
@@ -1041,16 +1129,9 @@ impl Worker {
         if server["runtime"].is_null()
             && let Some(preset) = preset
         {
-            let mut result = Self::status_result(b, "stopped", &json!({"runtime":preset}));
-            result["capabilities"]["bedrock"] = json!(false);
-            return result;
+            return Self::status_result(b, "stopped", &json!({"runtime":preset}));
         }
-        let mut result = Self::status_result(b, "stopped", server);
-        if b.custom {
-            // A newly provisioned VM has no measured shared-proxy grant yet.
-            result["capabilities"]["bedrock"] = json!(false);
-        }
-        result
+        Self::status_result(b, "stopped", server)
     }
     fn status_result(b: &Binding, state: &str, server: &Value) -> Value {
         let mut result =
@@ -1060,13 +1141,6 @@ impl Worker {
                 serde_json::from_value::<crate::server_runtime::Runtime>(server["runtime"].clone())
             {
                 let mut capabilities = runtime.capabilities();
-                // Runtime forwarding cannot verify the shared proxy's translator.
-                // Preserve an operator's measured Bedrock grant for vanilla-compatible
-                // runtimes. New servers remain denied by Core's creation default;
-                // modpacks and invalid descriptors still explicitly revoke the grant.
-                if !runtime.required_client_mods {
-                    capabilities.as_object_mut().unwrap().remove("bedrock");
-                }
                 // Keep mutable owner metadata and the ingress allocation in Core.
                 for key in ["description", "category", "modpack", "direct_address"] {
                     capabilities.as_object_mut().unwrap().remove(key);
@@ -2051,7 +2125,7 @@ mod runtime_state_tests {
         let result = Worker::create_result(&binding, &server, Some(&preset));
         assert_eq!(result["capabilities"]["proxy_join"], true);
         assert_eq!(result["capabilities"]["vanilla_client"], true);
-        assert_eq!(result["capabilities"]["bedrock"], false);
+        assert_eq!(result["capabilities"]["bedrock"], true);
         // Starting an unprovisioned guest or creating a custom jar cannot grant ingress.
         for result in [
             Worker::status_result(&binding, "running", &server),
@@ -2101,7 +2175,7 @@ mod runtime_state_tests {
     }
 
     #[test]
-    fn custom_status_preserves_only_explicit_compatible_bedrock_grants() {
+    fn custom_status_grants_bedrock_exactly_where_the_proxy_can_translate() {
         let binding = Binding {
             server_id: Uuid::nil(),
             project: "test".into(),
@@ -2127,11 +2201,7 @@ mod runtime_state_tests {
                     for (key, value) in result["capabilities"].as_object().unwrap() {
                         merged[key] = value.clone();
                     }
-                    if runtime.required_client_mods {
-                        assert_eq!(merged["bedrock"], false);
-                    } else {
-                        assert_eq!(merged.get("bedrock"), before.get("bedrock"));
-                    }
+                    assert_eq!(merged["bedrock"], !runtime.required_client_mods);
                 }
             }
         }

@@ -71,6 +71,19 @@ pub(crate) fn operations_lock(path: &Path, production: bool) -> Result<File> {
     Ok(file)
 }
 
+/// Whether someone holds the operations lock now. The probe is shared and lasts microseconds.
+pub(crate) fn operations_held(path: &Path) -> Result<bool> {
+    let file = OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW)
+        .open(path)?;
+    match file.try_lock_shared() {
+        Ok(()) => Ok(false),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+    }
+}
+
 async fn output(binary: &str, args: &[&str]) -> Result<String> {
     let out = Command::new(binary).args(args).output().await?;
     ensure!(

@@ -2,12 +2,13 @@
 
 The Society's bot acts for a member who linked their own Discord user to lkjmc.
 Core decides which account that is. Its credential role is `society`, and it
-opens only these five calls. Each is a `POST` with a JSON body.
+opens only these six calls. Each is a `POST` with a JSON body.
 
 | Path under `/internal/v1/society/` | Body | Answer |
 | --- | --- | --- |
 | `link/start` | `discord_id`, `discord_username` | `code`, `expires_at` |
 | `link/end` | `discord_id` | `linked: false` |
+| `links` | nothing: `{}` | `discord_ids`, everyone linked now |
 | `view` | `discord_id` | `linked`, `name`, `servers`, `create` |
 | `command` | `discord_id`, `request_id`, `command` | `request_id`, `result` |
 | `job` | `discord_id`, `id` | `id`, `kind`, `server_id`, `state`, `error` |
@@ -26,6 +27,28 @@ old link ends, and the same code then works. `/lkjmc discord unlink` and
 Unlinking deletes the link at once. lkjmc keeps the answers to the bot's commands,
 with the Discord ID, for 30 days, and an unused code until it expires. After that
 nothing in the live database names the Discord user; backups made before then still do.
+
+A link also opens the servers whose visibility is `society`: they are listed for
+linked players, and anyone else who names one is told to get a code. So the bot
+gives a code only to a verified member of the Society's Discord, calls `link/end`
+when one leaves, and regularly compares `links` with the Discord members to catch
+what it missed. If it cannot read the members, it ends no link.
+
+While the link lasts, the account may create at least what trust rank 3, named
+Society, allows. Nobody has to give the rank. A larger rank stays, and an allowance
+an administrator set for that account decides alone. `rank_configure` on rank 3
+changes it for everyone; zeros turn it off.
+
+When a link ends, a player inside a `society` server is disconnected within about
+10 seconds and told how to link again. Servers they own are kept and can still be
+joined while they run, but not started without another allowance.
+
+## Joining
+
+Every server is reached through the lobby: connect to `view.address` (also given while
+`linked` is false), then type the
+server's `join` text there. `join` is `null` for a server that needs its own address.
+An invited player accepts the invitation first. A sleeping server wakes on joining.
 
 ## Commands
 
@@ -57,6 +80,8 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | `not_linked` | no link, or the account may not use lkjmc |
 | `not_your_server` | the member does not run this server |
 | `no_allowance` | creating would exceed the hosting allowance |
+| `host_full` | the host has too little memory, cores or disk left now; try later |
+| `host_busy` | a backup or host maintenance is running; try again when it is over |
 | `version_unavailable` | that `runtime_ref` is not offered |
 | `player_not_found`, `player_ambiguous` | the invite target matches nobody, or two accounts |
 | `player_unavailable` | this member cannot invite that player |
@@ -66,4 +91,10 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | `conflict` | already done, another operation is running, or a reused `request_id` |
 | `rate_limited`, `unavailable`, `internal_error` | try again later |
 
-`view.create.refusal` is `null`, `no_allowance` or `no_versions`.
+`view.create.refusal` is `null`, `no_allowance`, `host_full`, `host_busy` or `no_versions`.
+
+The host agent reports its room about every 15 seconds, by the same rules it
+applies before it creates or starts a server. Every create and start in lkjmc is
+declined by it, not only the bot's, and nothing is stored: the same `request_id`
+can be sent again. Without a report from the last 2 minutes that is newer than the last stop, and when two requests
+take the same room at once, a request is queued instead and its job waits.

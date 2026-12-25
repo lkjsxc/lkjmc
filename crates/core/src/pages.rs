@@ -200,7 +200,7 @@ pub async fn server(
     Query(query): Query<PageQuery>,
 ) -> Result<Json<Value>> {
     let id = if target == "official" {
-        sqlx::query_scalar::<_,Uuid>("SELECT id FROM servers WHERE kind='official' AND (visibility='public' OR owner=$1 OR EXISTS(SELECT 1 FROM server_members WHERE server_id=servers.id AND account_id=$1) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=servers.community_id AND account_id=$1) OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)) ORDER BY created_at,id LIMIT 1").bind(actor.id).fetch_optional(&app.db).await?.ok_or_else(Error::missing)?
+        sqlx::query_scalar::<_,Uuid>("SELECT s.id FROM servers s WHERE s.kind='official' AND server_enterable(s,$1) ORDER BY s.created_at,s.id LIMIT 1").bind(actor.id).fetch_optional(&app.db).await?.ok_or_else(Error::missing)?
     } else {
         target.parse().map_err(|_| Error::missing())?
     };

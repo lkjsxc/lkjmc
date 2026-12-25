@@ -21,7 +21,7 @@ const sections: [string, MessageId, MessageId[]][] = [
   ],
   ["host", "guide.host.title", ["guide.host.what"]],
   ["help", "guide.help.title", ["guide.help.commands", "guide.help.language"]],
-  ["about", "guide.about.title", ["guide.about.who"]],
+  ["about", "guide.about.title", ["guide.about.who", "guide.about.society"]],
 ];
 
 /** The guide, readable before signing in: how to get in, how to get around and,

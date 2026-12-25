@@ -178,6 +178,35 @@ public final class MessagesTest {
     equal("here", Directory.parse(json(paper), "java", "1.21.4", "p").state());
     equal("too_old", Directory.parse(json(paper), "java", "1.20.4", null).state());
     equal("asleep", Directory.parse(json(paper), "bedrock", null, null).state());
+    // A Society world is known by name only: never in a list, but naming it says how to get in.
+    var society =
+        Directory.parse(
+            json(
+                "{\"id\":\"s\",\"name\":\"Circle\",\"kind\":\"custom\",\"listed\":false,\"status\":{\"actions\":{\"join\":{\"allowed\":false,\"reason\":\"society_link_required\"}}}}"),
+            "java",
+            "1.21.4",
+            null);
+    equal("society", society.state());
+    if (society.joinable() || !Directory.shown(java.util.List.of(society), null, false).entries().isEmpty())
+      throw new AssertionError("An unlinked player must not be offered a Society world");
+    // Its name never gets in the way of a world the player does see.
+    var shown =
+        Directory.parse(
+            json("{\"id\":\"c\",\"name\":\"Circle club\",\"kind\":\"custom\",\"listed\":true}"),
+            "java",
+            "1.21.4",
+            null);
+    var both = java.util.List.of(society, shown);
+    equal("c", Directory.find("circ", both).found().id());
+    equal("s", Directory.find("circle", both).found().id());
+    equal(
+        "AMBIGUOUS",
+        Directory.find("circ", java.util.List.of(society, society)).kind().name());
+    for (boolean bedrock : new boolean[] {false, true}) {
+      String how = DirectoryText.blocked("ja", society, bedrock, null);
+      if (!how.contains("Circle") || !how.contains("/lkjmc discord"))
+        throw new AssertionError("Says how to get in: " + how);
+    }
     String neo =
         "{\"id\":\"n\",\"name\":\"Sky\",\"version\":\"1.21.1\",\"observed\":\"running\",\"players\":3,"
             + "\"capabilities\":{\"proxy_join\":false},"

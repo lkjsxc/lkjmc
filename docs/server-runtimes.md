@@ -53,7 +53,12 @@ The initial state is `queued`. The host checks the snapshot against its catalogu
 before provisioning. A successful create leaves the game stopped.
 Read `server.runtime_ref` from
 `GET /api/v1/servers/{id}?section=manage-overview` to confirm the saved selection.
-`server_configure` edits name and visibility. `server_runtime_metadata` edits
+`server_configure` edits name and visibility. A server is listed for, and entered by:
+`public` everyone; `society` its owner and players who linked Discord through the
+Society's bot, whoever invited them; `invite` and `private` its owner, members and
+community; `closed` nobody, its owner included. lkjmc administrators can also enter
+all but `closed`, which cannot be started either. The lobby and the official world
+cannot be `society` or `closed`. The rule is the SQL function `server_listed`. `server_runtime_metadata` edits
 listing metadata and idle timeout. [Server settings](server-import.md#editing-settings-after-import)
 cover revisioned properties, configuration files and JVM flags applied on start.
 All three preserve the selected runtime.
@@ -243,10 +248,11 @@ expose the private backend address or the artifact descriptor.
 Paper, Purpur and Folia use modern Velocity forwarding. Server-only Fabric has
 online-mode enabled and a pinned FabricProxy-Lite component; bootstrap supplies
 its protected forwarding configuration. Both paths advertise proxy/vanilla
-capability after provisioning. Descriptor-based runtimes advertise no Bedrock
-capability: forwarding does not translate Geyser's Java protocol, and these
-presets provision no verified pinned translator. Existing verified legacy ingress
-flags survive ordinary starts, stops and restores. Forge/NeoForge and client-modded Fabric advertise no proxy or
+capability after provisioning. They also advertise `bedrock` and
+`protocol_translation`: the shared proxy's pinned Geyser and Via translate Bedrock
+and other Java versions for every server behind it, and the proxy asks Via for the
+exact path before connecting. An existing server gets both at its next start or
+stop. Ingress flags of servers without a descriptor survive ordinary starts, stops and restores. Forge/NeoForge and client-modded Fabric advertise no proxy or
 Bedrock capability and retain online-mode authentication in the backend.
 Managed direct backends enable `accepts-transfers` for Java 1.20.5+ transfer
 connections; older runtimes ignore the property.
@@ -266,7 +272,7 @@ when ready; a login socket is not held for ten minutes. Ready handshakes, includ
 Forge/NeoForge host-string markers, are passed byte-for-byte to the backend and
 subsequent traffic is an L4 relay. Backend online-mode and its native whitelist
 perform client authentication. Unauthenticated direct ingress is enabled only for
-public lkjmc servers; private/invite visibility, maintenance and inspection fail
+public lkjmc servers; every other visibility, maintenance and inspection fail
 closed. A native whitelist may further restrict a public direct server. Direct
 connections do not establish Velocity sessions or official progression receipts.
 

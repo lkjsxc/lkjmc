@@ -169,6 +169,23 @@ pub async fn link_end(
     Ok(Json(json!({"linked":false})))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Links {}
+/// The Discord users linked now, so that the bot can end the links of those who left the Society.
+pub async fn links(
+    State(app): State<App>,
+    service: Service,
+    Body(Links {}): Body<Links>,
+) -> Result<Json<Value>> {
+    service.require("society")?;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT discord_id FROM discord_links ORDER BY linked_at,discord_id")
+            .fetch_all(&app.db)
+            .await?;
+    Ok(Json(json!({"discord_ids":ids})))
+}
+
 /// Offered here: ready-made servers that a player can join with an unmodified game.
 fn offered(app: &App) -> Vec<Value> {
     app.presets
@@ -193,7 +210,9 @@ pub async fn view(
     service.require("society")?;
     let mut db = app.db.acquire().await?;
     let Some(account) = linked(&mut db, &request.discord_id).await? else {
-        return Ok(Json(json!({"linked":false})));
+        return Ok(Json(
+            json!({"linked":false,"address":app.config.public_game_address()}),
+        ));
     };
     let actor = member(account);
     let mut runs = Vec::new();
@@ -208,12 +227,13 @@ pub async fn view(
     }
     let row = sqlx::query("SELECT h.server_count,h.memory_mib,h.cpu_millis,h.storage_mib,(SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used,(SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used_storage,p.name FROM effective_hosting_allowances h JOIN principals p ON p.id=h.account_id WHERE h.account_id=$1")
         .bind(account).fetch_one(&mut *db).await?;
+    let room = crate::hosting::room(&mut db).await?;
     drop(db);
     let count = i64::from(row.get::<i32, _>("server_count"));
     let used: i64 = row.get("used");
     let free: i64 = row.get::<i64, _>("storage_mib") - row.get::<i64, _>("used_storage");
     // Only what would really be accepted, so that nobody picks a version and is then refused.
-    let versions: Vec<Value> = offered(&app)
+    let mut versions: Vec<Value> = offered(&app)
         .into_iter()
         .filter(|v| {
             used < count
@@ -222,25 +242,47 @@ pub async fn view(
                 && v["storage_mib"].as_i64() <= Some(free)
         })
         .collect();
+    let mut full = None;
+    if let Some(room) = room {
+        let need = |v: &Value, key: &str| v[key].as_i64().unwrap_or(i64::MAX);
+        versions.retain(|v| {
+            let refusal = room.refusal(
+                need(v, "memory_mib"),
+                need(v, "cpu_millis"),
+                need(v, "storage_mib"),
+            );
+            full = full.or(refusal);
+            refusal.is_none()
+        });
+    }
     let refusal = if !versions.is_empty() {
         Value::Null
+    } else if let Some(code) = full {
+        json!(code)
     } else if offered(&app).is_empty() {
         json!("no_versions")
     } else {
         json!("no_allowance")
     };
-    let servers: Vec<Value> = crate::player_views::servers(&app, &actor, false)
-        .await?
+    let mut listed = crate::player_views::servers(&app, &actor, false).await?;
+    listed.retain(|s| s["kind"] != "lobby" && s["listed"] == true);
+    let name = |s: &Value| s["name"].as_str().unwrap_or_default().to_lowercase();
+    let names: Vec<String> = listed.iter().map(name).collect();
+    let servers: Vec<Value> = listed
         .into_iter()
-        .filter(|s| s["kind"] != "lobby" && s["listed"] == true)
         .map(|s| {
             let id = s["id"].as_str().unwrap_or_default().to_string();
-            json!({"id":id,"name":s["name"],"version":s["version"],"state":s["observed"],"players":s["players"],
+            // What to type in the lobby. Two servers with one name need their IDs.
+            let join = (s["listing"]["connection_mode"] == "proxy").then(|| {
+                let twice = names.iter().filter(|n| **n == name(&s)).count() > 1;
+                format!("/join {}", if twice { &id } else { s["name"].as_str().unwrap_or(&id) })
+            });
+            json!({"id":id,"name":s["name"],"version":s["version"],"state":s["observed"],"players":s["players"],"join":join,
             "can_start_stop":runs[0].contains(&id),"can_invite":runs[1].contains(&id)})
         })
         .collect();
     Ok(Json(
-        json!({"linked":true,"name":row.get::<String,_>("name"),"servers":servers,
+        json!({"linked":true,"name":row.get::<String,_>("name"),"address":app.config.public_game_address(),"servers":servers,
         "create":{"allowed":refusal.is_null(),"refusal":refusal,"used":used,"limit":count,"versions":versions}}),
     ))
 }

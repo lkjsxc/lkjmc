@@ -2173,5 +2173,12 @@
   "text.more_than_one_player_has_used_that_name": "その名前を使ったことのある人が複数います。",
   "text.the_request_is_malformed": "リクエストの形式が正しくありません。",
   "text.your_account_is_linked_to_another_discord_account": "別のDiscordアカウントと連携済みです。先に /lkjmc discord unlink で解除してください。",
-  "text.that_discord_account_is_linked_to_another_player": "そのDiscordアカウントは別のプレイヤーと連携済みです。先にその連携を解除してください。"
+  "text.that_discord_account_is_linked_to_another_player": "そのDiscordアカウントは別のプレイヤーと連携済みです。先にその連携を解除してください。",
+  "text.society_members": "サークルのメンバー（Discord連携済み）",
+  "text.nobody_kept_only": "だれも入れない（保存だけ）",
+  "text.only_for_the_society_link_discord_first": "このサーバーはマイクラサークルのメンバー専用です。サークルのDiscordでbotにメンションして「認証」と送り、届いたコードをゲーム内で /lkjmc discord コード と入力してください。",
+  "guide.about.society": "サークルのメンバーは、サークル専用のワールドにも入れます。サークルのDiscordでbotにメンションして「認証」と送り、届いたコードをゲーム内で /lkjmc discord コード と入力してください。",
+  "text.there_is_no_room_for_another_server_now": "いまは空きが足りないため、サーバーの作成や起動はできません。時間をおいて、もう一度試してください。",
+  "text.a_backup_is_running_try_again_when_it_is_over": "いまはバックアップかメンテナンスの作業中のため、サーバーの作成や起動はできません。終わってから、もう一度試してください。",
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": "このサーバーは、だれも参加できない設定です。起動する前に、参加できる人を選んでください。"
 }

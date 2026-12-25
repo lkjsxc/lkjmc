@@ -54,12 +54,20 @@ pub(crate) async fn join_start_in_progress(db: &mut PgConnection, id: Uuid) -> R
     .await?)
 }
 pub async fn can_remain(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()> {
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")
-        .bind(id).bind(actor).fetch_one(db).await?;
-    if !allowed {
-        return Err(Error::forbidden());
+    let server = sqlx::query("SELECT server_enterable(s,$2) AS allowed,s.visibility='society' AS society FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL")
+        .bind(id).bind(actor).fetch_optional(db).await?.ok_or_else(Error::forbidden)?;
+    if server.get::<bool, _>("allowed") {
+        return Ok(());
     }
-    Ok(())
+    // Say what to do instead of only refusing: anyone in the Society can get in.
+    Err(if server.get::<bool, _>("society") {
+        Error {
+            message: "text.only_for_the_society_link_discord_first".into(),
+            ..Error::forbidden()
+        }
+    } else {
+        Error::forbidden()
+    })
 }
 pub async fn wake(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<Value> {
     wake_request(db, actor, id, false).await
@@ -78,6 +86,14 @@ async fn wake_request(
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(Error::missing)?;
+    // The host checks this again. Refused only there, the request would keep its allowance.
+    if row.get::<String, _>("visibility") == "closed" {
+        server_permission(db, actor, id, false).await?;
+        return Err(Error::conflict(
+            "text.nobody_can_join_this_server_choose_who_can_before_starting",
+        ));
+    }
+    can_remain(db, actor, id).await?;
     let inspection: Option<Value> = row.get("inspection");
     if inspection.is_some() {
         server_permission(db, actor, id, true).await?;
@@ -112,6 +128,20 @@ async fn wake_request(
         return Ok(json!({"job_id":job_id,"state":"waiting"}));
     }
     reserve_capacity(db, id).await?;
+    // The official servers keep their own reserve. One already meant to run, or whose files were
+    // just open, is in the host's report already.
+    if row.get::<String, _>("kind") == "custom"
+        && row.get::<String, _>("desired") != "running"
+        && inspection.is_none()
+    {
+        room_for(
+            db,
+            row.get::<i32, _>("memory_mib").into(),
+            row.get::<i32, _>("cpu_millis").into(),
+            0,
+        )
+        .await?;
+    }
     if observed == "unprovisioned" {
         return Err(Error::conflict("text.server_creation_has_not_finished"));
     }
@@ -128,6 +158,47 @@ async fn wake_request(
         json!({"server_id":id,"automatic":automatic}),
     )
     .await
+}
+/// What the host last said it can still take. Core never works this out from its own records.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Room {
+    memory_mib: i64,
+    cpu_millis: i64,
+    storage_mib: i64,
+    busy: bool,
+}
+impl Room {
+    pub(crate) fn refusal(&self, memory: i64, cpu: i64, storage: i64) -> Option<&'static str> {
+        if self.busy {
+            Some("host_busy")
+        } else if memory > self.memory_mib || cpu > self.cpu_millis || storage > self.storage_mib {
+            Some("host_full")
+        } else {
+            None
+        }
+    }
+}
+/// None without a report that is recent and newer than the last stop or deletion, whose room it
+/// would miss: the request is then queued, and the host decides.
+pub(crate) async fn room(db: &mut PgConnection) -> Result<Option<Room>> {
+    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.stop','server.delete') AND updated_at>observed_at) ORDER BY observed_at DESC LIMIT 1")
+        .fetch_optional(db).await?)
+}
+async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) -> Result<()> {
+    let refusal = room(db)
+        .await?
+        .and_then(|r| r.refusal(memory, cpu, storage));
+    match refusal {
+        None => Ok(()),
+        Some(code) => Err(Error {
+            code,
+            ..Error::conflict(if code == "host_busy" {
+                "text.a_backup_is_running_try_again_when_it_is_over"
+            } else {
+                "text.there_is_no_room_for_another_server_now"
+            })
+        }),
+    }
 }
 /// Running games and admitted file guests share the same owner resource allowance.
 pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<()> {
@@ -161,7 +232,7 @@ pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<
     Ok(())
 }
 fn visibility(s: &str) -> Result<()> {
-    if !matches!(s, "public" | "invite" | "private") {
+    if !matches!(s, "public" | "society" | "invite" | "private" | "closed") {
         return Err(Error::invalid("text.the_visibility_setting_is_invalid"));
     }
     Ok(())
@@ -249,6 +320,7 @@ pub async fn command(
                     "text.this_exceeds_your_server_creation_allowance_ask_an_admi_34c36ec796",
                 ));
             }
+            room_for(db, (*memory_mib).into(), (*cpu_millis).into(), *storage_mib).await?;
             // Starting settings are an ordinary first revision: the first start
             // applies them before Minecraft generates the world (seed, mode).
             let (settings, settings_revision) = match settings {
@@ -475,12 +547,16 @@ pub async fn command(
         } => {
             server_permission(db, me, *id, true).await?;
             visibility(v)?;
-            sqlx::query("UPDATE servers SET name=$2,visibility=$3 WHERE id=$1")
+            // Everyone passes through the lobby, and the official world is for everyone.
+            let changed = sqlx::query("UPDATE servers SET name=$2,visibility=$3 WHERE id=$1 AND (kind='custom' OR $3 NOT IN ('society','closed'))")
                 .bind(id)
                 .bind(label(name, 64)?)
                 .bind(v)
                 .execute(db)
                 .await?;
+            if changed.rows_affected() == 0 {
+                return Err(Error::invalid("text.the_visibility_setting_is_invalid"));
+            }
             Ok(json!({"updated":true}))
         }
         ServerMember { id, member, role } => {

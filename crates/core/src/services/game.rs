@@ -564,7 +564,8 @@ pub async fn game_view(
         id: request.account_id,
         admin,
         csrf: String::new(),
-        session_hash: String::new(),
+        // As in `game_command`: this request comes from the game, not the website.
+        session_hash: format!("game:{}", request.session_id),
     };
     match request.view.as_str() {
         "me" => crate::queries::me(State(app), actor).await,

@@ -689,6 +689,9 @@ public final class LkjmcProxy {
         Notices.tabHeader(), Notices.tabFooter(language, place));
   }
 
+  /** The Discord link ended while the player was inside a server of the Society. */
+  private static final String SOCIETY_ONLY = "text.only_for_the_society_link_discord_first";
+
   private void heartbeatAll() {
     for (Session session : sessions.values())
       if (session.heartbeat.compareAndSet(false, true))
@@ -717,9 +720,12 @@ public final class LkjmcProxy {
                 if (e instanceof CoreClient.CoreFailure f && (f.status == 403 || f.status == 409)
                     || System.nanoTime() - session.lastGood > TimeUnit.SECONDS.toNanos(30))
                   session.player.disconnect(
-                      screen(
-                          session.player,
-                          "text.your_identity_could_not_be_refreshed_reconnect_after_saving"));
+                      e instanceof CoreClient.CoreFailure f
+                              && f.systemMessage.id().equals(SOCIETY_ONLY)
+                          ? screen(session.player, f.systemMessage)
+                          : screen(
+                              session.player,
+                              "text.your_identity_could_not_be_refreshed_reconnect_after_saving"));
               } finally {
                 session.heartbeat.set(false);
               }
@@ -837,10 +843,6 @@ public final class LkjmcProxy {
     return s.worlds;
   }
 
-  private static List<Choices.Choice> choices(List<Directory.Entry> worlds) {
-    return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
-  }
-
   private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play", "guide");
 
   /**
@@ -946,7 +948,7 @@ public final class LkjmcProxy {
               if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
               // Closed worlds stay: naming one is how a player learns why it is closed.
               else all = all.stream().filter(Directory.Entry::listed).toList();
-              out.addAll(Choices.complete(args, choices(all), 20));
+              out.addAll(Choices.complete(args, Directory.choices(all), 20));
             } catch (Exception ignored) {
               // Completion is a convenience; the command itself reports real errors.
             }
@@ -975,7 +977,7 @@ public final class LkjmcProxy {
               return;
             }
             List<Directory.Entry> all = worlds(s, true);
-            Choices.Match match = Choices.resolve(query, choices(all));
+            Choices.Match match = Directory.find(query, all);
             switch (match.kind()) {
               case NONE -> tellId(player, Tone.WARN, "game.go.unknown", query);
               case AMBIGUOUS ->
@@ -1068,7 +1070,7 @@ public final class LkjmcProxy {
               return;
             }
             List<Directory.Entry> all = worlds(s, true);
-            Choices.Match match = Choices.resolve(query, choices(all));
+            Choices.Match match = Directory.find(query, all);
             if (match.kind() == Choices.Match.Kind.NONE) {
               tellId(player, Tone.WARN, "game.go.unknown", query);
               return;

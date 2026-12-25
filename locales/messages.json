@@ -9017,5 +9017,33 @@
   "text.that_discord_account_is_linked_to_another_player": {
     "source": "That Discord account is already linked to another player. End that link first.",
     "params": []
+  },
+  "text.society_members": {
+    "source": "Society members (linked Discord)",
+    "params": []
+  },
+  "text.nobody_kept_only": {
+    "source": "Nobody (kept, not open)",
+    "params": []
+  },
+  "text.only_for_the_society_link_discord_first": {
+    "source": "This server is only for the Minecraft society. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
+    "params": []
+  },
+  "guide.about.society": {
+    "source": "Members of the society can also enter the society's own worlds. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
+    "params": []
+  },
+  "text.there_is_no_room_for_another_server_now": {
+    "source": "There is not enough room for another server right now, so nothing was created or started. Try again later.",
+    "params": []
+  },
+  "text.a_backup_is_running_try_again_when_it_is_over": {
+    "source": "A backup or maintenance is running, so servers cannot be created or started right now. Try again when it is over.",
+    "params": []
+  },
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": {
+    "source": "Nobody can join this server. Choose who can join before starting it.",
+    "params": []
   }
 }
