@@ -33,8 +33,10 @@ impl Store {
             metadata.is_file() && metadata.nlink() == 1 && metadata.mode() & 0o077 == 0,
             "Unsafe agent state lock"
         );
-        lock.try_lock()
-            .map_err(|_| anyhow::anyhow!("Another agent owns this state directory"))?;
+        ensure!(
+            crate::management::free_soon(|| lock.try_lock().is_ok()),
+            "Another agent owns this state directory"
+        );
         for p in [
             "bindings",
             "inspections",

@@ -45,6 +45,18 @@ pub(crate) fn secure(path: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Tries a lock for a tenth of a second. A child process shares every open lock from its
+/// fork until its exec, so a lock this agent has just released can look taken for a moment.
+pub(crate) fn free_soon(mut acquire: impl FnMut() -> bool) -> bool {
+    for _ in 0..20 {
+        if acquire() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    acquire()
+}
+
 pub(crate) fn operations_lock(path: &Path, production: bool) -> Result<File> {
     // File::try_lock uses flock on this Linux target, matching manage.py.
     // The existing lock must never be replaced or followed through a symlink.
@@ -66,8 +78,10 @@ pub(crate) fn operations_lock(path: &Path, production: bool) -> Result<File> {
         );
         secure(path)?;
     }
-    file.try_lock()
-        .map_err(|_| anyhow::anyhow!("別のホスト保守が進行中です。完了を待っています。"))?;
+    ensure!(
+        free_soon(|| file.try_lock().is_ok()),
+        "別のホスト保守が進行中です。完了を待っています。"
+    );
     Ok(file)
 }
 
@@ -77,11 +91,16 @@ pub(crate) fn operations_held(path: &Path) -> Result<bool> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(path)?;
-    match file.try_lock_shared() {
-        Ok(()) => Ok(false),
-        Err(std::fs::TryLockError::WouldBlock) => Ok(true),
-        Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
-    }
+    let mut held = Ok(true);
+    free_soon(|| {
+        held = match file.try_lock_shared() {
+            Ok(()) => Ok(false),
+            Err(std::fs::TryLockError::WouldBlock) => Ok(true),
+            Err(std::fs::TryLockError::Error(error)) => Err(error.into()),
+        };
+        !matches!(held, Ok(true))
+    });
+    held
 }
 
 async fn output(binary: &str, args: &[&str]) -> Result<String> {
