@@ -2145,8 +2145,8 @@ export interface MessageParameters {
   "guide.back": Record<string, never>;
   "guide.about.title": Record<string, never>;
   "guide.about.who": Record<string, never>;
-  "guide.about.editions": Record<string, never>;
   "guide.join.title": Record<string, never>;
+  "guide.join.editions": Record<string, never>;
   "guide.join.java": Record<string, never>;
   "guide.join.bedrock": Record<string, never>;
   "guide.worlds.title": Record<string, never>;
@@ -4316,8 +4316,8 @@ export interface MessageArguments {
   "guide.back": [];
   "guide.about.title": [];
   "guide.about.who": [];
-  "guide.about.editions": [];
   "guide.join.title": [];
+  "guide.join.editions": [];
   "guide.join.java": [];
   "guide.join.bedrock": [];
   "guide.worlds.title": [];

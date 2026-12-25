@@ -3,17 +3,17 @@ package com.lkjsxc.lkjmc.common;
 import java.util.*;
 
 /**
- * The player's guide: a few short pages that say whose server this is, what the worlds are and how
- * to get around. The Paper adapter opens it as a book; everywhere else it is chat lines, so the
- * words are decided once here.
+ * The player's guide: a few short pages that say how to pick a world, what the worlds are, how to
+ * get around and, last, whose server this is. The Paper adapter opens it as a book; everywhere else
+ * it is chat lines, so the words are decided once here.
  */
 public final class Guide {
   /** One page: a heading, plain sentences, and the commands it mentions (each can be clicked). */
   public record Page(String title, List<String> lines, List<String> commands) {}
 
-  private static final List<String> PAGES = List.of("about", "worlds", "smp", "friends", "help");
+  private static final List<String> PAGES = List.of("worlds", "smp", "friends", "help", "about");
   /** For a world without the lkjmc adapter, where the menu and the people commands do not exist. */
-  private static final List<String> PLAIN_PAGES = List.of("about", "worlds", "smp", "lobby");
+  private static final List<String> PLAIN_PAGES = List.of("worlds", "smp", "lobby", "about");
   private static final Map<String, List<String>> COMMANDS =
       Map.of(
           "about", List.of(),

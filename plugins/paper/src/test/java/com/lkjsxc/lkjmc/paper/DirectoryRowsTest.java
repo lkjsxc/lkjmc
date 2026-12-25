@@ -167,6 +167,12 @@ public final class DirectoryRowsTest {
     // The lobby: five lines the very first time, one after that, and only what works here.
     for (String language : List.of("ja", "en")) {
       check(GameText.greeting(language, true).size() == 5, "first greeting");
+      // Practical help first; whose server this is comes at the end of the guide.
+      String about = com.lkjsxc.lkjmc.common.Messages.text(language, "game.guide.about.title");
+      for (boolean adapter : new boolean[] {true, false}) {
+        var pages = com.lkjsxc.lkjmc.common.Guide.pages(language, adapter);
+        check(pages.get(pages.size() - 1).title().equals(about), "about is the last guide page");
+      }
       List<String> back = GameText.greeting(language, false);
       check(back.size() == 1 && back.get(0).contains("/worlds"), "returning greeting");
       check(GameText.helpText(language, false).stream().noneMatch(l -> l.contains("/home")), "lobby help");

@@ -182,7 +182,7 @@
   "game.dir.hidden_closed": "Other worlds you cannot join: {0}. /go and the name says why.",
   "game.dir.hidden_modded": "Worlds that need mods: {0}. The Worlds page on the web shows how to join.",
   "game.guide.title": "Guide",
-  "game.guide.hint": "What this server is and how to play",
+  "game.guide.hint": "How to choose a world and play",
   "game.guide.about.title": "About this server",
   "game.guide.about.text": "lkjmc is a Minecraft server run by lkjsxc.\nAlso the official server of the ZEN University Minecraft society.\nJava and Bedrock players share it.",
   "game.guide.worlds.title": "Choosing a world",

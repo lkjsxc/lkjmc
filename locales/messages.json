@@ -8864,7 +8864,7 @@
     "params": []
   },
   "guide.description": {
-    "source": "What this server is and how to play here",
+    "source": "How to join and how to play here",
     "params": []
   },
   "guide.link": {
@@ -8872,7 +8872,7 @@
     "params": []
   },
   "guide.link_hint": {
-    "source": "What this server is, how to join and how to play",
+    "source": "How to join, choose a world and play",
     "params": []
   },
   "guide.back": {
@@ -8887,12 +8887,12 @@
     "source": "lkjmc is a Minecraft server run by lkjsxc. It is also the official server of the ZEN University Minecraft society.",
     "params": []
   },
-  "guide.about.editions": {
-    "source": "Java Edition and Bedrock Edition players share it.",
-    "params": []
-  },
   "guide.join.title": {
     "source": "Joining",
+    "params": []
+  },
+  "guide.join.editions": {
+    "source": "Java Edition and Bedrock Edition players can play together.",
     "params": []
   },
   "guide.join.java": {

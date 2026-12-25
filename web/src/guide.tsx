@@ -3,8 +3,11 @@ import { bedrockEndpoint } from "./serverProfile";
 import { CopyAddress } from "./ui";
 
 const sections: [string, MessageId, MessageId[]][] = [
-  ["about", "guide.about.title", ["guide.about.who", "guide.about.editions"]],
-  ["join", "guide.join.title", ["guide.join.java", "guide.join.bedrock"]],
+  [
+    "join",
+    "guide.join.title",
+    ["guide.join.editions", "guide.join.java", "guide.join.bedrock"],
+  ],
   [
     "worlds",
     "guide.worlds.title",
@@ -18,10 +21,11 @@ const sections: [string, MessageId, MessageId[]][] = [
   ],
   ["host", "guide.host.title", ["guide.host.what"]],
   ["help", "guide.help.title", ["guide.help.commands", "guide.help.language"]],
+  ["about", "guide.about.title", ["guide.about.who"]],
 ];
 
-/** The guide, readable before signing in: whose server this is, how to get in
- * and how to get around. The game has a shorter one under /guide. */
+/** The guide, readable before signing in: how to get in, how to get around and,
+ * last, whose server this is. The game has a shorter one under /guide. */
 export function Guide({ address }: { address?: string | null }) {
   return (
     <article className="guide">
