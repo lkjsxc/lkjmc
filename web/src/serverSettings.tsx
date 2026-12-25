@@ -381,10 +381,14 @@ function General({ server: s }: { server: Data }) {
               label: t("text.visibility"),
               type: "select",
               value: s.visibility,
-              options: Object.entries(visibilities).map(([value, label]) => ({
-                value,
-                label: t(label),
-              })),
+              options: Object.entries(visibilities)
+                // The lobby and the official world stay open to everyone.
+                .filter(
+                  ([value]) =>
+                    s.kind === "custom" ||
+                    (value !== "society" && value !== "closed"),
+                )
+                .map(([value, label]) => ({ value, label: t(label) })),
             },
           ]}
           onSubmit={(v) => send("server_configure", { id: s.id, ...v })}

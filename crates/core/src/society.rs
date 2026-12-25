@@ -210,7 +210,9 @@ pub async fn view(
     service.require("society")?;
     let mut db = app.db.acquire().await?;
     let Some(account) = linked(&mut db, &request.discord_id).await? else {
-        return Ok(Json(json!({"linked":false})));
+        return Ok(Json(
+            json!({"linked":false,"address":app.config.public_game_address()}),
+        ));
     };
     let actor = member(account);
     let mut runs = Vec::new();

@@ -265,6 +265,14 @@ async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
     sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1").bind(asleep).execute(&app.db).await.unwrap();
     let start = || society_command(MEMBER, json!({"type":"server_start","id":asleep}));
     assert_eq!(society(&app, "command", start()).await.1["error"]["code"], "host_busy");
+    // A report from before a server stopped does not know the room that stop gave back.
+    room(1024, false).await;
+    assert_eq!(society(&app, "command", start()).await.1["error"]["code"], "host_full");
+    sqlx::query("INSERT INTO jobs(id,actor,worker,kind,payload,state) VALUES($1,$2,'host','server.stop','{}','succeeded')").bind(Uuid::new_v4()).bind(member.id).execute(&app.db).await.unwrap();
+    assert_eq!(society(&app, "command", start()).await.0, StatusCode::OK);
+    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='stopped' WHERE id=$1").bind(asleep).execute(&app.db).await.unwrap();
+    room(65536, true).await;
     sqlx::query("UPDATE host_room SET observed_at=now()-interval '3 minutes'").execute(&app.db).await.unwrap();
     let (status, body) = society(&app, "command", start()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
@@ -358,6 +366,20 @@ async fn society_servers_open_by_link_only_and_closed_ones_to_nobody(pool: PgPoo
     // Its owner still finds it in Hosting and can open it again.
     let (_, hosting) = http(&app, &owner, "GET", "/api/v1/view/servers", json!({}), false).await;
     assert!(hosting["servers"].as_array().unwrap().iter().any(|s| s["id"] == server.to_string()), "{hosting}");
+    // Starting it would only hold the allowance: the host refuses a server nobody can join.
+    sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1").bind(server).execute(&app.db).await.unwrap();
+    for (actor, status) in [(&owner, StatusCode::CONFLICT), (&other, StatusCode::FORBIDDEN)] {
+        assert_eq!(multi_team_command(&app, actor, Command::ServerStart { id: server }).await.0, status);
+    }
+    assert_eq!(sqlx::query_scalar::<_, String>("SELECT desired FROM servers WHERE id=$1").bind(server).fetch_one(&app.db).await.unwrap(), "stopped");
+    // The lobby and the official world stay open to everyone.
+    for kind in ["official", "lobby"] {
+        sqlx::query("UPDATE servers SET kind=$2,visibility='public' WHERE id=$1").bind(server).bind(kind).execute(&app.db).await.unwrap();
+        for visibility in ["society", "closed"] {
+            assert_eq!(multi_team_command(&app, &admin, Command::ServerConfigure { id: server, name: "Circle".into(), visibility: visibility.into() }).await.0, StatusCode::BAD_REQUEST);
+        }
+    }
+    sqlx::query("UPDATE servers SET kind='custom' WHERE id=$1").bind(server).execute(&app.db).await.unwrap();
     set("invite").await;
     assert!(enters(player.id).await.is_ok(), "the old invitation counts again");
 }

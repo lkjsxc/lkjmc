@@ -9041,5 +9041,9 @@
   "text.a_backup_is_running_try_again_when_it_is_over": {
     "source": "A backup or maintenance is running, so servers cannot be created or started right now. Try again when it is over.",
     "params": []
+  },
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": {
+    "source": "Nobody can join this server. Choose who can join before starting it.",
+    "params": []
   }
 }

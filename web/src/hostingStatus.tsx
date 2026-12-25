@@ -70,6 +70,7 @@ export const hostingActionReasons: Record<string, string> = {
   provisioning: "text.server_creation_must_finish_before_minecraft_can_start",
   server_sleeping: "text.start_minecraft_before_connecting",
   already_running: "text.minecraft_is_already_running_or_starting",
+  closed: "text.nobody_can_join_this_server_choose_who_can_before_starting",
   already_stopped: "text.minecraft_is_already_stopped",
   lobby_always_running:
     "text.the_lobby_stays_running_for_players_arriving_and_returning",

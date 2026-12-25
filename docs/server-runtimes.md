@@ -57,7 +57,8 @@ Read `server.runtime_ref` from
 `public` everyone; `society` its owner and players who linked Discord through the
 Society's bot, whoever invited them; `invite` and `private` its owner, members and
 community; `closed` nobody, its owner included. lkjmc administrators can also enter
-all but `closed`. The rule is the SQL function `server_listed`. `server_runtime_metadata` edits
+all but `closed`, which cannot be started either. The lobby and the official world
+cannot be `society` or `closed`. The rule is the SQL function `server_listed`. `server_runtime_metadata` edits
 listing metadata and idle timeout. [Server settings](server-import.md#editing-settings-after-import)
 cover revisioned properties, configuration files and JVM flags applied on start.
 All three preserve the selected runtime.

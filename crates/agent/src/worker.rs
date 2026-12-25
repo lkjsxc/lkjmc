@@ -141,11 +141,20 @@ impl Worker {
             interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
             loop {
                 interval.tick().await;
-                if let Err(e) = observer.report_room().await {
-                    tracing::warn!(error=%e,"Host room was not reported");
-                }
                 if let Err(e) = observer.observe().await {
                     tracing::warn!(error=%e,"Host observation failed");
+                }
+            }
+        });
+        // Of its own, because listing every VM can be slow and readiness must not wait for it.
+        let reporter = worker.clone();
+        tokio::spawn(async move {
+            let mut interval = tokio::time::interval(Duration::from_secs(15));
+            interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+            loop {
+                interval.tick().await;
+                if let Err(e) = reporter.report_room().await {
+                    tracing::warn!(error=%e,"Host room was not reported");
                 }
             }
         });
@@ -352,12 +361,15 @@ impl Worker {
         } else {
             0
         };
+        // Ours before or after the probe: it may have been released, or taken, in between.
+        let ours = self.operating.load(Ordering::Acquire);
         let held = crate::management::operations_held(&self.config.operations_lock)?;
+        let ours = ours || self.operating.load(Ordering::Acquire);
         Ok(json!({
             "memory_mib":memory as u64,
             "cpu_millis":u128::from(self.config.max_tenant_cpu).saturating_sub(used.cpu) as u64 * 1000,
             "storage_mib":storage as u64,
-            "busy":held && !self.operating.load(Ordering::Acquire),
+            "busy":held && !ours,
         }))
     }
     async fn report_room(&self) -> Result<()> {

@@ -843,10 +843,6 @@ public final class LkjmcProxy {
     return s.worlds;
   }
 
-  private static List<Choices.Choice> choices(List<Directory.Entry> worlds) {
-    return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
-  }
-
   private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play", "guide");
 
   /**
@@ -952,7 +948,7 @@ public final class LkjmcProxy {
               if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
               // Closed worlds stay: naming one is how a player learns why it is closed.
               else all = all.stream().filter(Directory.Entry::listed).toList();
-              out.addAll(Choices.complete(args, choices(all), 20));
+              out.addAll(Choices.complete(args, Directory.choices(all), 20));
             } catch (Exception ignored) {
               // Completion is a convenience; the command itself reports real errors.
             }
@@ -981,7 +977,7 @@ public final class LkjmcProxy {
               return;
             }
             List<Directory.Entry> all = worlds(s, true);
-            Choices.Match match = Choices.resolve(query, choices(all));
+            Choices.Match match = Directory.find(query, all);
             switch (match.kind()) {
               case NONE -> tellId(player, Tone.WARN, "game.go.unknown", query);
               case AMBIGUOUS ->
@@ -1074,7 +1070,7 @@ public final class LkjmcProxy {
               return;
             }
             List<Directory.Entry> all = worlds(s, true);
-            Choices.Match match = Choices.resolve(query, choices(all));
+            Choices.Match match = Directory.find(query, all);
             if (match.kind() == Choices.Match.Kind.NONE) {
               tellId(player, Tone.WARN, "game.go.unknown", query);
               return;

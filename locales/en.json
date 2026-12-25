@@ -2179,5 +2179,6 @@
   "text.only_for_the_society_link_discord_first": "This server is only for the Minecraft society. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
   "guide.about.society": "Members of the society can also enter the society's own worlds. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
   "text.there_is_no_room_for_another_server_now": "There is not enough room for another server right now, so nothing was created or started. Try again later.",
-  "text.a_backup_is_running_try_again_when_it_is_over": "A backup or maintenance is running, so servers cannot be created or started right now. Try again when it is over."
+  "text.a_backup_is_running_try_again_when_it_is_over": "A backup or maintenance is running, so servers cannot be created or started right now. Try again when it is over.",
+  "text.nobody_can_join_this_server_choose_who_can_before_starting": "Nobody can join this server. Choose who can join before starting it."
 }

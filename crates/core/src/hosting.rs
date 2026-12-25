@@ -86,6 +86,14 @@ async fn wake_request(
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(Error::missing)?;
+    // The host checks this again. Refused only there, the request would keep its allowance.
+    if row.get::<String, _>("visibility") == "closed" {
+        server_permission(db, actor, id, false).await?;
+        return Err(Error::conflict(
+            "text.nobody_can_join_this_server_choose_who_can_before_starting",
+        ));
+    }
+    can_remain(db, actor, id).await?;
     let inspection: Option<Value> = row.get("inspection");
     if inspection.is_some() {
         server_permission(db, actor, id, true).await?;
@@ -120,8 +128,12 @@ async fn wake_request(
         return Ok(json!({"job_id":job_id,"state":"waiting"}));
     }
     reserve_capacity(db, id).await?;
-    // The official servers keep their own reserve; one already meant to run is counted.
-    if row.get::<String, _>("kind") == "custom" && row.get::<String, _>("desired") != "running" {
+    // The official servers keep their own reserve. One already meant to run, or whose files were
+    // just open, is in the host's report already.
+    if row.get::<String, _>("kind") == "custom"
+        && row.get::<String, _>("desired") != "running"
+        && inspection.is_none()
+    {
         room_for(
             db,
             row.get::<i32, _>("memory_mib").into(),
@@ -166,9 +178,10 @@ impl Room {
         }
     }
 }
-/// None without a recent report: the request is then queued, and the host decides.
+/// None without a report that is recent and newer than the last stop or deletion, whose room it
+/// would miss: the request is then queued, and the host decides.
 pub(crate) async fn room(db: &mut PgConnection) -> Result<Option<Room>> {
-    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' ORDER BY observed_at DESC LIMIT 1")
+    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.stop','server.delete') AND updated_at>observed_at) ORDER BY observed_at DESC LIMIT 1")
         .fetch_optional(db).await?)
 }
 async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) -> Result<()> {
@@ -534,12 +547,16 @@ pub async fn command(
         } => {
             server_permission(db, me, *id, true).await?;
             visibility(v)?;
-            sqlx::query("UPDATE servers SET name=$2,visibility=$3 WHERE id=$1")
+            // Everyone passes through the lobby, and the official world is for everyone.
+            let changed = sqlx::query("UPDATE servers SET name=$2,visibility=$3 WHERE id=$1 AND (kind='custom' OR $3 NOT IN ('society','closed'))")
                 .bind(id)
                 .bind(label(name, 64)?)
                 .bind(v)
                 .execute(db)
                 .await?;
+            if changed.rows_affected() == 0 {
+                return Err(Error::invalid("text.the_visibility_setting_is_invalid"));
+            }
             Ok(json!({"updated":true}))
         }
         ServerMember { id, member, role } => {

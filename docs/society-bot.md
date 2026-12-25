@@ -45,7 +45,8 @@ joined while they run, but not started without another allowance.
 
 ## Joining
 
-Every server is reached through the lobby: connect to `view.address`, then type the
+Every server is reached through the lobby: connect to `view.address` (also given while
+`linked` is false), then type the
 server's `join` text there. `join` is `null` for a server that needs its own address.
 An invited player accepts the invitation first. A sleeping server wakes on joining.
 
@@ -95,5 +96,5 @@ Read `error.code`; `error.message` is a message ID with parameters.
 The host agent reports its room about every 15 seconds, by the same rules it
 applies before it creates or starts a server. Every create and start in lkjmc is
 declined by it, not only the bot's, and nothing is stored: the same `request_id`
-can be sent again. Without a report from the last 2 minutes, and when two requests
+can be sent again. Without a report from the last 2 minutes that is newer than the last stop, and when two requests
 take the same room at once, a request is queued instead and its job waits.
