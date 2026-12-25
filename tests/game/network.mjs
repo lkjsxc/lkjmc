@@ -142,6 +142,14 @@ function connect(name, port = 25693) {
   bot.on("error", (error) => (c.error = error.message));
   return c;
 }
+// The world changes on one packet and the position on a later one, so the bot's own
+// position right after a world change can still be the old world's.
+async function living(c, since, label) {
+  return until(
+    () => c.positions.slice(since).find((p) => p.world === "minecraft:living"),
+    label,
+  );
+}
 async function session(c) {
   // Login Success carries the native UUID before the player-list projection.
   // The latter can arrive later on a constrained offline fixture.
@@ -298,9 +306,8 @@ try {
     "clickable server list",
   );
   await move(a, ids.official);
-  await until(() => a.world === "minecraft:living", "distant initial spawn");
-  const first = { ...a.bot.entity.position };
-  assert(Math.hypot(first.x, first.z) > 10000);
+  const first = await living(a, 0, "distant initial spawn");
+  assert(Math.hypot(first.x, first.z) > 10000, "initial spawn " + JSON.stringify(first));
   assert(
     a.positions
       .filter((p) => p.world === "minecraft:living")
@@ -322,13 +329,12 @@ try {
   console.log(
     "PASS SMP departure is saved and confirmed by actual lobby arrival",
   );
+  const beforeReturn = a.positions.length;
   await move(a, ids.official);
-  await until(() => a.world === "minecraft:living", "SMP return");
+  const returned = await living(a, beforeReturn, "SMP return");
   assert(
-    Math.hypot(
-      a.bot.entity.position.x - first.x,
-      a.bot.entity.position.z - first.z,
-    ) < 2,
+    Math.hypot(returned.x - first.x, returned.z - first.z) < 2,
+    "SMP return " + JSON.stringify({ first, returned }),
   );
   console.log("PASS SMP reentry retains its last position");
   await teamMenuChecks(a, { until, session, submit, api, fixtureSql });
@@ -339,12 +345,10 @@ try {
     "second lobby",
   );
   await move(b, ids.official);
-  await until(() => b.world === "minecraft:living", "second distant spawn");
+  const second = await living(b, 0, "second distant spawn");
   assert(
-    Math.hypot(
-      b.bot.entity.position.x - first.x,
-      b.bot.entity.position.z - first.z,
-    ) >= 10000,
+    Math.hypot(second.x - first.x, second.z - first.z) >= 10000,
+    "second spawn " + JSON.stringify({ first, second }),
   );
   await sameWorldPlayerChecks(a,b,{until,session,api});
   const c = connect("NetC" + tag);
