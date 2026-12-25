@@ -30,7 +30,7 @@ async function chatLine(c, until, text, label, from = 0) {
   }
 }
 
-export async function playerMenuChecks(c, { until, session }) {
+export async function playerMenuChecks(c, { until, session, ids, fixtureSql }) {
   const bot = c.bot;
   const contents = observeMenuContents(bot);
   const menu = (title) => until(() => {
@@ -100,6 +100,17 @@ export async function playerMenuChecks(c, { until, session }) {
   await bot.clickWindow(10, 0, 0);
   await until(async () => (await session(c)).language === "en", "English restored");
   await menu("lkjmc");
+  // Nobody has reported on the official world for a while, so it cannot be joined: the list says so instead of offering it.
+  await fixtureSql(`UPDATE servers SET observed='stopped',desired='stopped',last_observed_at=now()-interval '1 hour' WHERE id='${ids.official}'`);
+  await choose("Worlds", "compass");
+  await menu(msg("game.dir.title"));
+  const closed = itemText(bot.currentWindow.slots.slice(0, 45));
+  assert(closed.includes(msg("game.dir.hidden_title")), "directory explains a world it leaves out");
+  assert(!closed.includes(msg("game.dir.badge.java")), "directory does not offer a closed world");
+  await bot.clickWindow(45, 0, 0);
+  await menu("lkjmc");
+  // Freshly reported asleep, it can be joined and is listed.
+  await fixtureSql(`UPDATE servers SET last_observed_at=now() WHERE id='${ids.official}'`);
   await choose("Worlds", "compass");
   await menu(msg("game.dir.title"));
   // The directory is a framed menu whose worlds carry a client badge and a click hint.

@@ -21,10 +21,15 @@ import net.kyori.adventure.text.Component;
  * One isolated Java backend. Velocity authenticates the player and Paper rechecks its whitelist.
  */
 record SocietyRoute(String host, RegisteredServer server, Supplier<Set<UUID>> whitelist) {
+  // Before the backend answers there is no saved language, so both are shown.
   static final Component STOPPED =
-      Component.text("The Society server is stopped. Please try again later.");
+      Component.text(
+          "サークルのサーバーは、いま止まっています。Discord の /server start で起動できます。\n"
+              + "The Society server is stopped. Start it with /server start in Discord.");
   static final Component DENIED =
-      Component.text("This Java account is not on the Society server whitelist.");
+      Component.text(
+          "このJavaアカウントでは、いまサークルのサーバーに入れません。参加登録を確認してください。\n"
+              + "This Java account cannot join the Society server right now. Check your registration.");
 
   static SocietyRoute configured(ProxyServer proxy, JsonObject config) {
     String host = config.get("host").getAsString();

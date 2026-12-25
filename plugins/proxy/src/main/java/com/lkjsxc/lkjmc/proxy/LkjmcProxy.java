@@ -549,7 +549,10 @@ public final class LkjmcProxy {
   @Subscribe
   public void backendFailure(KickedFromServerEvent event) {
     if (societyPlayer(event.getPlayer())) {
-      event.setResult(KickedFromServerEvent.DisconnectPlayer.create(SocietyRoute.STOPPED));
+      // A ban or a manual kick has its own reason; only a silent loss means the server stopped.
+      event.setResult(
+          KickedFromServerEvent.DisconnectPlayer.create(
+              event.getServerKickReason().orElse(SocietyRoute.STOPPED)));
       return;
     }
     Session session = session(event.getPlayer());

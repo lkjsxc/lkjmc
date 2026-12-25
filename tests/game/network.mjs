@@ -279,7 +279,7 @@ try {
   }
   a.bot.chat("/hub");
   await until(()=>Math.abs(a.bot.entity.position.x-.5)<.1 && Math.abs(a.bot.entity.position.z-.5)<.1,"arrival after lectern checks");
-  await playerMenuChecks(a, { until, session });
+  await playerMenuChecks(a, { until, session, ids, fixtureSql });
   a = await launcherChecks(a, { until, consoleCommand, lobby, reconnect });
   const sleeping = await sleepingJoinChecks(a, { until, submit, job, session, ids, fixtureSql, reconnect,
     startOfficial: () => start("official") });
