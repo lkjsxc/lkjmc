@@ -43,6 +43,16 @@ public final class InitialConnectionTest {
             response.write(body);
           }
         });
+    // What Core knows now; the proxy may still hold an older language.
+    var accountLanguage = new AtomicReference<String>();
+    view.createContext(
+        "/internal/v1/game/profile/",
+        exchange -> {
+          byte[] body =
+              ("{\"language\":\"" + accountLanguage.get() + "\"}").getBytes(StandardCharsets.UTF_8);
+          exchange.sendResponseHeaders(200, body.length);
+          try (var response = exchange.getResponseBody()) { response.write(body); }
+        });
     var cancelled = new java.util.concurrent.atomic.AtomicInteger();
     view.createContext(
         "/internal/v1/game/route",
@@ -60,7 +70,9 @@ public final class InitialConnectionTest {
     view.start();
     try (CoreClient core =
         new CoreClient(URI.create("http://127.0.0.1:" + view.getAddress().getPort()), credential)) {
+      checkOrder();
       for (String language : new String[] {"en", "ja"}) {
+        accountLanguage.set(language);
         check(core, language, "bedrock", true, true, "game.modded.bedrock");
         check(
             core, language, "java", true, false, "text.the_lobby_is_unavailable_please_reconnect");
@@ -68,9 +80,12 @@ public final class InitialConnectionTest {
             core, language, "java", false, true, "text.the_lobby_is_unavailable_please_reconnect");
         check(core, language, "java", true, true, null);
         cancelled.set(1);
-        checkHub(core, language, true);
+        checkHub(core, language, language, true);
         cancelled.set(0);
-        checkHub(core, language, false);
+        checkHub(core, language, language, false);
+        String old = language.equals("en") ? "ja" : "en";
+        checkHub(core, old, language, false);
+        checkUnknownWorld(core, old, language);
       }
     } finally {
       view.stop(0);
@@ -126,7 +141,7 @@ public final class InitialConnectionTest {
       field(LkjmcProxy.class, "core").set(plugin, core);
       field(LkjmcProxy.class, "ready").set(plugin, ready);
       field(LkjmcProxy.class, "lobby").set(plugin, UUID.randomUUID());
-      map(plugin, "languages").put(playerId, language);
+      know(plugin, playerId, language);
       Class<?> sessionType = Class.forName(LkjmcProxy.class.getName() + "$Session");
       var constructor = sessionType.getDeclaredConstructor(Player.class, JsonObject.class);
       constructor.setAccessible(true);
@@ -182,8 +197,66 @@ public final class InitialConnectionTest {
     }
   }
 
+  /** A projection asked for before the change may arrive after it. */
+  private static void checkOrder() {
+    UUID player = UUID.randomUUID();
+    Languages languages = new Languages();
+    long projection = languages.ask(), profile = languages.ask();
+    languages.learn(player, "en", profile);
+    languages.learn(player, "ja", projection);
+    if (!"en".equals(languages.get(player)))
+      throw new AssertionError("An older answer replaced the current language");
+    languages.learn(player, "ja", languages.ask());
+    if (!"ja".equals(languages.get(player)))
+      throw new AssertionError("A newer answer was ignored");
+    languages.retain(Set.of());
+    if (languages.get(player) != null) throw new AssertionError("A departed player was kept");
+  }
+
+  /** The account's language changed in a menu or on the Web since the last projection. */
+  private static void checkUnknownWorld(CoreClient core, String known, String language)
+      throws Exception {
+    UUID playerId = UUID.randomUUID();
+    var received = new java.util.concurrent.CompletableFuture<Component>();
+    Player player = stub(Player.class, (object, method, args) -> switch (method.getName()) {
+      case "getUniqueId" -> playerId;
+      case "getProtocolVersion" -> null;
+      case "sendMessage" -> { received.complete((Component) args[0]); yield null; }
+      default -> throw new AssertionError("Unexpected Player call: " + method.getName());
+    });
+    LkjmcProxy plugin = new LkjmcProxy(stub(ProxyServer.class,
+        (object, method, args) -> { throw new AssertionError("Unexpected proxy call"); }),
+        stub(Logger.class, (object, method, args) -> null), Path.of(System.getProperty("java.io.tmpdir")));
+    try {
+      field(LkjmcProxy.class, "core").set(plugin, core);
+      know(plugin, playerId, known);
+      Class<?> type = Class.forName(LkjmcProxy.class.getName() + "$Session");
+      var constructor = type.getDeclaredConstructor(Player.class, JsonObject.class);
+      constructor.setAccessible(true);
+      map(plugin, "sessions").put(playerId, constructor.newInstance(player, CoreClient.object(
+          "account_id", UUID.randomUUID(), "session_id", UUID.randomUUID())));
+      var go = LkjmcProxy.class.getDeclaredMethod("go", Player.class, String[].class);
+      go.setAccessible(true);
+      go.invoke(plugin, player, new String[] {"zzzz-no-such-world"});
+      Component result = received.get(5, java.util.concurrent.TimeUnit.SECONDS);
+      Component expected = Chat.line(com.lkjsxc.lkjmc.common.Tone.WARN,
+          Messages.text(language, "game.go.unknown", "zzzz-no-such-world"));
+      if (!expected.equals(result))
+        throw new AssertionError("Answered in a language the account no longer uses: " + result);
+    } finally {
+      ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "io").get(plugin)).close();
+      ((java.util.concurrent.ExecutorService) field(LkjmcProxy.class, "timers").get(plugin)).close();
+    }
+  }
+
+  private static void know(LkjmcProxy plugin, UUID player, String language) throws Exception {
+    Languages languages = (Languages) field(LkjmcProxy.class, "languages").get(plugin);
+    languages.learn(player, language, languages.ask());
+  }
+
   /** A queued move may not have an action bar yet, or may have lost its progress projection. */
-  private static void checkHub(CoreClient core, String language, boolean pending) throws Exception {
+  private static void checkHub(
+      CoreClient core, String known, String language, boolean pending) throws Exception {
     UUID playerId = UUID.randomUUID(), lobby = UUID.randomUUID();
     var received = new java.util.concurrent.CompletableFuture<Component>();
     var arrival = new java.util.concurrent.CompletableFuture<byte[]>();
@@ -208,7 +281,7 @@ public final class InitialConnectionTest {
       Files.writeString(key,HexFormat.of().formatHex(keyBytes));
       var bridge=new com.lkjsxc.lkjmc.common.SignedBridge(key);Files.delete(key);
       field(LkjmcProxy.class,"bridge").set(plugin,bridge);
-      map(plugin, "languages").put(playerId, language);
+      know(plugin, playerId, known);
       Class<?> type = Class.forName(LkjmcProxy.class.getName() + "$Session");
       var constructor = type.getDeclaredConstructor(Player.class, JsonObject.class);
       constructor.setAccessible(true);
