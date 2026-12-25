@@ -7,7 +7,9 @@ import { topPages, type Route } from "./routes";
 /** The hierarchy is navigation, not a second page heading. Native links keep
  * keyboard, context-menu and open-in-new-tab behavior on every ancestor. */
 export function Breadcrumbs({ route, data }: { route: Route; data: Data }) {
-  const root = topPages().find((page) => page.id === route.area);
+  // The guide is opened from Play and is not a workspace of its own.
+  const area = route.area === "guide" ? "play" : route.area;
+  const root = topPages().find((page) => page.id === area);
   const items = [
     {
       label: root?.name ?? t("text.account"),

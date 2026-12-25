@@ -22,6 +22,35 @@ public final class DirectoryText {
     return e.superseded() ? Messages.text(language, "game.dir.superseded_note", e.name()) : null;
   }
 
+  /**
+   * What this world is, in one line: its own description, else for the official world the built-in
+   * one, since "lkjmcsmp" alone does not say it is survival. Null when nobody has described it.
+   */
+  public static String description(String language, Directory.Entry e) {
+    if (e.description() != null && !e.description().isBlank()) return e.description().strip();
+    return e.official() ? Messages.text(language, "game.dir.official_description") : null;
+  }
+
+  /** Muted lines under a list saying what it leaves out and where to find it; often empty. */
+  public static List<String> hidden(String language, Directory.Shown shown, boolean bedrock) {
+    List<String> lines = new ArrayList<>();
+    if (shown.closed() > 0)
+      lines.add(Messages.text(language, "game.dir.hidden_closed", shown.closed()));
+    // Bedrock can never enter these, so pointing at them would only disappoint.
+    if (shown.modded() > 0 && !bedrock)
+      lines.add(Messages.text(language, "game.dir.hidden_modded", shown.modded()));
+    return lines;
+  }
+
+  /** What an empty list says. */
+  public static String empty(String language, String district, boolean bedrock) {
+    return Messages.text(
+        language,
+        bedrock && "modded".equals(district)
+            ? "game.worlds.empty_modded_bedrock"
+            : district == null ? "game.worlds.empty" : "game.worlds.empty_district");
+  }
+
   /** "眠っています": the short state. */
   public static String state(String language, Directory.Entry e) {
     return Messages.text(language, "game.dir.state." + e.state());

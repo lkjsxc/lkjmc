@@ -55,6 +55,9 @@ pub struct PlayContext {
     pub identity_ready: bool,
 }
 
+/// `listed` is false for a server an administrator sees only because of that role. Player lists
+/// leave those out, since other people's private servers are not places to go; Hosting and naming
+/// one directly still work.
 pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Value>> {
     let mut servers: Vec<Value> = sqlx::query_scalar(&format!(r#"
       SELECT jsonb_build_object(
@@ -63,6 +66,9 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         'desired',s.desired,'observed',s.observed,'players',s.players,
         'last_observed_at',s.last_observed_at,'maintenance',s.maintenance,
         'machine_observed',s.machine_observed,'machine_observed_at',s.machine_observed_at,
+        'listed',(s.visibility='public' OR s.owner=$1
+          OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
+          OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1)),
         'can_manage',(s.owner=$1 OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
           OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1 AND role IN ('operator','administrator'))
           OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1 AND administrator)),
@@ -112,7 +118,7 @@ pub async fn play(app: &App, actor: &Actor) -> Result<Value> {
         .or_else(|| {
             servers
                 .iter()
-                .find(|s| s["kind"] != "lobby")
+                .find(|s| s["kind"] != "lobby" && s["listed"] == true)
                 .and_then(|s| s["id"].as_str())
                 .and_then(|s| s.parse().ok())
         });

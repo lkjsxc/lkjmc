@@ -43,10 +43,10 @@ public final class DirectoryForm {
   }
 
   /** The list: one button per world with its state on the second line, then Close. */
-  public static Form list(String language, String district, Collection<Directory.Entry> entries) {
+  public static Form list(String language, String district, Directory.Shown shown) {
     List<Button> buttons = new ArrayList<>();
     boolean asleep = false;
-    for (var group : Directory.group(entries).entrySet())
+    for (var group : Directory.group(shown.entries()).entrySet())
       for (Directory.Entry e : group.getValue()) {
         asleep |= e.joinable() && e.state().equals("asleep");
         // Two short lines: a Bedrock button does not grow with its text.
@@ -58,13 +58,12 @@ public final class DirectoryForm {
       }
     String content;
     if (buttons.isEmpty())
-      content =
-          Messages.text(
-              language, district == null ? "game.worlds.empty" : "game.worlds.empty_district");
+      content = DirectoryText.empty(language, district, true);
     else
       content =
           Messages.text(language, "game.form.pick")
               + (asleep ? "\n" + Messages.text(language, "game.form.pick_asleep") : "");
+    for (String line : DirectoryText.hidden(language, shown, true)) content += "\n" + line;
     buttons.add(new Button(Messages.text(language, "game.form.close"), Kind.CLOSE, null));
     return new Form(title(language, district), content, List.copyOf(buttons));
   }
@@ -76,7 +75,8 @@ public final class DirectoryForm {
     lines.add(blocked == null ? DirectoryText.state(language, e) : blocked);
     String note = DirectoryText.supersededNote(language, e);
     if (note != null) lines.add(note);
-    if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
+    String description = DirectoryText.description(language, e);
+    if (description != null) lines.add(description);
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
     return new Form(

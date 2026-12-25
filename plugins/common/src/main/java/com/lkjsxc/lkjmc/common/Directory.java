@@ -33,7 +33,10 @@ public final class Directory {
       boolean java,
       boolean bedrock,
       /** Core: an imported server that shares the official server's name. */
-      boolean superseded) {
+      boolean superseded,
+      boolean official,
+      /** Core: false when an administrator sees this world only because of that role. */
+      boolean listed) {
     public String directoryCommand() {
       return "/go " + id;
     }
@@ -149,7 +152,34 @@ public final class Directory {
         string(listing, "proxy_address"),
         true,
         bedrockOk,
-        flag(server, "superseded"));
+        flag(server, "superseded"),
+        "official".equals(string(server, "kind")),
+        !server.has("listed") || flag(server, "listed"));
+  }
+
+  /** What a list shows, and how many worlds of the same place it leaves out. */
+  public record Shown(List<Entry> entries, int closed, int modded) {}
+
+  /**
+   * The worlds a list offers: those the player can enter now, and the one they are in. A list of
+   * places to go should not be padded with places they cannot go (owner, Post 392712); the count
+   * keeps a missing world explainable, and {@code /go NAME} still says why.
+   *
+   * <p>Worlds that need mods cannot be entered from here, so only their own lectern lists them,
+   * with instructions, and never for Bedrock. Worlds an administrator sees only by role are
+   * neither listed nor counted; Hosting has them.
+   */
+  public static Shown shown(Collection<Entry> all, String district, boolean bedrock) {
+    List<Entry> entries = new ArrayList<>();
+    int closed = 0, modded = 0;
+    for (Entry e : all) {
+      if (!e.listed() || !inDistrict(district, e.category(), e.modded())) continue;
+      if (e.joinable() || e.state().equals("here")) entries.add(e);
+      else if (e.modded() && !bedrock && "modded".equals(district)) entries.add(e);
+      else if (e.modded()) modded++;
+      else closed++;
+    }
+    return new Shown(List.copyOf(entries), closed, modded);
   }
 
   private static String modpackLabel(JsonObject modpack) {

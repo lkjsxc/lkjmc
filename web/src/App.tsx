@@ -69,6 +69,7 @@ import {
   type Route,
 } from "./routes";
 import { ManagedList, AdminHome, PageNavigation } from "./pages";
+import { Guide } from "./guide";
 import { CreateServer } from "./serverCreate";
 import { joinProfile, loaderName, serverName } from "./serverProfile";
 import { Inbox, Social, Life, Market, Settings, Admin } from "./views";
@@ -724,6 +725,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
   };
   const components: Record<string, ReactNode> = {
     "play-hub": <PlayHub data={data ?? {}} />,
+    guide: <Guide address={me.game_address} />,
     worlds: <Worlds data={data ?? {}} />,
     world: <WorldOverview data={data ?? {}} />,
     expeditions: <Expeditions data={data ?? {}} />,
@@ -1141,6 +1143,9 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
 function Landing({ error }: { error: string }) {
   const [ready, setReady] = useState<boolean | null>(null);
   const [address, setAddress] = useState("");
+  // The guide needs no account, so a link to it works for anyone.
+  const guide =
+    useSyncExternalStore(subscribePage, readPage, () => "/play") === "/guide";
   useEffect(() => {
     let alive = true;
     api("/health/ready")
@@ -1166,7 +1171,14 @@ function Landing({ error }: { error: string }) {
         <LanguagePicker />
       </header>
       <main>
-        <div className="landing-card">
+        {guide && (
+          <div className="landing-guide">
+            <a href="#/play">{t("guide.back")}</a>
+            <h1>{t("guide.title")}</h1>
+            <Guide address={address} />
+          </div>
+        )}
+        <div className="landing-card" hidden={guide}>
           <span className="pill">{t("text.a_place_to_play_together")}</span>
           <h1>{t("text.a_world_is_better_with_people")}</h1>
           <p className="lead">
@@ -1199,6 +1211,9 @@ function Landing({ error }: { error: string }) {
               </div>
             )}
           </div>
+          <p className="landing-about">
+            {t("guide.about.who")} <a href="#/guide">{t("guide.link")}</a>
+          </p>
           {error && (
             <p role="alert" className="error">
               {error}

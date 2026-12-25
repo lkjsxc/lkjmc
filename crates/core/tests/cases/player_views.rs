@@ -159,3 +159,41 @@ async fn an_imported_server_named_like_the_official_one_is_marked_superseded(poo
     let (_, page) = http(&app, &owner, "GET", &format!("/api/v1/servers/{old}"), json!({}), false).await;
     assert_eq!(page["server"]["superseded"], false, "{page}");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_private_server_seen_only_by_role_is_marked_unlisted(pool: PgPool) {
+    let app = app(pool);
+    let admin = account(&app, "Admin", true).await;
+    let owner = account(&app, "Owner", false).await;
+    let guest = account(&app, "Guest", false).await;
+    let (server, _) = official(&app).await;
+    sqlx::query("UPDATE servers SET owner=$2,kind='custom',visibility='private' WHERE id=$1")
+        .bind(server)
+        .bind(owner.id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let listed = async |actor: &Actor| {
+        let view = lkjmc_core::player_views::play(&app, actor).await.unwrap();
+        let found = view["servers"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|s| s["id"] == json!(server))
+            .map(|s| s["listed"].clone());
+        (found, view["play"]["preferred_server_id"].clone())
+    };
+    // The administrator still receives it, so naming it works, but it is not a place to offer.
+    let (seen, preferred) = listed(&admin).await;
+    assert_eq!(seen, Some(json!(false)));
+    assert_ne!(preferred, json!(server));
+    assert_eq!(listed(&owner).await.0, Some(json!(true)));
+    assert_eq!(listed(&guest).await.0, None);
+    sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'guest')")
+        .bind(server)
+        .bind(admin.id)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(listed(&admin).await.0, Some(json!(true)));
+}

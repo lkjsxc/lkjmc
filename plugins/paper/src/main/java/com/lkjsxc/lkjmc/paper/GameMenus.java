@@ -615,6 +615,12 @@ public final class GameMenus implements Listener {
               () -> servers(p)));
     entries.add(
         entry(
+            Material.KNOWLEDGE_BOOK,
+            tr(p, "game.guide.title"),
+            tr(p, "game.guide.hint"),
+            () -> guide(p)));
+    entries.add(
+        entry(
             Material.NAME_TAG,
             tr(p, "text.account"),
             tr(p, "text.language_account_linking_and_achievements"),
@@ -910,13 +916,14 @@ public final class GameMenus implements Listener {
         data -> {
           String client = bedrock(p) ? "bedrock" : "java";
           String here = ctx.serverId() == null ? null : ctx.serverId().toString();
-          List<Directory.Entry> worlds = new ArrayList<>();
+          List<Directory.Entry> all = new ArrayList<>();
           for (JsonElement value : data.getAsJsonArray("servers")) {
             JsonObject server = value.getAsJsonObject();
             if (CoreClient.string(server, "kind", "").equals("lobby")) continue;
-            Directory.Entry entry = Directory.parse(server, client, null, here);
-            if (LobbyManifest.includes(district, entry.category(), entry.modded())) worlds.add(entry);
+            all.add(Directory.parse(server, client, null, here));
           }
+          Directory.Shown shown = Directory.shown(all, district, client.equals("bedrock"));
+          List<Directory.Entry> worlds = shown.entries();
           Map<String, Directory.Entry> byId = new HashMap<>();
           worlds.forEach(w -> byId.put(w.id(), w));
           List<Entry> list = new ArrayList<>();
@@ -940,8 +947,21 @@ public final class GameMenus implements Listener {
                     tr(p, "game.dir.empty"),
                     tr(p, district == null ? "game.dir.failed_hint" : "game.dir.empty_hint"),
                     null));
+          List<String> hidden =
+              DirectoryText.hidden(effectiveLanguage(p), shown, client.equals("bedrock"));
+          if (!hidden.isEmpty())
+            list.add(
+                entry(Material.PAPER, tr(p, "game.dir.hidden_title"), String.join("\n", hidden), null));
           menu(p, DirectoryForm.title(effectiveLanguage(p), district), list, 0);
         });
+  }
+
+  /** The guide as a book, or as chat lines for Bedrock, whose books have no clickable text. */
+  void guide(Player p) {
+    p.closeInventory();
+    List<Guide.Page> pages = Guide.pages(effectiveLanguage(p));
+    if (bedrock(p)) for (Component line : Chat.guide(pages)) p.sendMessage(line);
+    else p.openBook(Chat.book(tr(p, "game.guide.title"), pages));
   }
 
   private boolean bedrock(Player p) {

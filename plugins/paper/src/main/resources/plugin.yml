@@ -8,8 +8,10 @@ description: Official lkjmc world adapter
 commands:
   lkjmc:
     description: Open your menu, or type /lkjmc help for all commands
-    usage: /<command> [help|worlds|people|timeline|language]
+    usage: /<command> [help|guide|worlds|people|timeline|language]
     aliases: [lkj, menu]
+  guide:
+    description: Read what this server is and how to play here
   worlds:
     description: Browse the worlds you can join
     aliases: [servers, play]

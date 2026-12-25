@@ -105,9 +105,45 @@ public final class DirectoryRowsTest {
         ordered.get(0).title().equals("Survival") && ordered.get(1).title().equals("Sky"),
         "category order");
 
-    // The lobby: three lines the very first time, one after that, and only what works here.
+    // The official world says what it is even when nobody has described it.
+    String smp =
+        sleeping.replace("\"id\":\"a\"", "\"id\":\"s\",\"kind\":\"official\"")
+            .replace(",\"description\":\"Long-lived world\"", "");
+    check(
+        DirectoryRows.row("ja", null, entry(smp, "java", null, null)).description().contains("サバイバルのワールドです"),
+        "official description");
+
+    // A list offers what can be entered, and counts the rest instead of showing it.
+    String closed = sleeping.replace("\"a\"", "\"m\"").replace("\"allowed\":true", "\"allowed\":false");
+    String others = sleeping.replace("\"id\":\"a\"", "\"id\":\"p\",\"listed\":false");
+    List<Directory.Entry> all =
+        List.of(
+            entry(sleeping, "java", null, null),
+            entry(closed, "java", null, null),
+            entry(others, "java", null, null),
+            entry(neo, "java", null, null));
+    var full = Directory.shown(all, null, false);
+    check(
+        full.entries().size() == 1 && full.closed() == 1 && full.modded() == 1,
+        "only joinable worlds are listed; an administrator's extra view is not counted");
+    check(Directory.shown(all, "modded", false).entries().size() == 1, "the modded lectern keeps its worlds");
+    check(Directory.shown(all, "modded", true).entries().isEmpty(), "Bedrock is never offered them");
+    check(
+        Directory.shown(List.of(entry(closed, "java", null, "m")), null, false).entries().size() == 1,
+        "the world the player is in stays listed");
+
+    // Every page fits a book page: 14 lines of 114 pixels, about 6 per letter and 9 per kana.
+    for (String language : List.of("ja", "en"))
+      for (var page : com.lkjsxc.lkjmc.common.Guide.pages(language)) {
+        int lines = 1 + page.commands().size();
+        for (String text : page.lines())
+          lines += 1 + (int) Math.ceil(text.codePoints().map(c -> c > 0x2E80 ? 9 : 6).sum() / 100.0);
+        check(lines <= 14, language + " guide page too long: " + page.title() + " " + lines);
+      }
+
+    // The lobby: five lines the very first time, one after that, and only what works here.
     for (String language : List.of("ja", "en")) {
-      check(GameText.greeting(language, true).size() == 3, "first greeting");
+      check(GameText.greeting(language, true).size() == 5, "first greeting");
       List<String> back = GameText.greeting(language, false);
       check(back.size() == 1 && back.get(0).contains("/worlds"), "returning greeting");
       check(GameText.helpText(language, false).stream().noneMatch(l -> l.contains("/home")), "lobby help");

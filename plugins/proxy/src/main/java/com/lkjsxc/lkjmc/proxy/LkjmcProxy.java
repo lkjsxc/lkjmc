@@ -778,11 +778,11 @@ public final class LkjmcProxy {
     return worlds.stream().map(w -> new Choices.Choice(w.id(), w.name())).toList();
   }
 
-  private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play");
+  private static final Set<String> DIRECTORY_COMMANDS = Set.of("worlds", "servers", "play", "guide");
 
   /**
-   * Java players on a backend get the in-game directory menu: the proxy hands these commands to the
-   * Paper adapter. Bedrock players and anyone without a backend get the chat list below.
+   * Java players on a backend get the in-game directory menu and the guide's book: the proxy hands
+   * these commands to the Paper adapter. Bedrock players and everyone else get the chat form below.
    */
   @Subscribe
   public void command(CommandExecuteEvent event) {
@@ -815,6 +815,18 @@ public final class LkjmcProxy {
             invocation -> {
               if (invocation.source() instanceof Player player)
                 io.execute(() -> directory(player, null));
+            });
+    commands.register(
+        commands.metaBuilder("guide").plugin(this).build(),
+        (SimpleCommand)
+            invocation -> {
+              if (invocation.source() instanceof Player player)
+                io.execute(
+                    () -> {
+                      currentLanguage(player);
+                      for (Component line : Chat.guide(Guide.pages(language(player))))
+                        player.sendMessage(line);
+                    });
             });
     commands.register(
         commands.metaBuilder("go").aliases("join").plugin(this).build(),
@@ -863,7 +875,7 @@ public final class LkjmcProxy {
             try {
               List<Directory.Entry> all = worlds(s, false);
               if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
-              else all = all.stream().filter(e -> !e.modded()).toList();
+              else all = all.stream().filter(Directory.Entry::joinable).toList();
               out.addAll(Choices.complete(args, choices(all), 20));
             } catch (Exception ignored) {
               // Completion is a convenience; the command itself reports real errors.
@@ -1056,15 +1068,13 @@ public final class LkjmcProxy {
         tellId(player, Tone.WARN, "game.session.pending");
         return;
       }
-      List<Directory.Entry> all =
-          worlds(s, true).stream()
-              .filter(w -> Directory.inDistrict(district, w.category(), w.modded()))
-              .toList();
+      List<Directory.Entry> all = worlds(s, true);
+      Directory.Shown shown = Directory.shown(all, district, bedrock(s));
       if (session(player) != s) return;
       String language = language(player);
-      if (bedrock(s) && form(player, s, district, DirectoryForm.list(language, district, all), all))
+      if (bedrock(s) && form(player, s, district, DirectoryForm.list(language, district, shown), all))
         return;
-      for (Component line : Notices.worldList(language, district, all, !bedrock(s)))
+      for (Component line : Notices.worldList(language, district, shown, !bedrock(s)))
         player.sendMessage(line);
     } catch (Exception e) {
       tell(player, message(e));

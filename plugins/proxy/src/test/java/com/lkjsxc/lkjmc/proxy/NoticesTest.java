@@ -110,19 +110,19 @@ public final class NoticesTest {
     for (String language : List.of("ja", "en")) {
       List<Directory.Entry> java = worlds("java"), bedrock = worlds("bedrock");
       String longName = java.get(4).name();
-      List<String> list = plain(Notices.worldList(language, null, java, true));
+      List<String> list = plain(Notices.worldList(language, null, Directory.shown(java, null, false), true));
       show(language + " /worlds chat list (Java, no adapter)", list);
       check(list.stream().filter(l -> l.contains("/go")).count() == 1, "one footer");
       show(
           language + " /worlds chat list (Bedrock, form unavailable)",
-          plain(Notices.worldList(language, null, bedrock, false)));
+          plain(Notices.worldList(language, null, Directory.shown(bedrock, null, true), false)));
       show(
           language + " empty district",
-          plain(Notices.worldList(language, "creative", List.of(), true)));
+          plain(Notices.worldList(language, "creative", Directory.shown(List.of(), "creative", false), true)));
 
-      DirectoryForm.Form form = DirectoryForm.list(language, null, bedrock);
+      DirectoryForm.Form form = DirectoryForm.list(language, null, Directory.shown(bedrock, null, true));
       show(language + " Bedrock form: list", List.of(form.plain().split("\n")));
-      check(form.buttons().size() == bedrock.size() + 1, "one button per world, then Close");
+      check(form.buttons().size() == 5, "here and three open worlds, then Close");
       for (DirectoryForm.Button b : form.buttons()) {
         String[] label = b.label().split("\n");
         check(label.length <= 2, "a button has two lines at most");
@@ -133,7 +133,9 @@ public final class NoticesTest {
       check(kinds.get("b") == DirectoryForm.Kind.JOIN, "an asleep world can be picked");
       check(kinds.get("c") == DirectoryForm.Kind.JOIN, "a starting world can be picked");
       for (String id : List.of("here", "d", "e")) {
-        check(kinds.get(id) == DirectoryForm.Kind.DETAIL, "a world Bedrock cannot enter says why");
+        check(
+            kinds.get(id) == (id.equals("here") ? DirectoryForm.Kind.DETAIL : null),
+            "a world Bedrock cannot enter is not offered");
         Directory.Entry world = bedrock.stream().filter(w -> w.id().equals(id)).findFirst().get();
         DirectoryForm.Form detail = DirectoryForm.detail(language, world, null);
         show(
@@ -142,7 +144,10 @@ public final class NoticesTest {
         check(detail.buttons().get(0).kind() == DirectoryForm.Kind.BACK, "the way back");
       }
       show(language + " Bedrock form: empty", List.of(
-          DirectoryForm.list(language, "modded", List.of()).plain().split("\n")));
+          DirectoryForm.list(language, "modded", Directory.shown(bedrock, "modded", true)).plain().split("\n")));
+
+      show(language + " /guide in chat",
+          Chat.guide(Guide.pages(language)).stream().map(Chat::plain).toList());
 
       List<String> bars = new ArrayList<>();
       for (String id : List.of("game.bar.waking", "game.bar.preparing", "game.bar.moving"))

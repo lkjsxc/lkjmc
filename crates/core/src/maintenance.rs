@@ -72,6 +72,7 @@ fn allowed(command: &Command) -> bool {
             | Command::ServerDelete { .. }
             | Command::ServerImport { .. }
             | Command::ServerSettings { .. }
+            | Command::ServerRuntimeMetadata { .. }
             | Command::ServerStart { .. }
             | Command::ServerStop { .. }
             | Command::ServerConfigure { .. }

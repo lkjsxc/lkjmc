@@ -140,6 +140,9 @@ pub fn project(server: &Value) -> Value {
         .unwrap_or_else(|| {
             if requires_client_mods {
                 "modded"
+            } else if server["kind"] == "official" {
+                // The official server has no owner to set a category, and it is the survival world.
+                "survival"
             } else {
                 "other"
             }

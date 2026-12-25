@@ -104,7 +104,10 @@ export function resolveRoute(raw: string): Route {
       api,
       description: root?.[2] ?? "text.temporary_worlds_lasting_adventures",
     });
-  if (area === "timeline" && length === 1) {
+  if (area === "guide" && length === 1) {
+    set("guide", "guide", "guide.title");
+    result.description = "guide.description";
+  } else if (area === "timeline" && length === 1) {
     result.id = url.searchParams.get("room") ?? undefined;
     set("timeline", "timeline", "text.timeline");
   } else if (

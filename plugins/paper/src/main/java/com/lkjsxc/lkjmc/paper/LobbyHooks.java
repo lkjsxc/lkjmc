@@ -99,7 +99,7 @@ final class LobbyHooks implements Listener {
     prompted.remove(event.getPlayer().getUniqueId());
   }
   /**
-   * Says where the player is and how to pick a world: three short lines and a title the very
+   * Says where the player is and how to pick a world: a few short lines and a title the very
    * first time, one line on every return. A player whose game is in another language than the
    * account is told, in the game's language, how to switch (at most three times).
    */
@@ -107,8 +107,13 @@ final class LobbyHooks implements Listener {
     java.util.UUID id = player.getUniqueId();
     String language = plugin.language(id);
     boolean first = !player.hasPlayedBefore();
-    for (String line : GameText.greeting(language, first))
-      player.sendMessage(Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, line));
+    for (String line : GameText.greeting(language, first)) {
+      var shown = Chat.line(com.lkjsxc.lkjmc.common.Tone.INFO, line);
+      player.sendMessage(
+          line.contains("/guide")
+              ? shown.clickEvent(net.kyori.adventure.text.event.ClickEvent.runCommand("/guide"))
+              : shown);
+    }
     if (first)
       player.showTitle(
           net.kyori.adventure.title.Title.title(

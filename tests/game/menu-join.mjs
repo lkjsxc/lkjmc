@@ -115,6 +115,11 @@ export async function playerMenuChecks(c, { until, session }) {
   await menu(msg("game.dir.title"));
   await bot.clickWindow(53, 0, 0);
   await until(() => !bot.currentWindow, "directory closed");
+  // /guide reaches the adapter the same way and opens a book.
+  let book = false;
+  bot._client.once("open_book", () => { book = true; });
+  bot.chat("/guide");
+  await until(() => book, "guide opens as a book");
   const asked = c.messages.length;
   bot.chat("/go zzzz-no-such-world");
   await chatLine(c, until, head("game.go.unknown", "zzzz-no-such-world"), "friendly unknown-world message", asked);

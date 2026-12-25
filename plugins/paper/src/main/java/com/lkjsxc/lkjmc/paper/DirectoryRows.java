@@ -53,7 +53,8 @@ final class DirectoryRows {
     lines.add(DirectoryText.state(language, e));
     String note = DirectoryText.supersededNote(language, e);
     if (note != null) lines.add(note);
-    if (e.description() != null && !e.description().isBlank()) lines.add(e.description().strip());
+    String description = DirectoryText.description(language, e);
+    if (description != null) lines.add(description);
     String facts = DirectoryText.facts(language, e);
     if (!facts.isEmpty()) lines.add(facts);
     String editions = DirectoryText.editions(language, e);

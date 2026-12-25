@@ -16,6 +16,25 @@ export const serverName = (
       ? t("server.superseded_name", { name: server.name })
       : server.name;
 
+/** The worlds a list offers: those that can be joined now, and the one the
+ * player is in. Closed ones are only counted, so a missing world stays
+ * explainable. A world an administrator sees only by role is neither listed nor
+ * counted; Hosting has it. */
+export function shownWorlds<
+  T extends {
+    id?: string;
+    listed?: boolean;
+    status?: { actions?: { join?: { allowed?: boolean } } };
+  },
+>(servers: T[], current?: string | null) {
+  const mine = servers.filter((server) => server.listed !== false);
+  const worlds = mine.filter(
+    (server) =>
+      server.id === current || server.status?.actions?.join?.allowed !== false,
+  );
+  return { worlds, closed: mine.length - worlds.length };
+}
+
 export type ServerListing = {
   description: string | null;
   category:
@@ -43,6 +62,7 @@ export type ServerListing = {
 
 export type ListedServer = {
   listing?: ServerListing;
+  kind?: string;
   software?: string;
   version?: string;
 };
@@ -142,7 +162,11 @@ export function joinProfile(
     family: family(software),
     needsMods: listing?.requires_client_mods === true,
     modpack: listing?.modpack ?? null,
-    description: listing?.description ?? null,
+    // The name of the official world does not say what it is, so it always has
+    // a description, in the reader's language.
+    description:
+      listing?.description ??
+      (world.kind === "official" ? t("world.official_description") : null),
     category: listing?.category ?? null,
   };
 }
