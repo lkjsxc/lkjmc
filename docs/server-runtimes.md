@@ -53,7 +53,11 @@ The initial state is `queued`. The host checks the snapshot against its catalogu
 before provisioning. A successful create leaves the game stopped.
 Read `server.runtime_ref` from
 `GET /api/v1/servers/{id}?section=manage-overview` to confirm the saved selection.
-`server_configure` edits name and visibility. `server_runtime_metadata` edits
+`server_configure` edits name and visibility. A server is listed for, and entered by:
+`public` everyone; `society` its owner and players who linked Discord through the
+Society's bot, whoever invited them; `invite` and `private` its owner, members and
+community; `closed` nobody, its owner included. lkjmc administrators can also enter
+all but `closed`. The rule is the SQL function `server_listed`. `server_runtime_metadata` edits
 listing metadata and idle timeout. [Server settings](server-import.md#editing-settings-after-import)
 cover revisioned properties, configuration files and JVM flags applied on start.
 All three preserve the selected runtime.
@@ -266,7 +270,7 @@ when ready; a login socket is not held for ten minutes. Ready handshakes, includ
 Forge/NeoForge host-string markers, are passed byte-for-byte to the backend and
 subsequent traffic is an L4 relay. Backend online-mode and its native whitelist
 perform client authentication. Unauthenticated direct ingress is enabled only for
-public lkjmc servers; private/invite visibility, maintenance and inspection fail
+public lkjmc servers; every other visibility, maintenance and inspection fail
 closed. A native whitelist may further restrict a public direct server. Direct
 connections do not establish Velocity sessions or official progression receipts.
 

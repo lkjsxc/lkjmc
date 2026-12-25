@@ -9017,5 +9017,21 @@
   "text.that_discord_account_is_linked_to_another_player": {
     "source": "That Discord account is already linked to another player. End that link first.",
     "params": []
+  },
+  "text.society_members": {
+    "source": "Society members (linked Discord)",
+    "params": []
+  },
+  "text.nobody_kept_only": {
+    "source": "Nobody (kept, not open)",
+    "params": []
+  },
+  "text.only_for_the_society_link_discord_first": {
+    "source": "This server is only for the Minecraft society. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
+    "params": []
+  },
+  "guide.about.society": {
+    "source": "Members of the society can also enter the society's own worlds. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
+    "params": []
   }
 }

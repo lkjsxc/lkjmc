@@ -2173,5 +2173,9 @@
   "text.more_than_one_player_has_used_that_name": "More than one player has used that name.",
   "text.the_request_is_malformed": "The request is malformed.",
   "text.your_account_is_linked_to_another_discord_account": "Your account is already linked to another Discord account. Type /lkjmc discord unlink first.",
-  "text.that_discord_account_is_linked_to_another_player": "That Discord account is already linked to another player. End that link first."
+  "text.that_discord_account_is_linked_to_another_player": "That Discord account is already linked to another player. End that link first.",
+  "text.society_members": "Society members (linked Discord)",
+  "text.nobody_kept_only": "Nobody (kept, not open)",
+  "text.only_for_the_society_link_discord_first": "This server is only for the Minecraft society. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
+  "guide.about.society": "Members of the society can also enter the society's own worlds. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you."
 }

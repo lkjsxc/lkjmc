@@ -54,12 +54,20 @@ pub(crate) async fn join_start_in_progress(db: &mut PgConnection, id: Uuid) -> R
     .await?)
 }
 pub async fn can_remain(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<()> {
-    let allowed:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.visibility='public' OR s.owner=$2 OR EXISTS(SELECT 1 FROM accounts WHERE id=$2 AND administrator) OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$2) OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$2)))")
-        .bind(id).bind(actor).fetch_one(db).await?;
-    if !allowed {
-        return Err(Error::forbidden());
+    let server = sqlx::query("SELECT server_enterable(s,$2) AS allowed,s.visibility='society' AS society FROM servers s WHERE s.id=$1 AND s.deleted_at IS NULL AND s.delete_job_id IS NULL")
+        .bind(id).bind(actor).fetch_optional(db).await?.ok_or_else(Error::forbidden)?;
+    if server.get::<bool, _>("allowed") {
+        return Ok(());
     }
-    Ok(())
+    // Say what to do instead of only refusing: anyone in the Society can get in.
+    Err(if server.get::<bool, _>("society") {
+        Error {
+            message: "text.only_for_the_society_link_discord_first".into(),
+            ..Error::forbidden()
+        }
+    } else {
+        Error::forbidden()
+    })
 }
 pub async fn wake(db: &mut PgConnection, actor: Uuid, id: Uuid) -> Result<Value> {
     wake_request(db, actor, id, false).await
@@ -161,7 +169,7 @@ pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<
     Ok(())
 }
 fn visibility(s: &str) -> Result<()> {
-    if !matches!(s, "public" | "invite" | "private") {
+    if !matches!(s, "public" | "society" | "invite" | "private" | "closed") {
         return Err(Error::invalid("text.the_visibility_setting_is_invalid"));
     }
     Ok(())

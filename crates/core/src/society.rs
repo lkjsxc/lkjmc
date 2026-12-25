@@ -169,6 +169,23 @@ pub async fn link_end(
     Ok(Json(json!({"linked":false})))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Links {}
+/// The Discord users linked now, so that the bot can end the links of those who left the Society.
+pub async fn links(
+    State(app): State<App>,
+    service: Service,
+    Body(Links {}): Body<Links>,
+) -> Result<Json<Value>> {
+    service.require("society")?;
+    let ids: Vec<String> =
+        sqlx::query_scalar("SELECT discord_id FROM discord_links ORDER BY linked_at,discord_id")
+            .fetch_all(&app.db)
+            .await?;
+    Ok(Json(json!({"discord_ids":ids})))
+}
+
 /// Offered here: ready-made servers that a player can join with an unmodified game.
 fn offered(app: &App) -> Vec<Value> {
     app.presets

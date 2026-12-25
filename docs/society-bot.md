@@ -2,12 +2,13 @@
 
 The Society's bot acts for a member who linked their own Discord user to lkjmc.
 Core decides which account that is. Its credential role is `society`, and it
-opens only these five calls. Each is a `POST` with a JSON body.
+opens only these six calls. Each is a `POST` with a JSON body.
 
 | Path under `/internal/v1/society/` | Body | Answer |
 | --- | --- | --- |
 | `link/start` | `discord_id`, `discord_username` | `code`, `expires_at` |
 | `link/end` | `discord_id` | `linked: false` |
+| `links` | nothing: `{}` | `discord_ids`, everyone linked now |
 | `view` | `discord_id` | `linked`, `name`, `servers`, `create` |
 | `command` | `discord_id`, `request_id`, `command` | `request_id`, `result` |
 | `job` | `discord_id`, `id` | `id`, `kind`, `server_id`, `state`, `error` |
@@ -26,6 +27,12 @@ old link ends, and the same code then works. `/lkjmc discord unlink` and
 Unlinking deletes the link at once. lkjmc keeps the answers to the bot's commands,
 with the Discord ID, for 30 days, and an unused code until it expires. After that
 nothing in the live database names the Discord user; backups made before then still do.
+
+A link also opens the servers whose visibility is `society`: they are listed for
+linked players, and anyone else who names one is told to get a code. So the bot
+gives a code only to a verified member of the Society's Discord, calls `link/end`
+when one leaves, and regularly compares `links` with the Discord members to catch
+what it missed. If it cannot read the members, it ends no link.
 
 ## Commands
 

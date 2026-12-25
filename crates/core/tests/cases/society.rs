@@ -250,3 +250,74 @@ async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
     assert_eq!(society(&app, "command", request).await.1, body);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM servers").fetch_one(&app.db).await.unwrap(), 1);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_servers_open_by_link_only_and_closed_ones_to_nobody(pool: PgPool) {
+    let app = app(pool);
+    let proxy = join_proxy(&app).await;
+    let owner = account(&app, "Owner", false).await;
+    let admin = account(&app, "Admin", true).await;
+    let other = account(&app, "Other", false).await;
+    let session = join_connect(&app, &proxy, Uuid::from_u128(77), "java").await;
+    let player = Actor { id: id(&session, "account_id"), ..other.clone() };
+    let server = join_server(&app, "custom", "running").await;
+    let set = async |visibility: &str| {
+        run(&app, &owner, Command::ServerConfigure { id: server, name: "Circle".into(), visibility: visibility.into() }).await;
+    };
+    sqlx::query("UPDATE servers SET owner=$2 WHERE id=$1").bind(server).bind(owner.id).execute(&app.db).await.unwrap();
+    // An invitation accepted earlier does not count.
+    sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'guest')").bind(server).bind(player.id).execute(&app.db).await.unwrap();
+    let enters = async |account: Uuid| lkjmc_core::hosting::can_join(&mut app.db.acquire().await.unwrap(), account, server).await;
+    let web = async |actor: &Actor| {
+        let (status, play) = http(&app, actor, "GET", "/api/v1/view/play", json!({}), false).await;
+        assert_eq!(status, StatusCode::OK, "{play}");
+        play["servers"].as_array().unwrap().iter().find(|s| s["id"] == server.to_string()).cloned()
+    };
+    let game = async || {
+        let body = json!({"account_id":session["account_id"],"session_id":session["session_id"],"view":"play","query":{}});
+        let (status, play) = host_http(&app, &proxy, "/internal/v1/game/view", body).await;
+        assert_eq!(status, StatusCode::OK, "{play}");
+        play["servers"].as_array().unwrap().iter().find(|s| s["id"] == server.to_string()).cloned()
+    };
+    let join = async || {
+        host_http(&app, &proxy, "/internal/v1/game/command", json!({"account_id":session["account_id"],"session_id":session["session_id"],"request_id":Uuid::new_v4(),"command":{"type":"server_join","id":server}})).await
+    };
+
+    set("society").await;
+    let (status, refused) = join().await;
+    assert_eq!((status, &refused["error"]["message"]["id"]), (StatusCode::FORBIDDEN, &json!("text.only_for_the_society_link_discord_first")));
+    assert!(web(&player).await.is_none(), "not on the website");
+    // The game gets the name and how to get in, and nothing else about the server.
+    let hint = game().await.unwrap();
+    assert_eq!(hint, json!({"id":server,"name":"Circle","kind":"custom","listed":false,"status":{"actions":{"join":{"allowed":false,"reason":"society_link_required"}}}}));
+    assert!(enters(owner.id).await.is_ok() && enters(admin.id).await.is_ok() && enters(other.id).await.is_err());
+    assert_eq!(web(&owner).await.unwrap()["listed"], true);
+    assert_eq!(web(&admin).await.unwrap()["listed"], false);
+
+    society_link(&app, &player, MEMBER).await;
+    assert_eq!(society(&app, "links", json!({})).await.1, json!({"discord_ids":[MEMBER]}));
+    assert_eq!(internal(&app, "proxy", None, "/internal/v1/society/links", json!({})).await.0, StatusCode::FORBIDDEN);
+    assert_eq!(game().await.unwrap()["listed"], true);
+    let (status, joined) = join().await;
+    assert_eq!(status, StatusCode::OK, "{joined}");
+
+    // The end of the link closes it again, also for someone who is inside.
+    assert_eq!(society(&app, "link/end", json!({"discord_id":MEMBER})).await.0, StatusCode::OK);
+    assert!(lkjmc_core::hosting::can_remain(&mut app.db.acquire().await.unwrap(), player.id, server).await.is_err());
+    assert_eq!(join().await.0, StatusCode::FORBIDDEN);
+
+    society_link(&app, &player, MEMBER).await;
+    set("closed").await;
+    for account in [owner.id, admin.id, player.id] {
+        assert!(enters(account).await.is_err());
+    }
+    for actor in [&owner, &admin, &player] {
+        assert!(web(actor).await.is_none(), "{} still sees it", actor.id);
+    }
+    assert!(game().await.is_none());
+    // Its owner still finds it in Hosting and can open it again.
+    let (_, hosting) = http(&app, &owner, "GET", "/api/v1/view/servers", json!({}), false).await;
+    assert!(hosting["servers"].as_array().unwrap().iter().any(|s| s["id"] == server.to_string()), "{hosting}");
+    set("invite").await;
+    assert!(enters(player.id).await.is_ok(), "the old invitation counts again");
+}

@@ -7,10 +7,7 @@ WITH current_server AS (
     AND p.status='active' AND p.native_uuid=g.native_uuid
   JOIN servers s ON s.id=g.server_id
   WHERE g.account_id=$1 AND g.lease_until>now()
-    AND (s.visibility='public' OR s.owner=$1
-      OR EXISTS(SELECT 1 FROM accounts WHERE id=$1 AND administrator)
-      OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
-      OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1))
+    AND server_enterable(s,$1)
 ), candidates AS (
   SELECT a.id,p.name,r.name AS rank,r.name_message AS rank_message,
     a.activity_policy<>'none' AND EXISTS(

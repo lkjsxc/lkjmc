@@ -5,7 +5,7 @@ import { useApp } from "./App";
 import { getLocale, message, messageError, t, translateError } from "./i18n";
 import { ActionForm, Card, Empty, Status } from "./ui";
 import { JoinDetails } from "./playerViews";
-import { joinProfile, runtimeLabel } from "./serverProfile";
+import { joinProfile, runtimeLabel, visibilities } from "./serverProfile";
 import { clearServerReads, useServerRead, waitForJob } from "./serverReads";
 import { BulkImport, ImportProgress } from "./serverImport";
 import { Files, clearFileDrafts } from "./hostingFiles";
@@ -483,13 +483,7 @@ function HostingOverview({ server: s }: { server: Data }) {
           <div>
             <dt>{t("text.visibility")}</dt>
             <dd>
-              {t(
-                s.visibility === "public"
-                  ? "text.public"
-                  : s.visibility === "invite"
-                    ? "text.invited_players"
-                    : "text.you_and_administrators",
-              )}
+              {t(visibilities[s.visibility] ?? "text.you_and_administrators")}
             </dd>
           </div>
           <div>

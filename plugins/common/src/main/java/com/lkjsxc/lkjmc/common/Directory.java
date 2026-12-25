@@ -97,7 +97,8 @@ public final class Directory {
     boolean proxyJoin = "proxy".equals(string(listing, "connection_mode"));
     boolean bedrockOk = flag(listing, "bedrock") && !modded;
     boolean allowed = flag(join, "allowed");
-    // Core's own word for why joining is closed: maintenance, provisioning or observation_stale.
+    // Core's own word for why joining is closed: maintenance, provisioning, observation_stale or
+    // society_link_required, which comes with the name only.
     String reason = string(join, "reason");
     boolean maintenance = flag(server, "maintenance");
     String minVersion = string(listing, "min_version");
@@ -106,6 +107,7 @@ public final class Directory {
     String id = string(server, "id");
     String state;
     if (id != null && id.equals(current)) state = "here";
+    else if ("society_link_required".equals(reason)) state = "society";
     else if (modded && (bedrockClient || join == null || allowed)) state = "modded";
     else if (!modded && !proxyJoin) state = "unsupported";
     else if (bedrockClient && !bedrockOk) state = "no_bedrock";

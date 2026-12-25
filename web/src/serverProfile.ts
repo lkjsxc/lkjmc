@@ -16,6 +16,15 @@ export const serverName = (
       ? t("server.superseded_name", { name: server.name })
       : server.name;
 
+/** Who a server is for, in the order the settings offer it. */
+export const visibilities: Record<string, MessageId> = {
+  private: "text.you_and_administrators",
+  invite: "text.invited_players",
+  society: "text.society_members",
+  public: "text.public",
+  closed: "text.nobody_kept_only",
+};
+
 /** The worlds a list offers: those that can be joined now, and the one the
  * player is in. Closed ones are only counted, so a missing world stays
  * explainable; the official one is returned, because everyone looks for it. A world an administrator sees only by role is neither listed nor

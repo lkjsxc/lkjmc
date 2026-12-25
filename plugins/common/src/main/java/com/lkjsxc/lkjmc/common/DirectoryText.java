@@ -126,7 +126,7 @@ public final class DirectoryText {
               ? Messages.text(
                   language, "game.blocked.unsupported_address", name(language, e), e.directAddress())
               : Messages.text(language, "game.blocked.unsupported", name(language, e));
-      case "maintenance", "provisioning", "no_bedrock", "starting" ->
+      case "maintenance", "provisioning", "no_bedrock", "starting", "society" ->
           Messages.text(language, "game.blocked." + e.state(), name(language, e));
       default -> Messages.text(language, "game.blocked.unavailable", name(language, e));
     };

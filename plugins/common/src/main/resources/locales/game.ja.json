@@ -119,6 +119,7 @@
   "game.blocked.maintenance": "{0} はメンテナンス中です。終わるまでお待ちください。",
   "game.blocked.provisioning": "{0} はまだ準備中です。準備が終わると参加できるようになります。",
   "game.blocked.starting": "{0} は起動中です。少し待ってからもう一度お試しください。",
+  "game.blocked.society": "{0} はマイクラサークルのメンバー専用です。サークルのDiscordでbotにメンションして「認証」と送り、届いたコードをここで /lkjmc discord コード と入力してください。",
   "game.blocked.unavailable": "{0} のようすを、いまは確かめられません。少し待ってからもう一度お試しください。",
   "game.blocked.unsupported": "{0} にはロビーから参加できません。参加方法は管理者に聞いてください。",
   "game.blocked.unsupported_address": "{0} にはロビーから参加できません。Minecraftのマルチプレイで {1} に接続してください。",
