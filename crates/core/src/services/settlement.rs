@@ -98,6 +98,11 @@ pub(super) async fn success(
             if kind == "server.backup" && result["resumed_settings_revision"].is_i64() {
                 sqlx::query("UPDATE servers SET settings_applied_revision=$2 WHERE id=$1 AND settings_revision=$2").bind(server).bind(result["resumed_settings_revision"].as_i64()).execute(&mut *db).await?;
             }
+            // The archive is good, but the game failed to start again and the host
+            // stopped the VM. Match an ordinary failed start: do not retry it.
+            if kind == "server.backup" && result["resume_rolled_back"] == true {
+                sqlx::query("UPDATE servers SET desired='stopped',observed='stopped',last_observed_at=now(),empty_since=NULL,error='{\"id\":\"system.server_operation_failed\",\"params\":{}}' WHERE id=$1").bind(server).execute(&mut *db).await?;
+            }
             if kind == "official.backup" {
                 let step:Value=sqlx::query_scalar("SELECT to_jsonb(b) FROM official_backup_steps b WHERE job_id=$1 AND phase='released'").bind(id).fetch_optional(&mut *db).await?.ok_or_else(||Error::conflict("text.the_official_backup_and_service_resumption_have_not_finished"))?;
                 if result["database"] != step["database_manifest"]

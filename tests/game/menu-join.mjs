@@ -21,6 +21,15 @@ export function observeMenuContents(bot) {
   return () => bot.currentWindow && loaded.has(bot.currentWindow) ? bot.currentWindow : null;
 }
 
+// Waits for a chat line and, when it never comes, says which lines came instead.
+async function chatLine(c, until, text, label, from = 0) {
+  try {
+    await until(() => c.messages.slice(from).some((m) => m.includes(text)), label);
+  } catch (error) {
+    throw new Error(`${error.message}; wanted ${JSON.stringify(text)}, received ${JSON.stringify(c.messages.slice(from).slice(-20))}`);
+  }
+}
+
 export async function playerMenuChecks(c, { until, session }) {
   const bot = c.bot;
   const contents = observeMenuContents(bot);
@@ -106,8 +115,9 @@ export async function playerMenuChecks(c, { until, session }) {
   await menu(msg("game.dir.title"));
   await bot.clickWindow(53, 0, 0);
   await until(() => !bot.currentWindow, "directory closed");
+  const asked = c.messages.length;
   bot.chat("/go zzzz-no-such-world");
-  await until(() => c.messages.some((m) => m.includes(head("game.go.unknown", "zzzz-no-such-world"))), "friendly unknown-world message");
+  await chatLine(c, until, head("game.go.unknown", "zzzz-no-such-world"), "friendly unknown-world message", asked);
   console.log("PASS player destinations, People grouping, Timeline conversations, language switching, Back/Main/Close");
 }
 
@@ -239,10 +249,10 @@ export async function sleepingJoinChecks(c, helpers) {
   const first = await submit(c, { type: "server_join", id: ids.official });
   const duplicate = await submit(c, { type: "server_join", id: ids.official });
   assert.equal(duplicate.job_id, first.job_id, "duplicate sleeping target coalesces");
-  await until(() => c.messages.some((m) => m.includes(head("text.waking_0_stay_connected_cancel_with_go_cancel", name))), "waking chat feedback");
+  await chatLine(c, until, head("text.waking_0_stay_connected_cancel_with_go_cancel", name), "waking chat feedback");
   c.bot.chat("/go cancel");
   await until(async () => (await job(c, first.job_id)).state === "cancelled", "waiting request cancelled");
-  await until(() => c.messages.some((m) => m.includes(head("text.travel_cancelled_choose_a_server_when_you_are_ready"))), "cancellation chat feedback");
+  await chatLine(c, until, head("text.travel_cancelled_choose_a_server_when_you_are_ready"), "cancellation chat feedback");
   assert.equal((await session(c)).server_id, ids.lobby);
   const old = await submit(c, { type: "server_join", id: ids.official });
   const chosen = await submit(c, { type: "server_join", id: ids.lobby });
@@ -308,7 +318,7 @@ export async function failedJoinChecks(c, { fixtureSql, submit, job, until, sess
   const actual = (await session(c)).server_id;
   assert([ids.official, ids.lobby].includes(actual), "failure retains the source or returns safely to the lobby");
   assert(!c.ended, "ordinary connection failure keeps the player connected");
-  await until(() => c.messages.slice(before).some((m) => m.includes(head("text.travel_to_0_failed_1", destinationName))), "actionable target-specific failure chat");
+  await chatLine(c, until, head("text.travel_to_0_failed_1", destinationName), "actionable target-specific failure chat", before);
   const source = c.bot.entity.position.clone();
   c.bot.setControlState("forward", true);
   await until(() => c.bot.entity.position.distanceTo(source) > .2, "signed departure lock released", 10000);

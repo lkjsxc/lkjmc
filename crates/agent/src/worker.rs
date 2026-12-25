@@ -1098,8 +1098,7 @@ impl Worker {
             if previous.get("result").is_some() {
                 let mut result = previous["result"].clone();
                 if previous["resume"] == true && self.should_resume(b.server_id).await? {
-                    self.start(b, server).await?;
-                    result["resumed_settings_revision"] = server["settings_revision"].clone();
+                    self.resume_after_backup(b, server, &mut result).await?;
                 }
                 return Ok(result);
             }
@@ -1123,10 +1122,33 @@ impl Worker {
             &serde_json::to_vec(&json!({"resume":resume,"result":result}))?,
         )?;
         if resume && self.should_resume(b.server_id).await? {
-            self.start(b, server).await?;
-            result["resumed_settings_revision"] = server["settings_revision"].clone();
+            self.resume_after_backup(b, server, &mut result).await?;
         }
         Ok(result)
+    }
+    /// The archive is already durable. A game that cannot start again must not hold
+    /// the backup in an automatic retry loop, so roll back like an ordinary start.
+    async fn resume_after_backup(
+        &self,
+        b: &Binding,
+        server: &Value,
+        result: &mut Value,
+    ) -> Result<()> {
+        match self.start(b, server).await {
+            Ok(()) => {
+                result["resumed_settings_revision"] = server["settings_revision"].clone();
+            }
+            Err(error) if error.is::<StartupFailure>() => {
+                check_effect_lease()?;
+                self.stop(b).await.context(
+                    "Startup after backup failed and stopping the VM requires reconciliation",
+                )?;
+                tracing::warn!(%error, "Minecraft did not resume after backup; the VM was stopped");
+                result["resume_rolled_back"] = json!(true);
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(())
     }
     async fn download(
         &self,

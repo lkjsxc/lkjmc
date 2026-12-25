@@ -35,13 +35,16 @@ import org.slf4j.Logger;
       @Dependency(id = "ambassador", optional = true)
     })
 public final class LkjmcProxy {
+  /** The wording must not hold a message back for long when Core is slow. */
+  private static final Duration LANGUAGE_WAIT = Duration.ofSeconds(5);
+
   private final ProxyServer proxy;
   private final Logger log;
   private final Path directory;
   private final ExecutorService io = Executors.newVirtualThreadPerTaskExecutor();
   private final ScheduledExecutorService timers = Executors.newScheduledThreadPool(3);
   private final ConcurrentMap<UUID, Session> sessions = new ConcurrentHashMap<>();
-  private final ConcurrentMap<UUID, String> languages = new ConcurrentHashMap<>();
+  private final Languages languages = new Languages();
   private final ConcurrentMap<UUID, JsonObject> servers = new ConcurrentHashMap<>();
   private final Set<UUID> working = ConcurrentHashMap.newKeySet();
   private final ConcurrentMap<UUID, Departure> departures = new ConcurrentHashMap<>();
@@ -152,6 +155,7 @@ public final class LkjmcProxy {
   }
 
   private void refresh() throws Exception {
+    long asked = languages.ask();
     JsonObject projection = core.get("/internal/v1/projection");
     if (!projection.get("role").getAsString().equals("proxy"))
       throw new IllegalStateException("Wrong service role");
@@ -189,9 +193,11 @@ public final class LkjmcProxy {
       JsonObject account = value.getAsJsonObject();
       UUID nativeId = CoreClient.uuid(account, "native_uuid");
       connected.add(nativeId);
-      languages.put(nativeId, CoreClient.string(account, "language", "en"));
+      languages.learn(nativeId, CoreClient.string(account, "language", "en"), asked);
     }
-    languages.keySet().retainAll(connected);
+    // A player who logged in while this projection was under way is not in it yet.
+    connected.addAll(sessions.keySet());
+    languages.retain(connected);
     projectionContact = System.nanoTime();
   }
 
@@ -230,6 +236,7 @@ public final class LkjmcProxy {
                   com.lkjsxc.lkjmc.common.SystemMessage.of(
                           "text.your_java_account_must_be_authenticated")
                       .toString());
+            long asked = languages.ask();
             JsonObject result =
                 core.post(
                     "/internal/v1/game/connect",
@@ -244,11 +251,13 @@ public final class LkjmcProxy {
                         player.getUniqueId(),
                         "session_id",
                         UUID.randomUUID()));
-            languages.put(player.getUniqueId(), CoreClient.string(result, "language", "en"));
             Session session = new Session(player, result);
             session.typedHost = Hosts.normalize(player.getRawVirtualHost().orElse(""));
             session.hostTarget = Hosts.resolve(session.typedHost, hosts).orElse(null);
-            if (sessions.putIfAbsent(player.getUniqueId(), session) != null) {
+            boolean first = sessions.putIfAbsent(player.getUniqueId(), session) == null;
+            languages.learn(
+                player.getUniqueId(), CoreClient.string(result, "language", "en"), asked);
+            if (!first) {
               core.post("/internal/v1/game/disconnect", session.body(null));
               throw new IllegalArgumentException(
                   com.lkjsxc.lkjmc.common.SystemMessage.of("text.this_account_is_already_connected")
@@ -412,7 +421,10 @@ public final class LkjmcProxy {
               event
                   .getPlayer()
                   .disconnect(refused(event.getPlayer(), SystemMessage.decode(encoded)));
-            else tell(event.getPlayer(), encoded);
+            else {
+              currentLanguage(event.getPlayer());
+              tell(event.getPlayer(), encoded);
+            }
           }
         });
   }
@@ -578,7 +590,7 @@ public final class LkjmcProxy {
               heartbeat(session);
               session.departure = null;
             }
-            orient(session, destination);
+            io.execute(() -> orient(session, destination));
             String forced = session.hostTarget;
             if (forced != null && destination.equals(lobby)) {
               session.hostTarget = null; // Only the first arrival follows the typed address.
@@ -607,7 +619,8 @@ public final class LkjmcProxy {
 
   /** Tab list header and footer: where the player is, and how to go somewhere else. */
   private void orient(Session session, UUID where) {
-    String language = language(session.player);
+    String language = currentLanguage(session.player);
+    if (session(session.player) != session || !where.equals(session.serverId)) return;
     String place = where.equals(lobby) ? Messages.text(language, "text.lobby") : worldName(where);
     session.player.sendPlayerListHeaderAndFooter(
         Notices.tabHeader(), Notices.tabFooter(language, place));
@@ -661,7 +674,7 @@ public final class LkjmcProxy {
             "failed",
             "text.travel_to_0_failed_1",
             CoreClient.string(job.getAsJsonObject("payload"), "server_name", "server"),
-            renderReason(session.player, job.get("error"), "text.choose_the_destination_again"));
+            reason(job.get("error"), "text.choose_the_destination_again"));
       }
     session.lastGood = System.nanoTime();
   }
@@ -696,6 +709,7 @@ public final class LkjmcProxy {
   private void submitJoin(Player player, UUID target) {
     io.execute(
         () -> {
+          currentLanguage(player);
           try {
             Session s = session(player);
             if (s == null) {
@@ -871,6 +885,7 @@ public final class LkjmcProxy {
     }
     io.execute(
         () -> {
+          currentLanguage(player);
           try {
             Session s = session(player);
             if (s == null) {
@@ -922,6 +937,7 @@ public final class LkjmcProxy {
 
   /** The player typed a world's own address: after the lobby login, take them there. */
   private void hostRoute(Session s, String target) {
+    currentLanguage(s.player);
     try {
       List<Directory.Entry> all = worlds(s, true);
       Directory.Entry world =
@@ -956,12 +972,13 @@ public final class LkjmcProxy {
    */
   private void connect(Player player, String[] args) {
     String query = String.join(" ", args).strip();
-    if (query.isEmpty()) {
-      tellId(player, Tone.INFO, "game.connect.usage");
-      return;
-    }
     io.execute(
         () -> {
+          currentLanguage(player);
+          if (query.isEmpty()) {
+            tellId(player, Tone.INFO, "game.connect.usage");
+            return;
+          }
           try {
             Session s = session(player);
             if (s == null) {
@@ -1032,6 +1049,7 @@ public final class LkjmcProxy {
    * @param district a lobby district (survival, creative, modded), or null for every world
    */
   private void directory(Player player, String district) {
+    currentLanguage(player);
     try {
       Session s = session(player);
       if (s == null) {
@@ -1069,6 +1087,7 @@ public final class LkjmcProxy {
             io.execute(
                 () -> {
                   if (session(player) != s || index < 0 || index >= form.buttons().size()) return;
+                  currentLanguage(player);
                   DirectoryForm.Button button = form.buttons().get(index);
                   Directory.Entry world =
                       all.stream().filter(w -> w.id().equals(button.id())).findFirst().orElse(null);
@@ -1099,6 +1118,7 @@ public final class LkjmcProxy {
         () -> {
           Session s = session(player);
           if (s == null) return;
+          currentLanguage(player);
           try {
             JsonObject body = s.body(null);
             body.addProperty("join_phase", "cancel");
@@ -1158,7 +1178,7 @@ public final class LkjmcProxy {
                   if (s != null)
                     s.player.disconnect(
                         Notices.kicked(
-                            language(s.player),
+                            currentLanguage(s.player),
                             payload.has("reason") && !payload.get("reason").isJsonNull()
                                 ? payload.get("reason").getAsString()
                                 : null));
@@ -1264,9 +1284,11 @@ public final class LkjmcProxy {
     }
     // Returning to the lobby is greeted by the lobby itself; a second welcome is only noise.
     if (key.equals("text.arrived_at_0") && lobby.equals(CoreClient.uuid(job, "server_id"))) return;
-    tell(s.player, tone, Messages.render(language(s.player), SystemMessage.of(key, values)));
-    if (key.equals("text.arrived_at_0"))
-      s.player.showTitle(Notices.arrived(language(s.player), name));
+    String language = currentLanguage(s.player);
+    Object[] worded =
+        Arrays.stream(values).map(v -> v instanceof Wording w ? w.in(language) : v).toArray();
+    tell(s.player, tone, Messages.render(language, SystemMessage.of(key, worded)));
+    if (key.equals("text.arrived_at_0")) s.player.showTitle(Notices.arrived(language, name));
   }
 
   /**
@@ -1342,8 +1364,7 @@ public final class LkjmcProxy {
           s.join = null;
           release(s);
           String state = CoreClient.string(fenced, "state", "failed");
-          if (state.equals("succeeded"))
-            notice(s, job, state, "text.your_arrival_at_0_was_confirmed", targetName);
+          if (state.equals("succeeded")) arrived(s, job, targetName);
           else
             notice(
                 s,
@@ -1351,8 +1372,8 @@ public final class LkjmcProxy {
                 state,
                 "text.travel_to_0_failed_1",
                 targetName,
-                Messages.text(
-                    language(s.player),
+                reason(
+                    null,
                     "text.the_destination_did_not_confirm_in_time_choose_a_server_b3bf605290"));
           return;
         }
@@ -1403,7 +1424,7 @@ public final class LkjmcProxy {
               state,
               "text.travel_to_0_failed_1",
               targetName,
-              renderReason(s.player, route.get("error"), "text.choose_the_destination_again"));
+              reason(route.get("error"), "text.choose_the_destination_again"));
         if (state.equals("cancelled"))
           notice(
               s,
@@ -1565,13 +1586,7 @@ public final class LkjmcProxy {
       // A lost API response may follow a real arrival. Recheck Core's terminal state;
       // never replace an observed success with a failure or replay a connection.
       if (attempt != null && attempt.connection != null && !attempt.connection.isDone()) {
-        notice(
-            s,
-            job,
-            "fencing",
-            "text.travel_to_0_failed_1",
-            targetName,
-            Messages.error(language(s.player), error));
+        notice(s, job, "fencing", "text.travel_to_0_failed_1", targetName, error(error));
         // Keep the old attempt until its natural completion; timer retries with
         // the same lease and poll retries after lease rotation both observe it.
         return;
@@ -1593,20 +1608,27 @@ public final class LkjmcProxy {
             state,
             "text.travel_to_0_was_cancelled_choose_a_server_when_you_are_ready",
             targetName);
-      else
-        notice(
-            s,
-            job,
-            state,
-            "text.travel_to_0_failed_1",
-            targetName,
-            Messages.error(languages.getOrDefault(s.player.getUniqueId(), "en"), error));
+      else notice(s, job, state, "text.travel_to_0_failed_1", targetName, error(error));
       if (attempt != null
           && attempt.expired
           && s.player.getCurrentServer().isPresent()
           && id(s.player.getCurrentServer().get().getServer()).equals(target)
           && !state.equals("succeeded")) recoverLobby(s);
     }
+  }
+
+  /** A slow arrival is still a welcome, unless the player has moved on since. */
+  private void arrived(Session s, JsonObject job, String targetName) {
+    boolean stillHere =
+        s.player.getCurrentServer().isPresent()
+            && id(s.player.getCurrentServer().get().getServer())
+                .equals(CoreClient.uuid(job, "server_id"));
+    notice(
+        s,
+        job,
+        "succeeded",
+        stillHere ? "text.arrived_at_0" : "text.your_arrival_at_0_was_confirmed",
+        targetName);
   }
 
   private void confirmArrivals(Session s) {
@@ -1625,18 +1647,7 @@ public final class LkjmcProxy {
                   job.getAsJsonObject("payload"),
                   "server_name",
                   job.get("server_id").getAsString());
-          if (state.equals("succeeded")) {
-            boolean stillHere =
-                s.player.getCurrentServer().isPresent()
-                    && id(s.player.getCurrentServer().get().getServer())
-                        .equals(CoreClient.uuid(job, "server_id"));
-            notice(
-                s,
-                job,
-                state,
-                stillHere ? "text.arrived_at_0" : "text.your_arrival_at_0_was_confirmed",
-                targetName);
-          }
+          if (state.equals("succeeded")) arrived(s, job, targetName);
         }
       } catch (Exception e) {
         log.warn("Arrival record awaits retry: {}", e.getMessage());
@@ -1690,8 +1701,27 @@ public final class LkjmcProxy {
     return id;
   }
 
+  /** The last known language, for places that cannot wait for Core. */
   private String language(Player player) {
-    return languages.getOrDefault(player.getUniqueId(), "en");
+    String known = languages.get(player.getUniqueId());
+    return known == null ? "en" : known;
+  }
+
+  /**
+   * Asks Core for the account's language. It can change at any time in a backend's menu or on the
+   * Web, and the projection only follows some seconds later, so ask before speaking to a player.
+   * Without an answer the last known language stays. Never call this on an event or timer thread.
+   */
+  private String currentLanguage(Player player) {
+    long asked = languages.ask();
+    try {
+      JsonObject profile =
+          core.get("/internal/v1/game/profile/" + player.getUniqueId(), LANGUAGE_WAIT);
+      languages.learn(player.getUniqueId(), CoreClient.string(profile, "language", "en"), asked);
+    } catch (Exception e) {
+      log.debug("Keeping the last known language: {}", e.getMessage());
+    }
+    return language(player);
   }
 
   private Component text(Player player, String encoded) {
@@ -1702,11 +1732,22 @@ public final class LkjmcProxy {
     return Component.text(Messages.render(language(player), message));
   }
 
-  private String renderReason(Player player, JsonElement value, String fallbackId) {
-    if (value == null || value.isJsonNull()) return Messages.text(language(player), fallbackId);
-    return value.isJsonPrimitive()
-        ? Messages.error(language(player), value.getAsString())
-        : Messages.render(language(player), value);
+  /** A part of a message that is worded only when the message is said. */
+  private interface Wording {
+    String in(String language);
+  }
+
+  private static Wording reason(JsonElement value, String fallbackId) {
+    return language -> {
+      if (value == null || value.isJsonNull()) return Messages.text(language, fallbackId);
+      return value.isJsonPrimitive()
+          ? Messages.error(language, value.getAsString())
+          : Messages.render(language, value);
+    };
+  }
+
+  private static Wording error(String encoded) {
+    return language -> Messages.error(language, encoded);
   }
 
   private Component screen(Player player, String encoded) {

@@ -11,6 +11,7 @@ import java.util.concurrent.*;
 /** The credential belongs to this trusted adapter. It is never sent in plugin messages. */
 public final class CoreClient implements AutoCloseable {
   public static final Gson JSON = new GsonBuilder().disableHtmlEscaping().create();
+  private static final Duration TIMEOUT = Duration.ofSeconds(20);
   private final HttpClient http;
   private final URI origin;
   private final String token;
@@ -33,23 +34,28 @@ public final class CoreClient implements AutoCloseable {
   }
 
   public JsonObject get(String path) throws Exception {
-    return request("GET", path, null);
+    return request("GET", path, null, TIMEOUT);
+  }
+
+  public JsonObject get(String path, Duration timeout) throws Exception {
+    return request("GET", path, null, timeout);
   }
 
   public JsonObject post(String path, JsonObject value) throws Exception {
-    return request("POST", path, value);
+    return request("POST", path, value, TIMEOUT);
   }
 
   public JsonObject post(String path, JsonArray value) throws Exception {
-    return request("POST", path, value);
+    return request("POST", path, value, TIMEOUT);
   }
 
-  private JsonObject request(String method, String path, JsonElement data) throws Exception {
+  private JsonObject request(String method, String path, JsonElement data, Duration timeout)
+      throws Exception {
     if (!path.startsWith("/internal/v1/"))
       throw new IllegalArgumentException("Not an internal endpoint");
     var builder =
         HttpRequest.newBuilder(origin.resolve(path))
-            .timeout(Duration.ofSeconds(20))
+            .timeout(timeout)
             .header("Authorization", "Bearer " + token)
             .header("Content-Type", "application/json")
             .header("User-Agent", "lkjmc-adapter/0.1");

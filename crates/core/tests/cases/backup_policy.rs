@@ -396,3 +396,82 @@ async fn concurrent_manual_official_backups_queue_only_one_save(pool: PgPool) {
         1
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn failed_database_dump_is_reported_before_it_is_retried(pool: PgPool) {
+    let mut app = app(pool);
+    let config = Arc::make_mut(&mut app.config);
+    config.pg_dump = "/bin/false".into();
+    config.database_url = "postgres://127.0.0.1/unused".into();
+    let (server, _) = official(&app).await;
+    let admin = account(&app, "保存失敗の担当者", true).await;
+    run(&app, &admin, Command::OfficialBackup).await;
+    let token = host_token(&app).await;
+    let (_, response) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = response["job"].clone();
+    let lease = job["lease_token"].clone();
+    let route = format!("/internal/v1/jobs/{}", job["id"].as_str().unwrap());
+    let context = json!({"lease_token":lease});
+    let (status, _) = host_http(&app, &token, &format!("{route}/context"), context).await;
+    assert_eq!(status, StatusCode::OK);
+    sqlx::query(
+        "UPDATE servers SET observed='stopped',players=0,last_observed_at=now() WHERE id=$1",
+    )
+    .bind(server)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    let route = format!("{route}/backup");
+    let action = |name: &'static str| {
+        let (app, token, route) = (app.clone(), token.clone(), route.clone());
+        let body = json!({"lease_token":lease,"action":name});
+        async move { host_http(&app, &token, &route, body).await }
+    };
+    assert_eq!(action("freeze").await.0, StatusCode::OK);
+    assert_eq!(action("dump").await.1["phase"], "dumping");
+    let mut step = json!({});
+    for _ in 0..100 {
+        step = action("status").await.1;
+        if step["phase"] == "frozen" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(step["error"].is_string(), "{step}");
+    // The host only sends dump again; this reply is where it learns of the failure.
+    let (status, step) = action("dump").await;
+    assert_eq!(status, StatusCode::OK, "{step}");
+    assert!(step["error"].is_string(), "{step}");
+    assert_eq!(step["phase"], "frozen");
+    assert_eq!(action("dump").await.1["phase"], "dumping");
+    // The retried dump may still be cleaning up its partial file.
+    let _ = std::fs::remove_dir_all(&app.config.storage);
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn pinned_official_backup_stays_listed_after_a_hundred_newer_ones(pool: PgPool) {
+    use chrono::{Duration, Utc};
+    let app = app(pool);
+    let (server, _) = official(&app).await;
+    let admin = account(&app, "固定した保存の管理者", true).await;
+    let old = Utc::now() - Duration::days(101);
+    let pinned = backup_generation(&app, admin.id, server, old, "ready", true).await;
+    let command = Command::BackupPin {
+        id: pinned,
+        pinned: true,
+    };
+    run(&app, &admin, command).await;
+    for day in 1..=100 {
+        let when = old + Duration::days(day);
+        backup_generation(&app, admin.id, server, when, "pruned", true).await;
+    }
+    let route = "/api/v1/view/admin?section=backups";
+    let (status, view) = http(&app, &admin, "GET", route, json!({}), false).await;
+    assert_eq!(status, StatusCode::OK, "{view}");
+    let listed = view["backups"].as_array().unwrap();
+    assert!(
+        listed.iter().any(|b| b["id"] == json!(pinned)),
+        "A pinned backup must stay available to unpin"
+    );
+    assert_eq!(listed.len(), 101);
+}

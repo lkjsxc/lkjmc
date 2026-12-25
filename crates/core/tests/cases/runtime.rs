@@ -243,3 +243,125 @@ async fn machine_observations_do_not_manufacture_game_readiness(pool: PgPool) {
         StatusCode::FORBIDDEN
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn ended_console_uncertainty_does_not_block_later_server_changes(pool: PgPool) {
+    let app = app(pool);
+    let admin = account(&app, "Console administrator", true).await;
+    let token = host_token(&app).await;
+    let mut refused = Vec::new();
+    for change in ["settings", "import", "delete"] {
+        let server = custom_server(&app, admin.id).await;
+        run(
+            &app,
+            &admin,
+            Command::ServerConsole {
+                id: server,
+                line: "say once".into(),
+            },
+        )
+        .await;
+        let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+        let job = &leased["job"];
+        assert_eq!(job["server_id"], json!(server));
+        let job_id = id(job, "id");
+        let (_, context) = host_http(
+            &app,
+            &token,
+            &format!("/internal/v1/jobs/{job_id}/context"),
+            json!({"lease_token":job["lease_token"]}),
+        )
+        .await;
+        let receipt = json!({"effect":"uncertain","prepared_receipt":true,"job_id":job_id,
+            "command_sha256":auth::hash("say once\n"),"authorized_at":context["job"]["host_authorized_at"],
+            "prepared_lease_token":job["lease_token"]});
+        let (status, body) = host_http(
+            &app,
+            &token,
+            &format!("/internal/v1/jobs/{job_id}/ack"),
+            json!({"lease_token":job["lease_token"],"state":"delivery_unknown","result":receipt}),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        let command = match change {
+            "settings" => Command::ServerSettings {
+                id: server,
+                expected_revision: 0,
+                settings: json!({"properties":{"difficulty":"hard"},"configs":{},"jvm_args":null}),
+            },
+            "import" => {
+                sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1")
+                    .bind(server)
+                    .execute(&app.db)
+                    .await
+                    .unwrap();
+                Command::ServerImport {
+                    id: server,
+                    bundle: Uuid::new_v4(),
+                    manifest_sha256: "a".repeat(64),
+                    runtime_ref: "runtime:fixture".into(),
+                }
+            }
+            _ => Command::ServerDelete {
+                id: server,
+                skip_backup: true,
+            },
+        };
+        if let Err(error) = commands::execute(
+            &app,
+            &admin,
+            Request {
+                request_id: Uuid::new_v4(),
+                command,
+            },
+        )
+        .await
+        {
+            refused.push((change, error.status));
+        }
+        // Leave only the next console command for the following poll.
+        sqlx::query("UPDATE jobs SET state='cancelled' WHERE state='queued'")
+            .execute(&app.db)
+            .await
+            .unwrap();
+    }
+    assert!(refused.is_empty(), "{refused:?}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn backup_whose_game_cannot_resume_is_ready_and_leaves_the_server_stopped(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Backup owner", false).await;
+    let server = custom_server(&app, owner.id).await;
+    let token = host_token(&app).await;
+    run(&app, &owner, Command::ServerBackup { id: server }).await;
+    let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    let job_id = id(job, "id");
+    host_http(
+        &app,
+        &token,
+        &format!("/internal/v1/jobs/{job_id}/context"),
+        json!({"lease_token":job["lease_token"]}),
+    )
+    .await;
+    let result = json!({"effect":"committed","verified":true,"backup_id":job["payload"]["backup_id"],
+        "server_id":server,"resume_rolled_back":true});
+    let (status, body) = host_http(
+        &app,
+        &token,
+        &format!("/internal/v1/jobs/{job_id}/ack"),
+        json!({"lease_token":job["lease_token"],"state":"succeeded","result":result}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let row: (String, String, bool, bool, String) = sqlx::query_as("SELECT s.desired,s.observed,s.maintenance,s.error IS NOT NULL,b.state FROM servers s JOIN backups b ON b.server_id=s.id WHERE s.id=$1")
+        .bind(server)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    assert_eq!(
+        row,
+        ("stopped".into(), "stopped".into(), false, true, "ready".into())
+    );
+}
