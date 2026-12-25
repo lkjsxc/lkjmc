@@ -271,6 +271,11 @@ pub(super) async fn complete(
         .bind(actor)
         .execute(&mut *db)
         .await?;
+    // Linked again from the remaining account; otherwise nobody in the game could end it.
+    sqlx::query("DELETE FROM discord_links WHERE account_id=$1")
+        .bind(other)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("DELETE FROM sessions WHERE account_id IN ($1,$2)")
         .bind(actor)
         .bind(other)

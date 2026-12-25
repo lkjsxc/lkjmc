@@ -419,8 +419,9 @@ entrypoint for unattended administration. It accepts a root-owned private reques
 file, an existing platform administrator account UUID and a new root-private
 receipt path. It never creates browser/player sessions and never treats a host or
 game credential as a browser bearer. No HTTP route or browser authentication
-policy changes. Only hosting commands are accepted; player/social/world actions
-are rejected. The dispatcher rechecks administrator status, bans, merges and the
+policy changes. Only hosting commands are accepted, including the limits of a
+hosting tier (`rank_configure`); giving a tier to a player (`rank_set`) and other
+player/social/world actions are rejected. The dispatcher rechecks administrator status, bans, merges and the
 deployment gate in its normal account-locked transaction and retains the same
 idempotency records and host-job path.
 

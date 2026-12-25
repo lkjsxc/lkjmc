@@ -391,5 +391,11 @@
   "text.make_room_in_your_inventory_first": "先に持ち物を空けておいてください",
   "text.committed_participant": "参加が決まっています",
   "text.no_expedition_return_needed": "いまは遠征に出ていません",
-  "text.there_is_no_expedition_to_return_from": "戻るところはありません。遠征は、メニューの「遠征」から始められます。"
+  "text.there_is_no_expedition_to_return_from": "戻るところはありません。遠征は、メニューの「遠征」から始められます。",
+  "game.discord.title": "Discord連携",
+  "game.discord.usage": "サークルのDiscordボットからコードをもらい、/lkjmc discord コード と入力してください。解除は /lkjmc discord unlink です。",
+  "game.discord.confirm": "{0} と連携する",
+  "game.discord.confirm_hint": "自分のDiscordのときだけ選んでください。Discordから、あなたのサーバーの起動・停止や招待ができるようになります。",
+  "game.discord.cancel": "連携しない",
+  "game.discord.cancel_hint": "名前に心当たりがなければ、こちらを選んでください。"
 }

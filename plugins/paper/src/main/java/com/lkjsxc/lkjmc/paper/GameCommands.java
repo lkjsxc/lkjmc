@@ -53,6 +53,11 @@ final class GameCommands implements CommandExecutor, TabCompleter {
           } else m.teleportRequests(p, null, "review");
         }
         case "guide" -> m.guide(p);
+        case "discord" -> {
+          if (args.length != 2) m.inform(p, m.tr(p, "game.discord.usage"));
+          else if (args[1].equalsIgnoreCase("unlink")) m.discordUnlink(p);
+          else m.discordLink(p, args[1]);
+        }
         case "menu" -> m.root(p);
         case "help", "?" -> help(p);
         default -> {
@@ -89,7 +94,7 @@ final class GameCommands implements CommandExecutor, TabCompleter {
   }
 
   private static final List<String> SUBCOMMANDS =
-      List.of("help", "guide", "menu", "worlds", "people", "timeline", "language");
+      List.of("help", "guide", "menu", "worlds", "people", "timeline", "language", "discord");
 
   /** One short list of what players can type here, with the same wording everywhere. */
   private void help(Player p) {

@@ -419,8 +419,11 @@ test("phone layouts keep copy and preset controls large enough to tap", async ({
   // Tabs keep their place whether or not the status pill is shown.
   await page.goto(url(`/hosting/servers/${sid}/console`));
   const tabs = page.locator(".section-nav");
+  // The tabs show before the server has loaded; measure once the pill is there.
+  await expect(page.locator(".hosting-identity .status")).toBeVisible();
   const withPill = (await tabs.boundingBox())!.y;
   await page.goto(url(`/hosting/servers/${sid}`));
+  await expect(page.locator(".hosting-identity")).toBeVisible();
   await expect(page.locator(".hosting-identity .status")).toHaveCount(0);
   expect((await tabs.boundingBox())!.y).toBe(withPill);
 });

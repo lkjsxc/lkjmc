@@ -24,6 +24,7 @@ pub mod server_settings;
 pub mod server_tools;
 pub mod services;
 pub mod social;
+pub mod society;
 pub mod system_message;
 pub mod timeline;
 pub mod world;
@@ -156,6 +157,11 @@ pub fn router(app: App) -> axum::Router {
             post(services::game_disconnect),
         )
         .route("/internal/v1/game/command", post(services::game_command))
+        .route("/internal/v1/society/link/start", post(society::link_start))
+        .route("/internal/v1/society/link/end", post(society::link_end))
+        .route("/internal/v1/society/view", post(society::view))
+        .route("/internal/v1/society/command", post(society::command))
+        .route("/internal/v1/society/job", post(society::job))
         .route("/internal/v1/game/event", post(services::game_event))
         .route(
             "/internal/v1/game/profile/{native_id}",

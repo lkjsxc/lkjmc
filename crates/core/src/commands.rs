@@ -150,6 +150,13 @@ pub enum Command {
         storage_mib: i64,
     },
     LinkBegin,
+    DiscordLinkShow {
+        code: String,
+    },
+    DiscordLinkConfirm {
+        code: String,
+    },
+    DiscordLinkEnd,
     LinkPresent {
         code: String,
     },
@@ -560,12 +567,19 @@ async fn execute_checked(
         | LinkBegin
         | LinkPresent { .. }
         | LinkConfirm { .. } => crate::world::command(&mut tx, actor, &request.command).await?,
+        DiscordLinkShow { .. } | DiscordLinkConfirm { .. } | DiscordLinkEnd => {
+            crate::society::link_command(&mut tx, actor, &request.command).await?
+        }
         ListingCreate { .. } | ListingCancel { .. } | ListingBuy { .. } | WalletTransfer { .. } => {
             crate::economy::command(&mut tx, actor, &request.command, request.request_id).await?
         }
         _ => crate::social::command(&mut tx, actor, &request.command).await?,
     };
     let response = json!({"request_id":request.request_id,"result":result});
+    if matches!(request.command, DiscordLinkShow { .. }) {
+        // Changes nothing, and stored answers never expire: do not keep the Discord name.
+        return Ok(response);
+    }
     sqlx::query("INSERT INTO idempotency(actor,key,request_hash,response) VALUES($1,$2,$3,$4)")
         .bind(actor.id)
         .bind(request.request_id)
