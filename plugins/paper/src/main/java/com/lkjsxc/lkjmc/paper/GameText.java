@@ -21,9 +21,9 @@ final class GameText {
     if (!first) return List.of(Messages.text(language, "game.lobby.first_worlds"));
     return List.of(
         Messages.text(language, "game.lobby.first_welcome"),
-        Messages.text(language, "game.lobby.first_about"),
         Messages.text(language, "game.lobby.first_worlds"),
         Messages.text(language, "game.lobby.first_menu"),
+        Messages.text(language, "game.lobby.first_about"),
         Messages.text(language, "game.lobby.first_guide"));
   }
 

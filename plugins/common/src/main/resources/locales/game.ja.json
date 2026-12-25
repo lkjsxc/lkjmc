@@ -182,7 +182,7 @@
   "game.dir.hidden_closed": "参加できないワールドが、ほかに{0}件あります。理由は /go ワールド名 で見られます。",
   "game.dir.hidden_modded": "MODが必要なワールドが{0}件あります。参加方法はWebの「ワールド」で見られます。",
   "game.guide.title": "ガイド",
-  "game.guide.hint": "サーバーの紹介と遊び方",
+  "game.guide.hint": "ワールドの選び方と遊び方",
   "game.guide.about.title": "このサーバーについて",
   "game.guide.about.text": "lkjmc は、lkjsxc が運営するマイクラサーバーです。\nZEN大学マイクラサークルの公式サーバーでもあります。\nJava版と統合版の人が一緒に遊べます。",
   "game.guide.worlds.title": "ワールドを選ぶ",

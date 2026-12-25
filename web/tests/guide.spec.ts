@@ -48,7 +48,9 @@ test("the guide is readable with and without an account", async ({
   await page.goto(url("/play"));
   await page.locator(".guide-link").click();
   await expect(page.locator("h1")).toHaveText("Guide");
-  await expect(page.locator(".guide")).toContainText(
+  // It opens with how to get in; whose server this is comes last.
+  await expect(page.locator(".guide h2").first()).toHaveText("Joining");
+  await expect(page.locator(".guide section").last()).toContainText(
     "official server of the ZEN University Minecraft society",
   );
   state.failures["/api/v1/me"] = 401;
