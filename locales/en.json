@@ -2170,5 +2170,6 @@
   "text.the_discord_account_is_invalid": "The Discord account is invalid.",
   "text.link_your_discord_account_in_the_game_first": "Link your Discord account in the game first.",
   "text.no_player_with_that_name_has_joined_yet": "No player with that name has joined yet.",
-  "text.more_than_one_player_has_used_that_name": "More than one player has used that name."
+  "text.more_than_one_player_has_used_that_name": "More than one player has used that name.",
+  "text.the_request_is_malformed": "The request is malformed."
 }

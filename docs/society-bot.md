@@ -6,7 +6,7 @@ opens only these five calls. Each is a `POST` with a JSON body.
 
 | Path under `/internal/v1/society/` | Body | Answer |
 | --- | --- | --- |
-| `link/start` | `discord_id`, `discord_name` | `code`, `expires_at` |
+| `link/start` | `discord_id`, `discord_username` | `code`, `expires_at` |
 | `link/end` | `discord_id` | `linked: false` |
 | `view` | `discord_id` | `linked`, `name`, `servers`, `create` |
 | `command` | `discord_id`, `request_id`, `command` | `request_id`, `result` |
@@ -15,7 +15,8 @@ opens only these five calls. Each is a `POST` with a JSON body.
 ## Linking
 
 The bot shows the code only to the person who asked. They type
-`/lkjmc discord CODE` in the game, see the Discord name and confirm. A code works
+`/lkjmc discord CODE` in the game, see the Discord username and confirm. Send the
+unique username, never a display name, which anyone can copy. A code works
 once, for 10 minutes, and a newer one replaces it. A Discord user and an account
 have one link each, and the newest confirmed link wins. `/lkjmc discord unlink`
 and `link/end` both end it.
@@ -31,7 +32,10 @@ and `link/end` both end it.
   player still accepts it in lkjmc.
 
 Create, start and stop return `result.job_id`. Ask `job` until `state` is
-`succeeded`, `failed` or `cancelled`. To retry, send the same `request_id` with
+`succeeded`, `failed` or `cancelled`. Two starts differ: a server that already runs
+answers `result.state` `running` without a job, and one with an operation under way
+answers with that job. Read its `kind`: after a finished create or stop, look at
+`view` and start again if needed. To retry, send the same `request_id` with
 the same command: it runs once. Use a new one for a new action.
 
 There is no console command. The official world and the lobby cannot be
@@ -48,8 +52,11 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | `no_allowance` | creating would exceed the hosting allowance |
 | `version_unavailable` | that `runtime_ref` is not offered |
 | `player_not_found`, `player_ambiguous` | the invite target matches nobody, or two accounts |
-| `invalid_discord_id`, `invalid_request` | the request is malformed |
-| `conflict` | already done, or another operation is running |
-| `rate_limited`, `unavailable` | try again later |
+| `player_unavailable` | this member cannot invite that player |
+| `too_many_running` | starting would exceed what may run at once |
+| `invalid_discord_id`, `invalid_discord_username`, `invalid_request` | the request is malformed |
+| `not_found` | no such job for this member |
+| `conflict` | already done, another operation is running, or a reused `request_id` |
+| `rate_limited`, `unavailable`, `internal_error` | try again later |
 
 `view.create.refusal` is `null`, `no_allowance` or `no_versions`.

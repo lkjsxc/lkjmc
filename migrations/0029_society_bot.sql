@@ -1,3 +1,5 @@
+-- Fail and retry instead of queueing every service login behind a long transaction.
+SET LOCAL lock_timeout='5s';
 -- The Society's Discord bot acts for members who linked their own Discord user
 -- to their lkjmc account by typing a one-time code in the game.
 ALTER TABLE service_credentials DROP CONSTRAINT service_credentials_role_check;
@@ -15,4 +17,14 @@ CREATE TABLE discord_link_codes (
     discord_name text NOT NULL,
     code_hash text NOT NULL UNIQUE,
     expires_at timestamptz NOT NULL
+);
+-- Answers by Discord user, not by account: a retry after relinking must not act twice.
+CREATE TABLE society_requests (
+    discord_id text NOT NULL,
+    request_id uuid NOT NULL,
+    account_id uuid NOT NULL REFERENCES accounts,
+    request_hash text NOT NULL,
+    response jsonb NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now(),
+    PRIMARY KEY(discord_id,request_id)
 );

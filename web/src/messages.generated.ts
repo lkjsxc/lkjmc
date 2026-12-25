@@ -2173,6 +2173,7 @@ export interface MessageParameters {
   "text.link_your_discord_account_in_the_game_first": Record<string, never>;
   "text.no_player_with_that_name_has_joined_yet": Record<string, never>;
   "text.more_than_one_player_has_used_that_name": Record<string, never>;
+  "text.the_request_is_malformed": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4348,5 +4349,6 @@ export interface MessageArguments {
   "text.link_your_discord_account_in_the_game_first": [];
   "text.no_player_with_that_name_has_joined_yet": [];
   "text.more_than_one_player_has_used_that_name": [];
+  "text.the_request_is_malformed": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

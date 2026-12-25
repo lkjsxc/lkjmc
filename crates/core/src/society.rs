@@ -6,18 +6,38 @@
 use crate::{
     App,
     auth::{Actor, audit, hash, random_token},
-    commands::{Command, Request},
+    commands::Command,
     error::{Error, Result},
     services::Service,
+    system_message::SystemMessage,
 };
-use axum::{Json, extract::State, http::StatusCode};
-use serde::Deserialize;
+use axum::{
+    Json,
+    extract::{FromRequest, Request as HttpRequest, State},
+    http::StatusCode,
+};
+use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Row};
 use uuid::Uuid;
 
 const NO_ALLOWANCE: &str =
     "text.this_exceeds_your_server_creation_allowance_ask_an_admi_34c36ec796";
+
+const TOO_MANY_RUNNING: &str =
+    "text.this_exceeds_your_tier_s_concurrent_server_memory_or_cp_5b73617ecf";
+
+/// A JSON body whose mistakes are answered like every other refusal, with a code.
+pub struct Body<T>(T);
+impl<T: DeserializeOwned> FromRequest<App> for Body<T> {
+    type Rejection = Error;
+    async fn from_request(request: HttpRequest, app: &App) -> Result<Self> {
+        match Json::<T>::from_request(request, app).await {
+            Ok(Json(value)) => Ok(Self(value)),
+            Err(_) => Err(Error::invalid("text.the_request_is_malformed")),
+        }
+    }
+}
 
 fn refuse(status: StatusCode, code: &'static str, message: &str) -> Error {
     Error {
@@ -42,35 +62,56 @@ fn discord_id(value: &str) -> Result<&str> {
 }
 
 /// The linked account, only while it may use lkjmc at all.
-async fn linked(app: &App, discord: &str) -> Result<Option<Uuid>> {
+async fn linked(db: &mut PgConnection, discord: &str) -> Result<Option<Uuid>> {
     Ok(sqlx::query_scalar("SELECT a.id FROM discord_links l JOIN accounts a ON a.id=l.account_id WHERE l.discord_id=$1 AND a.merged_into IS NULL AND (a.banned_until IS NULL OR a.banned_until<now())")
-        .bind(discord_id(discord)?).fetch_optional(&app.db).await?)
+        .bind(discord_id(discord)?).fetch_optional(db).await?)
 }
-async fn required(app: &App, discord: &str) -> Result<Uuid> {
-    linked(app, discord).await?.ok_or_else(|| {
-        refuse(
-            StatusCode::CONFLICT,
-            "not_linked",
-            "text.link_your_discord_account_in_the_game_first",
-        )
-    })
+fn not_linked() -> Error {
+    refuse(
+        StatusCode::CONFLICT,
+        "not_linked",
+        "text.link_your_discord_account_in_the_game_first",
+    )
+}
+async fn required(db: &mut PgConnection, discord: &str) -> Result<Uuid> {
+    linked(db, discord).await?.ok_or_else(not_linked)
+}
+fn member(account: Uuid) -> Actor {
+    Actor {
+        id: account,
+        admin: false,
+        csrf: String::new(),
+        session_hash: String::new(),
+    }
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkStart {
     discord_id: String,
-    discord_name: String,
+    /// The unique username. A display name could be copied from someone else.
+    discord_username: String,
 }
 /// A new code replaces the previous one for the same Discord user.
 pub async fn link_start(
     State(app): State<App>,
     service: Service,
-    Json(request): Json<LinkStart>,
+    Body(request): Body<LinkStart>,
 ) -> Result<Json<Value>> {
     service.require("society")?;
     let id = discord_id(&request.discord_id)?;
-    let name = crate::commands::label(&request.discord_name.replace(['\n', '\t'], " "), 64)?;
+    let name = request.discord_username;
+    if !(2..=32).contains(&name.len())
+        || !name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || b == b'.')
+    {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_discord_username",
+            "text.the_discord_account_is_invalid",
+        ));
+    }
     let code = random_token()[..12].to_uppercase();
     let mut tx = app.db.begin().await?;
     crate::deployment::enter(&mut tx).await?;
@@ -92,7 +133,7 @@ pub struct Member {
 pub async fn link_end(
     State(app): State<App>,
     service: Service,
-    Json(request): Json<Member>,
+    Body(request): Body<Member>,
 ) -> Result<Json<Value>> {
     service.require("society")?;
     let id = discord_id(&request.discord_id)?;
@@ -102,13 +143,19 @@ pub async fn link_end(
         .bind(id)
         .execute(&mut *tx)
         .await?;
-    let account: Option<Uuid> =
-        sqlx::query_scalar("DELETE FROM discord_links WHERE discord_id=$1 RETURNING account_id")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?;
+    // Lock the account before its link, in the same order as the member's own commands.
+    let account: Option<Uuid> = sqlx::query_scalar("SELECT a.id FROM accounts a WHERE a.id=(SELECT account_id FROM discord_links WHERE discord_id=$1) FOR UPDATE")
+        .bind(id).fetch_optional(&mut *tx).await?;
     if let Some(account) = account {
-        audit(&mut tx, account, "discord.unlink", id, json!({"by":"bot"})).await?;
+        let ended = sqlx::query("DELETE FROM discord_links WHERE discord_id=$1 AND account_id=$2")
+            .bind(id)
+            .bind(account)
+            .execute(&mut *tx)
+            .await?
+            .rows_affected();
+        if ended == 1 {
+            audit(&mut tx, account, "discord.unlink", id, json!({"by":"bot"})).await?;
+        }
     }
     tx.commit().await?;
     Ok(Json(json!({"linked":false})))
@@ -133,19 +180,14 @@ const RUNS_SQL: &str = "(s.kind='custom' AND s.deleted_at IS NULL AND s.delete_j
 pub async fn view(
     State(app): State<App>,
     service: Service,
-    Json(request): Json<Member>,
+    Body(request): Body<Member>,
 ) -> Result<Json<Value>> {
     service.require("society")?;
-    let Some(account) = linked(&app, &request.discord_id).await? else {
+    let mut db = app.db.acquire().await?;
+    let Some(account) = linked(&mut db, &request.discord_id).await? else {
         return Ok(Json(json!({"linked":false})));
     };
-    let actor = Actor {
-        id: account,
-        admin: false,
-        csrf: String::new(),
-        session_hash: String::new(),
-    };
-    let mut db = app.db.acquire().await?;
+    let actor = member(account);
     let mut runs = Vec::new();
     for administer in [false, true] {
         let ids: Vec<Uuid> =
@@ -195,7 +237,7 @@ pub async fn view(
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
 pub enum BotCommand {
     /// Invite-only, with the size the offered version is made for.
@@ -215,7 +257,7 @@ pub enum BotCommand {
         target: Target,
     },
 }
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Target {
     JavaName(String),
@@ -229,14 +271,14 @@ pub struct BotRequest {
     command: BotCommand,
 }
 
-async fn runs(app: &App, account: Uuid, server: Uuid, administer: bool) -> Result<()> {
+async fn runs(db: &mut PgConnection, account: Uuid, server: Uuid, administer: bool) -> Result<()> {
     let allowed: bool = sqlx::query_scalar(&format!(
         "SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$3 AND {RUNS_SQL})"
     ))
     .bind(account)
     .bind(administer)
     .bind(server)
-    .fetch_one(&app.db)
+    .fetch_one(db)
     .await?;
     if !allowed {
         return Err(refuse(
@@ -247,8 +289,17 @@ async fn runs(app: &App, account: Uuid, server: Uuid, administer: bool) -> Resul
     }
     Ok(())
 }
+/// Locks the server, so that a file inspection cannot open between this check and the action.
+async fn inspected(db: &mut PgConnection, server: Uuid) -> Result<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT inspection IS NOT NULL FROM servers WHERE id=$1 FOR UPDATE")
+            .bind(server)
+            .fetch_one(db)
+            .await?,
+    )
+}
 
-async fn invited(app: &App, target: &Target) -> Result<Uuid> {
+async fn invited(db: &mut PgConnection, target: &Target) -> Result<Uuid> {
     let unknown = || {
         refuse(
             StatusCode::NOT_FOUND,
@@ -257,12 +308,12 @@ async fn invited(app: &App, target: &Target) -> Result<Uuid> {
         )
     };
     let name = match target {
-        Target::DiscordId(id) => return linked(app, id).await?.ok_or_else(unknown),
+        Target::DiscordId(id) => return linked(db, id).await?.ok_or_else(unknown),
         Target::JavaName(name) => name,
     };
     // A freed Java name can remain on an older account, so never guess between two.
     let found: Vec<Uuid> = sqlx::query_scalar("SELECT a.id FROM identities i JOIN accounts a ON a.id=i.account_id WHERE i.issuer='java' AND lower(i.display_name)=lower($1) AND a.merged_into IS NULL AND (a.banned_until IS NULL OR a.banned_until<now()) LIMIT 2")
-        .bind(name).fetch_all(&app.db).await?;
+        .bind(name).fetch_all(db).await?;
     match found[..] {
         [id] => Ok(id),
         [] => Err(unknown()),
@@ -274,13 +325,57 @@ async fn invited(app: &App, target: &Target) -> Result<Uuid> {
     }
 }
 
+/// One transaction from the link to the action. Going through the ordinary command entry
+/// would restore an administrator's rights and tie a retry to whichever account is linked now.
 pub async fn command(
     State(app): State<App>,
     service: Service,
-    Json(request): Json<BotRequest>,
+    Body(request): Body<BotRequest>,
 ) -> Result<Json<Value>> {
     service.require("society")?;
-    let account = required(&app, &request.discord_id).await?;
+    let discord = discord_id(&request.discord_id)?;
+    let digest = hash(&serde_json::to_string(&request.command).map_err(Error::internal)?);
+    let mut tx = app.db.begin().await?;
+    crate::deployment::enter(&mut tx).await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
+        .bind(format!("society:{discord}"))
+        .execute(&mut *tx)
+        .await?;
+    // A retry gets the first answer, whatever has changed since.
+    if let Some(row) = sqlx::query(
+        "SELECT request_hash,response FROM society_requests WHERE discord_id=$1 AND request_id=$2",
+    )
+    .bind(discord)
+    .bind(request.request_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        if row.get::<String, _>("request_hash") != digest {
+            return Err(Error::conflict(
+                "text.a_request_id_cannot_be_reused_with_different_content",
+            ));
+        }
+        return Ok(Json(row.get("response")));
+    }
+    let recent: i64 = sqlx::query_scalar("SELECT count(*) FROM society_requests WHERE discord_id=$1 AND created_at>now()-interval '1 minute'")
+        .bind(discord).fetch_one(&mut *tx).await?;
+    if recent >= 20 {
+        return Err(refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "rate_limited",
+            "text.too_many_actions_please_wait_a_moment_and_try_again",
+        ));
+    }
+    let account = required(&mut tx, discord).await?;
+    sqlx::query("SELECT id FROM accounts WHERE id=$1 FOR UPDATE")
+        .bind(account)
+        .execute(&mut *tx)
+        .await?;
+    // Unlinking and bans take the same account lock, so this answer now holds until commit.
+    if linked(&mut tx, discord).await? != Some(account) {
+        return Err(not_linked());
+    }
+    crate::world::profile(&mut tx, account).await?;
     let command = match request.command {
         BotCommand::ServerCreate { name, runtime_ref } => {
             let preset = app
@@ -308,41 +403,60 @@ pub async fn command(
             }
         }
         BotCommand::ServerStart { id } => {
-            runs(&app, account, id, false).await?;
+            runs(&mut tx, account, id, false).await?;
+            // Starting ends an open file inspection, which only its administrators may do.
+            if inspected(&mut tx, id).await? {
+                runs(&mut tx, account, id, true).await?;
+            }
             Command::ServerStart { id }
         }
         BotCommand::ServerStop { id } => {
-            runs(&app, account, id, false).await?;
+            runs(&mut tx, account, id, false).await?;
+            if inspected(&mut tx, id).await? {
+                return Err(Error::conflict(
+                    "text.close_file_inspection_before_stopping_the_guest",
+                ));
+            }
             Command::ServerStop { id }
         }
         BotCommand::Invite { server, target } => {
-            runs(&app, account, server, true).await?;
+            runs(&mut tx, account, server, true).await?;
             Command::Invite {
                 kind: "server".into(),
                 resource: server,
-                target: invited(&app, &target).await?,
+                target: invited(&mut tx, &target).await?,
             }
         }
     };
-    let actor = Actor {
-        id: account,
-        admin: false,
-        csrf: String::new(),
-        session_hash: String::new(),
-    };
-    let request = Request {
-        request_id: request.request_id,
-        command,
-    };
-    crate::commands::execute(&app, &actor, request)
-        .await
-        .map(Json)
-        .map_err(|mut error| {
-            if error.message.id == NO_ALLOWANCE {
-                error.code = "no_allowance";
-            }
-            error
-        })
+    let actor = member(account);
+    let result = if matches!(command, Command::Invite { .. }) {
+        crate::social::command(&mut tx, &actor, &command)
+            .await
+            .map_err(|mut error| {
+                // Our own rights were just checked, so this is about the invited player. The
+                // answer does not say whether they blocked the member.
+                if error.status == StatusCode::FORBIDDEN {
+                    error.code = "player_unavailable";
+                }
+                error
+            })
+    } else {
+        crate::hosting::command(&app, &mut tx, &actor, &command)
+            .await
+            .map_err(|mut error| {
+                match error.message.id.as_str() {
+                    NO_ALLOWANCE => error.code = "no_allowance",
+                    TOO_MANY_RUNNING => error.code = "too_many_running",
+                    _ => {}
+                }
+                error
+            })
+    }?;
+    let response = json!({"request_id":request.request_id,"result":result});
+    sqlx::query("INSERT INTO society_requests(discord_id,request_id,account_id,request_hash,response) VALUES($1,$2,$3,$4,$5)")
+        .bind(discord).bind(request.request_id).bind(account).bind(digest).bind(&response).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(response))
 }
 
 #[derive(Deserialize)]
@@ -351,17 +465,22 @@ pub struct JobRequest {
     discord_id: String,
     id: Uuid,
 }
-/// Progress of something this member asked for. Files, logs and console output stay in lkjmc.
+/// Progress of the member's own requests, and of others' on servers they run, because a start
+/// can join one already under way. Files, logs and console output stay in lkjmc.
 pub async fn job(
     State(app): State<App>,
     service: Service,
-    Json(request): Json<JobRequest>,
+    Body(request): Body<JobRequest>,
 ) -> Result<Json<Value>> {
     service.require("society")?;
-    let account = required(&app, &request.discord_id).await?;
-    let mut value: Value = sqlx::query_scalar("SELECT jsonb_build_object('id',id,'kind',kind,'server_id',server_id,'state',state,'error',error,'updated_at',updated_at) FROM jobs WHERE id=$1 AND actor=$2 AND kind IN ('server.create','server.start','server.stop')")
-        .bind(request.id).bind(account).fetch_optional(&app.db).await?.ok_or_else(Error::missing)?;
-    crate::system_message::project_system_content(&mut value);
+    let mut db = app.db.acquire().await?;
+    let account = required(&mut db, &request.discord_id).await?;
+    let mut value: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',j.id,'kind',j.kind,'server_id',j.server_id,'state',j.state,'error',j.error,'updated_at',j.updated_at) FROM jobs j LEFT JOIN servers s ON s.id=j.server_id WHERE j.id=$3 AND (j.actor=$1 OR {RUNS_SQL}) AND j.kind IN ('server.create','server.start','server.stop')"))
+        .bind(account).bind(false).bind(request.id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
+    if !value["error"].is_null() {
+        // Raw host diagnostics stay in lkjmc; the job ID finds them.
+        value["error"] = SystemMessage::from_record(&value["error"], &request.id.to_string());
+    }
     Ok(Json(value))
 }
 
@@ -386,6 +505,11 @@ pub async fn link_command(
             Ok(json!({"discord_name":name}))
         }
         Command::DiscordLinkConfirm { code } => {
+            // Only the game shows whose Discord it is, and a stolen Web session must not
+            // leave a link that outlives it.
+            if !actor.session_hash.starts_with("game:") {
+                return Err(Error::forbidden());
+            }
             let row = sqlx::query("DELETE FROM discord_link_codes WHERE code_hash=$1 AND expires_at>now() RETURNING discord_id,discord_name")
                 .bind(clean(code)).fetch_optional(&mut *db).await?.ok_or_else(invalid)?;
             let (id, name): (String, String) = (row.get("discord_id"), row.get("discord_name"));

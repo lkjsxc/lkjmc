@@ -6,15 +6,21 @@ async fn society(app: &App, path: &str, body: Value) -> (StatusCode, Value) {
 }
 async fn society_link(app: &App, actor: &Actor, discord: &str) {
     let (status, start) =
-        society(app, "link/start", json!({"discord_id":discord,"discord_name":"Discord name"})).await;
+        society(app, "link/start", json!({"discord_id":discord,"discord_username":"member.name"})).await;
     assert_eq!(status, StatusCode::OK, "{start}");
     let code = start["code"].as_str().unwrap().to_string();
     // Showing the name neither links nor uses up the code.
     let shown = run(app, actor, Command::DiscordLinkShow { code: code.to_lowercase() }).await;
-    assert_eq!(shown["discord_name"], "Discord name");
+    assert_eq!(shown["discord_name"], "member.name");
     let (_, view) = society(app, "view", json!({"discord_id":discord})).await;
     assert_eq!(view["linked"], false);
-    run(app, actor, Command::DiscordLinkConfirm { code }).await;
+    // The website cannot confirm: it does not show whose Discord this is.
+    let confirm = || Request { request_id: Uuid::new_v4(), command: Command::DiscordLinkConfirm { code: code.clone() } };
+    assert!(commands::execute(app, actor, confirm()).await.is_err());
+    commands::execute(app, &in_game(actor), confirm()).await.unwrap();
+}
+fn in_game(actor: &Actor) -> Actor {
+    Actor { session_hash: "game:test".into(), ..actor.clone() }
 }
 async fn society_server(app: &App, owner: &Actor, name: &str) -> Uuid {
     let id = Uuid::new_v4();
@@ -31,7 +37,8 @@ async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool
     let app = app(pool);
     let member = account(&app, "Member", false).await;
     let other = account(&app, "Other", false).await;
-    let start = json!({"discord_id":MEMBER,"discord_name":"Name"});
+    let (member, other) = (in_game(&member), in_game(&other));
+    let start = json!({"discord_id":MEMBER,"discord_username":"name"});
     // No other service credential can ask, and a player cannot either.
     assert_eq!(internal(&app, "proxy", None, "/internal/v1/society/link/start", start.clone()).await.0, StatusCode::FORBIDDEN);
     let (_, old) = society(&app, "link/start", start.clone()).await;
@@ -43,7 +50,7 @@ async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool
     assert!(commands::execute(&app, &member, confirm(&old)).await.is_err(), "replaced code");
     sqlx::query("UPDATE discord_link_codes SET expires_at=now()").execute(&app.db).await.unwrap();
     assert!(commands::execute(&app, &member, confirm(&new)).await.is_err(), "expired code");
-    let (_, code) = society(&app, "link/start", json!({"discord_id":MEMBER,"discord_name":"Name"})).await;
+    let (_, code) = society(&app, "link/start", json!({"discord_id":MEMBER,"discord_username":"name"})).await;
     commands::execute(&app, &member, confirm(&code)).await.unwrap();
     assert!(commands::execute(&app, &other, confirm(&code)).await.is_err(), "used code");
     let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
@@ -59,14 +66,22 @@ async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool
     }
     let refused = society(&app, "command", society_command(MEMBER, json!({"type":"server_start","id":Uuid::new_v4()}))).await;
     assert_eq!((refused.0, &refused.1["error"]["code"]), (StatusCode::CONFLICT, &json!("not_linked")));
+    for bad in ["Display Name", "a", "na\u{202e}me"] {
+        let (_, body) = society(&app, "link/start", json!({"discord_id":MEMBER,"discord_username":bad})).await;
+        assert_eq!(body["error"]["code"], "invalid_discord_username");
+    }
+    for bad in [json!({}), json!({"discord_id":MEMBER,"extra":1})] {
+        let (status, body) = society(&app, "view", bad).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::BAD_REQUEST, &json!("invalid_request")));
+    }
     for bad in ["1", "012345678901234567", "12345678901234567x"] {
         let (status, body) = society(&app, "view", json!({"discord_id":bad})).await;
         assert_eq!((status, &body["error"]["code"]), (StatusCode::BAD_REQUEST, &json!("invalid_discord_id")));
     }
 }
 async fn society_link_again(app: &App, actor: &Actor) {
-    let (_, start) = society(app, "link/start", json!({"discord_id":MEMBER,"discord_name":"Name"})).await;
-    run(app, actor, Command::DiscordLinkConfirm { code: start["code"].as_str().unwrap().into() }).await;
+    let (_, start) = society(app, "link/start", json!({"discord_id":MEMBER,"discord_username":"name"})).await;
+    run(app, &in_game(actor), Command::DiscordLinkConfirm { code: start["code"].as_str().unwrap().into() }).await;
 }
 
 #[sqlx::test(migrations = "../../migrations")]
@@ -104,10 +119,28 @@ async fn society_commands_reach_only_servers_the_member_runs(pool: PgPool) {
     society_link(&app, &guest, GUEST).await;
     assert_eq!(society(&app, "job", json!({"discord_id":GUEST,"id":job})).await.0, StatusCode::NOT_FOUND);
 
+    // Raw host diagnostics never reach the bot, and an operator can follow another's job.
+    sqlx::query("UPDATE jobs SET state='failed',error='/srv/private path'").execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'operator')").bind(own).bind(guest.id).execute(&app.db).await.unwrap();
+    let (_, state) = society(&app, "job", json!({"discord_id":GUEST,"id":job})).await;
+    assert_eq!((&state["state"], &state["error"]["id"]), (&json!("failed"), &json!("system.unknown")), "{state}");
+    // An operator cannot end a file inspection by starting, even as an lkjmc administrator.
+    sqlx::query("UPDATE accounts SET administrator=true WHERE id=$1").bind(guest.id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET maintenance=true,maintenance_job_id=NULL,observed='stopped',inspection='{}'::jsonb WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
+    let (_, body) = society(&app, "command", society_command(GUEST, json!({"type":"server_start","id":own}))).await;
+    assert_eq!(body["error"]["code"], "not_your_server");
+    sqlx::query("DELETE FROM server_members WHERE server_id=$1").bind(own).execute(&app.db).await.unwrap();
+
     // Invitations: by linked Discord user or exact Java name, and never a guess.
     let invite = |target: Value| society_command(MEMBER, json!({"type":"invite","server":own,"target":target}));
-    let (status, body) = society(&app, "command", invite(json!({"discord_id":GUEST}))).await;
+    let by_link = invite(json!({"discord_id":GUEST}));
+    let (status, body) = society(&app, "command", by_link.clone()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
+    // The guest unlinks before the retry: still the first answer.
+    society(&app, "link/end", json!({"discord_id":GUEST})).await;
+    assert_eq!(society(&app, "command", by_link).await.1, body);
+    let (_, myself) = society(&app, "command", invite(json!({"discord_id":MEMBER}))).await;
+    assert_eq!(myself["error"]["code"], "player_unavailable");
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM server_members WHERE server_id=$1").bind(own).fetch_one(&app.db).await.unwrap(), 0, "the guest still has to accept");
     for (who, subject) in [(&stranger, "a"), (&guest, "b")] {
         sqlx::query("INSERT INTO identities(account_id,issuer,subject,display_name) VALUES($1,'java',$2,'Steve')").bind(who.id).bind(subject).execute(&app.db).await.unwrap();
@@ -144,10 +177,17 @@ async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
     sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(member.id).execute(&app.db).await.unwrap();
     let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
     assert_eq!(view["create"]["versions"][0]["runtime_ref"], json!(version));
-    let (status, body) = society(&app, "command", create(&version)).await;
+    let request = create(&version);
+    let (status, body) = society(&app, "command", request.clone()).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let visibility: String = sqlx::query_scalar("SELECT visibility FROM servers WHERE owner=$1").bind(member.id).fetch_one(&app.db).await.unwrap();
     assert_eq!(visibility, "invite");
     let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
     assert_eq!((&view["create"]["allowed"], &view["create"]["used"]), (&json!(false), &json!(1)));
+    // Relinked to another account in between, a retry must not create a second server.
+    let other = account(&app, "Other", false).await;
+    sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(other.id).execute(&app.db).await.unwrap();
+    society_link_again(&app, &other).await;
+    assert_eq!(society(&app, "command", request).await.1, body);
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM servers").fetch_one(&app.db).await.unwrap(), 1);
 }

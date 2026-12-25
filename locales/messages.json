@@ -9005,5 +9005,9 @@
   "text.more_than_one_player_has_used_that_name": {
     "source": "More than one player has used that name.",
     "params": []
+  },
+  "text.the_request_is_malformed": {
+    "source": "The request is malformed.",
+    "params": []
   }
 }
