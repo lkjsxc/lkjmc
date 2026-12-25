@@ -9033,5 +9033,13 @@
   "guide.about.society": {
     "source": "Members of the society can also enter the society's own worlds. In the society's Discord, mention the bot and write verify, then type /lkjmc discord CODE in the game with the code it sends you.",
     "params": []
+  },
+  "text.there_is_no_room_for_another_server_now": {
+    "source": "There is not enough room for another server right now, so nothing was created or started. Try again later.",
+    "params": []
+  },
+  "text.a_backup_is_running_try_again_when_it_is_over": {
+    "source": "A backup or maintenance is running, so servers cannot be created or started right now. Try again when it is over.",
+    "params": []
   }
 }

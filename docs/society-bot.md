@@ -34,6 +34,21 @@ gives a code only to a verified member of the Society's Discord, calls `link/end
 when one leaves, and regularly compares `links` with the Discord members to catch
 what it missed. If it cannot read the members, it ends no link.
 
+While the link lasts, the account may create at least what trust rank 3, named
+Society, allows. Nobody has to give the rank. A larger rank stays, and an allowance
+an administrator set for that account decides alone. `rank_configure` on rank 3
+changes it for everyone; zeros turn it off.
+
+When a link ends, a player inside a `society` server is disconnected within about
+10 seconds and told how to link again. Servers they own are kept and can still be
+joined while they run, but not started without another allowance.
+
+## Joining
+
+Every server is reached through the lobby: connect to `view.address`, then type the
+server's `join` text there. `join` is `null` for a server that needs its own address.
+An invited player accepts the invitation first. A sleeping server wakes on joining.
+
 ## Commands
 
 - `{"type":"server_create","name":"…","runtime_ref":"…"}`: take `runtime_ref` from
@@ -64,6 +79,8 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | `not_linked` | no link, or the account may not use lkjmc |
 | `not_your_server` | the member does not run this server |
 | `no_allowance` | creating would exceed the hosting allowance |
+| `host_full` | the host has too little memory, cores or disk left now; try later |
+| `host_busy` | a backup or host maintenance is running; try again when it is over |
 | `version_unavailable` | that `runtime_ref` is not offered |
 | `player_not_found`, `player_ambiguous` | the invite target matches nobody, or two accounts |
 | `player_unavailable` | this member cannot invite that player |
@@ -73,4 +90,10 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | `conflict` | already done, another operation is running, or a reused `request_id` |
 | `rate_limited`, `unavailable`, `internal_error` | try again later |
 
-`view.create.refusal` is `null`, `no_allowance` or `no_versions`.
+`view.create.refusal` is `null`, `no_allowance`, `host_full`, `host_busy` or `no_versions`.
+
+The host agent reports its room about every 15 seconds, by the same rules it
+applies before it creates or starts a server. Every create and start in lkjmc is
+declined by it, not only the bot's, and nothing is stored: the same `request_id`
+can be sent again. Without a report from the last 2 minutes, and when two requests
+take the same room at once, a request is queued instead and its job waits.

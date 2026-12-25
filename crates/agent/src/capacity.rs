@@ -122,10 +122,10 @@ pub fn tenant_usage(
     servers: &[Value],
     instances: &[Value],
     bindings: &BTreeSet<Uuid>,
-    target: &Value,
+    target: Option<&Value>,
 ) -> Result<Resources> {
     let id = |v: &Value| -> Result<Uuid> { Ok(v.as_str().context("Missing server ID")?.parse()?) };
-    let target_id = id(&target["id"])?;
+    let target_id = target.map(|t| id(&t["id"])).transpose()?;
     let mut registry = BTreeMap::new();
     for server in servers.iter().filter(|s| s["kind"] == "custom") {
         ensure!(
@@ -133,7 +133,9 @@ pub fn tenant_usage(
             "Duplicate server ID"
         );
     }
-    registry.insert(target_id, target);
+    if let (Some(id), Some(target)) = (target_id, target) {
+        registry.insert(id, target);
+    }
     let mut actual = BTreeMap::new();
     for instance in instances {
         let key = id(&instance["expanded_config"]["user.lkjmc.server-id"])?;
@@ -165,14 +167,14 @@ pub fn tenant_usage(
             .transpose()?
             .unwrap_or_default();
         let reservation = desired.maximum(observed);
-        let admitted = live.is_some() || bindings.contains(&key) || key == target_id;
+        let admitted = live.is_some() || bindings.contains(&key) || Some(key) == target_id;
         if admitted {
             usage.storage = usage
                 .storage
                 .checked_add(reservation.storage)
                 .context("Storage reservation overflow")?;
         }
-        if key == target_id
+        if Some(key) == target_id
             || (admitted
                 && recorded
                     .is_some_and(|s| s["desired"] == "running" || !s["inspection"].is_null()))
@@ -222,6 +224,11 @@ pub fn preserve_pool(path: &Path, reserve_mib: u64, additional: u128) -> Result<
         WaitReason::PoolReserve
     );
     Ok(())
+}
+
+/// MiB that `preserve_pool` would still grant.
+pub fn pool_room(path: &Path, reserve_mib: u64) -> Result<u128> {
+    Ok((free_bytes(path)? / u128::from(MIB)).saturating_sub(reserve_mib.into()))
 }
 
 /// The Incus custom-volume API does not report an enforced filesystem quota on
@@ -311,7 +318,7 @@ mod tests {
             &servers,
             &instances,
             &BTreeSet::from([target, live, queued]),
-            &servers[0],
+            Some(&servers[0]),
         )
         .unwrap();
         assert_eq!(
@@ -327,7 +334,7 @@ mod tests {
                 &servers,
                 &instances,
                 &BTreeSet::from([Uuid::new_v4()]),
-                &servers[0]
+                Some(&servers[0])
             )
             .is_err()
         );
@@ -340,7 +347,7 @@ mod tests {
         let servers = [server(target, "stopped"), server(other, "stopped")];
         let instances = vec![instance(target, "Stopped"), instance(orphan, "Stopped")];
         let bindings = BTreeSet::from([target, other]);
-        let usage = tenant_usage(&servers, &instances, &bindings, &servers[0]).unwrap();
+        let usage = tenant_usage(&servers, &instances, &bindings, Some(&servers[0])).unwrap();
         assert_eq!(usage.storage, 28 * 1024 * u128::from(MIB));
         assert_eq!(usage.memory, 3 * 1024 * u128::from(MIB));
         assert_eq!(usage.cpu, 3);
@@ -351,14 +358,14 @@ mod tests {
         let mut servers = vec![target.clone()];
         // Owners can collectively queue more creates than the host can admit.
         servers.extend((0..20).map(|_| server(Uuid::new_v4(), "running")));
-        let usage = tenant_usage(&servers, &[], &BTreeSet::new(), &target).unwrap();
+        let usage = tenant_usage(&servers, &[], &BTreeSet::new(), Some(&target)).unwrap();
         assert_eq!(usage, Resources::requested(&target).unwrap());
 
         // Admission persists a binding before creating a VM. It reserves its
         // address and resources even before Incus has a live record.
         let pending: Uuid = servers[1]["id"].as_str().unwrap().parse().unwrap();
         let bindings = BTreeSet::from([pending]);
-        let usage = tenant_usage(&servers, &[], &bindings, &target).unwrap();
+        let usage = tenant_usage(&servers, &[], &bindings, Some(&target)).unwrap();
         let requested = Resources::requested(&target).unwrap();
         assert_eq!(usage.memory, 2 * requested.memory);
         assert_eq!(usage.cpu, 2 * requested.cpu);

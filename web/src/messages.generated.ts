@@ -2180,6 +2180,8 @@ export interface MessageParameters {
   "text.nobody_kept_only": Record<string, never>;
   "text.only_for_the_society_link_discord_first": Record<string, never>;
   "guide.about.society": Record<string, never>;
+  "text.there_is_no_room_for_another_server_now": Record<string, never>;
+  "text.a_backup_is_running_try_again_when_it_is_over": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4362,5 +4364,7 @@ export interface MessageArguments {
   "text.nobody_kept_only": [];
   "text.only_for_the_society_link_discord_first": [];
   "guide.about.society": [];
+  "text.there_is_no_room_for_another_server_now": [];
+  "text.a_backup_is_running_try_again_when_it_is_over": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

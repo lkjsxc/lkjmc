@@ -483,6 +483,49 @@ async fn excess_create_queue_allows_admission_and_existing_guests_to_boot() {
 }
 
 #[tokio::test]
+async fn reported_room_is_what_a_create_would_still_get() {
+    let fixture = Fixture::new().await;
+    let config = &fixture.worker.config;
+    std::fs::write(&config.operations_lock, "").unwrap();
+    std::fs::set_permissions(
+        &config.operations_lock,
+        std::fs::Permissions::from_mode(0o600),
+    )
+    .unwrap();
+    let (memory, cpu) = (config.max_tenant_memory_mib, config.max_tenant_cpu);
+    let before = fixture.worker.room().await.unwrap();
+    assert!(before["memory_mib"].as_u64().unwrap() <= memory);
+    assert!(before["cpu_millis"].as_u64().unwrap() <= cpu * 1000);
+    assert_eq!(before["busy"], false);
+    // Our own operation is not somebody else's maintenance.
+    let own = fixture.worker.lock().unwrap();
+    assert_eq!(fixture.worker.room().await.unwrap()["busy"], false);
+    drop(own);
+    let other = crate::management::operations_lock(&config.operations_lock, false).unwrap();
+    assert!(fixture.worker.lock().is_err());
+    assert_eq!(fixture.worker.room().await.unwrap()["busy"], true);
+    drop(other);
+    assert_eq!(fixture.worker.room().await.unwrap()["busy"], false);
+    // An admitted create takes its room before its VM exists, and the last address ends it.
+    fixture.projection.lock().unwrap()["servers"][1]["desired"] = json!("running");
+    let projection = fixture.projection.lock().unwrap().clone();
+    let next = &projection["servers"][1];
+    let mut binding = fixture.binding.clone();
+    binding.server_id = uid(next, "id").unwrap();
+    binding.address = fixture.worker.config.addresses[1];
+    let store = &fixture.worker.store;
+    store
+        .write("bindings", binding.server_id, &binding)
+        .unwrap();
+    store
+        .write("bindings", fixture.binding.server_id, &fixture.binding)
+        .unwrap();
+    let after = fixture.worker.room().await.unwrap();
+    assert_eq!(after["storage_mib"], 0, "{before} {after}");
+    assert!(after["memory_mib"].as_u64() < before["memory_mib"].as_u64());
+}
+
+#[tokio::test]
 async fn interrupted_import_reconciles_running_vm_after_inactive_game_observation() {
     let mut fixture = Fixture::new().await;
     let job = fixture.import();

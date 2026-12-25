@@ -689,6 +689,9 @@ public final class LkjmcProxy {
         Notices.tabHeader(), Notices.tabFooter(language, place));
   }
 
+  /** The Discord link ended while the player was inside a server of the Society. */
+  private static final String SOCIETY_ONLY = "text.only_for_the_society_link_discord_first";
+
   private void heartbeatAll() {
     for (Session session : sessions.values())
       if (session.heartbeat.compareAndSet(false, true))
@@ -717,9 +720,12 @@ public final class LkjmcProxy {
                 if (e instanceof CoreClient.CoreFailure f && (f.status == 403 || f.status == 409)
                     || System.nanoTime() - session.lastGood > TimeUnit.SECONDS.toNanos(30))
                   session.player.disconnect(
-                      screen(
-                          session.player,
-                          "text.your_identity_could_not_be_refreshed_reconnect_after_saving"));
+                      e instanceof CoreClient.CoreFailure f
+                              && f.systemMessage.id().equals(SOCIETY_ONLY)
+                          ? screen(session.player, f.systemMessage)
+                          : screen(
+                              session.player,
+                              "text.your_identity_could_not_be_refreshed_reconnect_after_saving"));
               } finally {
                 session.heartbeat.set(false);
               }

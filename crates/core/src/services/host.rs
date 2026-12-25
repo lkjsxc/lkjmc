@@ -307,3 +307,21 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
     }
     Ok(())
 }
+
+#[derive(Deserialize)]
+pub struct HostRoom {
+    memory_mib: i64,
+    cpu_millis: i64,
+    storage_mib: i64,
+    busy: bool,
+}
+pub async fn host_room(
+    State(app): State<App>,
+    service: Service,
+    Json(room): Json<HostRoom>,
+) -> Result<Json<Value>> {
+    service.require("host")?;
+    sqlx::query("INSERT INTO host_room(credential,memory_mib,cpu_millis,storage_mib,busy) VALUES($1,$2,$3,$4,$5) ON CONFLICT(credential) DO UPDATE SET memory_mib=$2,cpu_millis=$3,storage_mib=$4,busy=$5,observed_at=now()")
+        .bind(service.id).bind(room.memory_mib).bind(room.cpu_millis).bind(room.storage_mib).bind(room.busy).execute(&app.db).await?;
+    Ok(Json(json!({"recorded":true})))
+}

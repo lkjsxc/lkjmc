@@ -120,6 +120,16 @@ async fn wake_request(
         return Ok(json!({"job_id":job_id,"state":"waiting"}));
     }
     reserve_capacity(db, id).await?;
+    // The official servers keep their own reserve; one already meant to run is counted.
+    if row.get::<String, _>("kind") == "custom" && row.get::<String, _>("desired") != "running" {
+        room_for(
+            db,
+            row.get::<i32, _>("memory_mib").into(),
+            row.get::<i32, _>("cpu_millis").into(),
+            0,
+        )
+        .await?;
+    }
     if observed == "unprovisioned" {
         return Err(Error::conflict("text.server_creation_has_not_finished"));
     }
@@ -136,6 +146,46 @@ async fn wake_request(
         json!({"server_id":id,"automatic":automatic}),
     )
     .await
+}
+/// What the host last said it can still take. Core never works this out from its own records.
+#[derive(sqlx::FromRow)]
+pub(crate) struct Room {
+    memory_mib: i64,
+    cpu_millis: i64,
+    storage_mib: i64,
+    busy: bool,
+}
+impl Room {
+    pub(crate) fn refusal(&self, memory: i64, cpu: i64, storage: i64) -> Option<&'static str> {
+        if self.busy {
+            Some("host_busy")
+        } else if memory > self.memory_mib || cpu > self.cpu_millis || storage > self.storage_mib {
+            Some("host_full")
+        } else {
+            None
+        }
+    }
+}
+/// None without a recent report: the request is then queued, and the host decides.
+pub(crate) async fn room(db: &mut PgConnection) -> Result<Option<Room>> {
+    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' ORDER BY observed_at DESC LIMIT 1")
+        .fetch_optional(db).await?)
+}
+async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) -> Result<()> {
+    let refusal = room(db)
+        .await?
+        .and_then(|r| r.refusal(memory, cpu, storage));
+    match refusal {
+        None => Ok(()),
+        Some(code) => Err(Error {
+            code,
+            ..Error::conflict(if code == "host_busy" {
+                "text.a_backup_is_running_try_again_when_it_is_over"
+            } else {
+                "text.there_is_no_room_for_another_server_now"
+            })
+        }),
+    }
 }
 /// Running games and admitted file guests share the same owner resource allowance.
 pub(crate) async fn reserve_capacity(db: &mut PgConnection, id: Uuid) -> Result<()> {
@@ -257,6 +307,7 @@ pub async fn command(
                     "text.this_exceeds_your_server_creation_allowance_ask_an_admi_34c36ec796",
                 ));
             }
+            room_for(db, (*memory_mib).into(), (*cpu_millis).into(), *storage_mib).await?;
             // Starting settings are an ordinary first revision: the first start
             // applies them before Minecraft generates the world (seed, mode).
             let (settings, settings_revision) = match settings {

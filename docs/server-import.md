@@ -36,7 +36,8 @@ Use the existing authenticated `/api/v1/commands` endpoint with a fresh
 ```
 
 These are absolute per-account allowances, overriding the account's trust rank.
-An owner without an override continues to use the rank; its storage allowance
+An owner without an override continues to use the rank, or the
+[Society's](society-bot.md#linking) while linked to Discord if that is larger; its storage allowance
 also supplies its default per-backup allowance. Backup allowance is the maximum
 bytes of **one export**, not retention capacity. A separate grant for another
 owner (for example 2 VMs, concurrency 1, 8192 MiB RAM, 4000 CPU millis, 98304 MiB

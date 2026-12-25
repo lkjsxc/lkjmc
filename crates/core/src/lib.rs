@@ -129,6 +129,7 @@ pub fn router(app: App) -> axum::Router {
             post(server_tools::ack).layer(DefaultBodyLimit::max(16 * 1024 * 1024)),
         )
         .route("/internal/v1/observations", post(services::observe))
+        .route("/internal/v1/host-room", post(services::host_room))
         .route("/internal/v1/worlds/ready", post(services::world_ready))
         .route(
             "/internal/v1/jobs/{id}/identity-ready",

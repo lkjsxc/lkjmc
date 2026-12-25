@@ -231,6 +231,46 @@ async fn society_create_offers_only_what_the_allowance_accepts(pool: PgPool) {
     assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!("no_allowance")));
     let (_, body) = society(&app, "command", create("paper:0:")).await;
     assert_eq!(body["error"]["code"], "version_unavailable");
+
+    // The link alone gives what the Society's rank allows; an allowance set for the account decides over it.
+    sqlx::query("INSERT INTO trust_ranks(id,name,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib) VALUES(3,'Society',1,1,4096,2000,16384)").execute(&app.db).await.unwrap();
+    let limits = async |account: Uuid| -> (i32, i64) {
+        sqlx::query_as("SELECT server_count,storage_mib FROM effective_hosting_allowances WHERE account_id=$1").bind(account).fetch_one(&app.db).await.unwrap()
+    };
+    assert_eq!(limits(member.id).await, (1, 16384));
+    let unlinked = account(&app, "Unlinked", false).await;
+    assert_eq!(limits(unlinked.id).await.0, 0);
+    sqlx::query("INSERT INTO hosting_allowances(account_id,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib,backup_mib) VALUES($1,0,0,0,0,0,0)").bind(member.id).execute(&app.db).await.unwrap();
+    assert_eq!(limits(member.id).await, (0, 0));
+    sqlx::query("DELETE FROM hosting_allowances").execute(&app.db).await.unwrap();
+    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    assert_eq!((&view["create"]["allowed"], &view["address"]), (&json!(true), &json!("127.0.0.1:25691")));
+
+    // A full or busy host declines at once and keeps nothing; an old report declines nothing.
+    let room = async |memory: i64, busy: bool| {
+        let body = json!({"memory_mib":memory,"cpu_millis":8000,"storage_mib":65536,"busy":busy});
+        assert_eq!(internal(&app, "host", None, "/internal/v1/host-room", body).await.0, StatusCode::OK);
+    };
+    let body = json!({"memory_mib":0,"cpu_millis":0,"storage_mib":0,"busy":true});
+    assert_eq!(internal(&app, "society", None, "/internal/v1/host-room", body).await.0, StatusCode::FORBIDDEN);
+    for (memory, busy, code) in [(1024, false, "host_full"), (65536, true, "host_busy")] {
+        room(memory, busy).await;
+        let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+        assert_eq!((&view["create"]["allowed"], &view["create"]["refusal"]), (&json!(false), &json!(code)));
+        let (status, body) = society(&app, "command", create(&version)).await;
+        assert_eq!((status, &body["error"]["code"]), (StatusCode::CONFLICT, &json!(code)));
+    }
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM servers").fetch_one(&app.db).await.unwrap(), 0);
+    let asleep = society_server(&app, &member, "Asleep").await;
+    sqlx::query("UPDATE servers SET desired='stopped',observed='stopped' WHERE id=$1").bind(asleep).execute(&app.db).await.unwrap();
+    let start = || society_command(MEMBER, json!({"type":"server_start","id":asleep}));
+    assert_eq!(society(&app, "command", start()).await.1["error"]["code"], "host_busy");
+    sqlx::query("UPDATE host_room SET observed_at=now()-interval '3 minutes'").execute(&app.db).await.unwrap();
+    let (status, body) = society(&app, "command", start()).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+    sqlx::query("DELETE FROM servers").execute(&app.db).await.unwrap();
+    room(65536, false).await;
     sqlx::query("INSERT INTO trust_ranks(id,name,server_count,concurrent_servers,memory_mib,cpu_millis,storage_mib) VALUES(99,'Test',1,1,8192,4000,40960)").execute(&app.db).await.unwrap();
     sqlx::query("UPDATE accounts SET trust_rank=99 WHERE id=$1").bind(member.id).execute(&app.db).await.unwrap();
     let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
@@ -260,11 +300,11 @@ async fn society_servers_open_by_link_only_and_closed_ones_to_nobody(pool: PgPoo
     let other = account(&app, "Other", false).await;
     let session = join_connect(&app, &proxy, Uuid::from_u128(77), "java").await;
     let player = Actor { id: id(&session, "account_id"), ..other.clone() };
-    let server = join_server(&app, "custom", "running").await;
+    let server = join_server(&app, "official", "running").await;
     let set = async |visibility: &str| {
         run(&app, &owner, Command::ServerConfigure { id: server, name: "Circle".into(), visibility: visibility.into() }).await;
     };
-    sqlx::query("UPDATE servers SET owner=$2 WHERE id=$1").bind(server).bind(owner.id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET kind='custom',owner=$2 WHERE id=$1").bind(server).bind(owner.id).execute(&app.db).await.unwrap();
     // An invitation accepted earlier does not count.
     sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'guest')").bind(server).bind(player.id).execute(&app.db).await.unwrap();
     let enters = async |account: Uuid| lkjmc_core::hosting::can_join(&mut app.db.acquire().await.unwrap(), account, server).await;
