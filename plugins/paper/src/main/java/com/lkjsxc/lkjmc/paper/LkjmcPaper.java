@@ -175,6 +175,7 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                       "tpaccept",
                       "tpdeny",
                       "worlds",
+                      "guide",
                       "expedition")) {
                 GameCommands commands = new GameCommands(menus, this);
                 Objects.requireNonNull(getCommand(command)).setExecutor(commands);

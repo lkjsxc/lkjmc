@@ -197,3 +197,31 @@ async fn a_private_server_seen_only_by_role_is_marked_unlisted(pool: PgPool) {
         .unwrap();
     assert_eq!(listed(&admin).await.0, Some(json!(true)));
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_world_being_started_is_offered_and_other_maintenance_is_not(pool: PgPool) {
+    let app = app(pool);
+    let player = account(&app, "Player", false).await;
+    let (server, _) = official(&app).await;
+    let job = Uuid::new_v4();
+    sqlx::query("INSERT INTO jobs(id,server_id,worker,kind,payload,state,host_authorized_at) VALUES($1,$2,'host','server.start','{}','leased',now())")
+        .bind(job).bind(server).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='running',observed='stopped',last_observed_at=now(),maintenance=true,maintenance_job_id=$2 WHERE id=$1")
+        .bind(server).bind(job).execute(&app.db).await.unwrap();
+    let status = async || {
+        let view = lkjmc_core::player_views::play(&app, &player).await.unwrap();
+        let listed = view["servers"].as_array().unwrap().iter()
+            .find(|s| s["id"] == json!(server)).unwrap()["status"].clone();
+        let (_, page) = http(&app, &player, "GET", &format!("/api/v1/servers/{server}"), json!({}), false).await;
+        assert_eq!(page["server"]["status"]["actions"]["join"], listed["actions"]["join"], "{page}");
+        let open = lkjmc_core::hosting::can_join(&mut app.db.acquire().await.unwrap(), player.id, server).await.is_ok();
+        assert_eq!(listed["actions"]["join"]["allowed"], json!(open), "lists agree with joining");
+        listed
+    };
+    let starting = status().await;
+    assert_eq!(starting["game_state"], "starting");
+    assert_eq!(starting["actions"]["join"]["allowed"], true);
+    sqlx::query("UPDATE jobs SET kind='server.backup' WHERE id=$1").bind(job).execute(&app.db).await.unwrap();
+    let saving = status().await;
+    assert_eq!(saving["actions"]["join"]["reason"], "maintenance");
+}

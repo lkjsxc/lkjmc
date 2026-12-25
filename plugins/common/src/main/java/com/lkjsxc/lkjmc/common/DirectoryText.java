@@ -34,6 +34,13 @@ public final class DirectoryText {
   /** Muted lines under a list saying what it leaves out and where to find it; often empty. */
   public static List<String> hidden(String language, Directory.Shown shown, boolean bedrock) {
     List<String> lines = new ArrayList<>();
+    if (shown.official() != null)
+      lines.add(
+          Messages.text(
+              language,
+              "game.dir.hidden_official",
+              name(language, shown.official()),
+              state(language, shown.official())));
     if (shown.closed() > 0)
       lines.add(Messages.text(language, "game.dir.hidden_closed", shown.closed()));
     // Bedrock can never enter these, so pointing at them would only disappoint.
@@ -42,13 +49,16 @@ public final class DirectoryText {
     return lines;
   }
 
-  /** What an empty list says. */
-  public static String empty(String language, String district, boolean bedrock) {
+  /** What an empty list says; worlds that are only closed are not the same as no worlds. */
+  public static String empty(
+      String language, String district, Directory.Shown shown, boolean bedrock) {
     return Messages.text(
         language,
         bedrock && "modded".equals(district)
             ? "game.worlds.empty_modded_bedrock"
-            : district == null ? "game.worlds.empty" : "game.worlds.empty_district");
+            : shown.official() != null || shown.closed() > 0
+                ? "game.worlds.empty_closed"
+                : district == null ? "game.worlds.empty" : "game.worlds.empty_district");
   }
 
   /** "眠っています": the short state. */
@@ -102,8 +112,9 @@ public final class DirectoryText {
    */
   public static String blocked(String language, Directory.Entry e, boolean bedrock, String have) {
     if (e.joinable()) return null;
-    if (e.modded())
-      return bedrock ? Messages.text(language, "game.modded.bedrock", name(language, e)) : null;
+    if (e.modded() && bedrock)
+      return Messages.text(language, "game.modded.bedrock", name(language, e));
+    if (e.state().equals("modded")) return null;
     return switch (e.state()) {
       case "here" -> Messages.text(language, "game.go.already_here", name(language, e));
       case "too_old" ->

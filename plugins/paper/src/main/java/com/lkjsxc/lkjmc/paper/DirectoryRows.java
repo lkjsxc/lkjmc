@@ -25,7 +25,7 @@ final class DirectoryRows {
   private DirectoryRows() {}
 
   static String icon(Directory.Entry e) {
-    if (!e.joinable() && !e.modded() && !e.state().equals("here")) return "GRAY_DYE";
+    if (!e.joinable() && !Set.of("modded", "here").contains(e.state())) return "GRAY_DYE";
     return switch (e.category()) {
       case "survival" -> "GRASS_BLOCK";
       case "creative" -> "DIAMOND_BLOCK";
@@ -64,7 +64,7 @@ final class DirectoryRows {
             : Messages.text(language, "game.dir.category." + category)
                 + com.lkjsxc.lkjmc.common.Tone.DOT
                 + editions);
-    Action action = e.modded() ? Action.INFO : e.joinable() ? Action.JOIN : Action.NONE;
+    Action action = e.state().equals("modded") ? Action.INFO : e.joinable() ? Action.JOIN : Action.NONE;
     String hint =
         switch (action) {
           case JOIN -> DirectoryText.joinHint(language, e);

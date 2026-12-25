@@ -944,7 +944,11 @@ public final class GameMenus implements Listener {
             list.add(
                 entry(
                     Material.GRAY_DYE,
-                    tr(p, "game.dir.empty"),
+                    tr(
+                        p,
+                        shown.official() != null || shown.closed() > 0
+                            ? "game.worlds.empty_closed"
+                            : "game.dir.empty"),
                     tr(p, district == null ? "game.dir.failed_hint" : "game.dir.empty_hint"),
                     null));
           List<String> hidden =
@@ -959,7 +963,7 @@ public final class GameMenus implements Listener {
   /** The guide as a book, or as chat lines for Bedrock, whose books have no clickable text. */
   void guide(Player p) {
     p.closeInventory();
-    List<Guide.Page> pages = Guide.pages(effectiveLanguage(p));
+    List<Guide.Page> pages = Guide.pages(effectiveLanguage(p), true);
     if (bedrock(p)) for (Component line : Chat.guide(pages)) p.sendMessage(line);
     else p.openBook(Chat.book(tr(p, "game.guide.title"), pages));
   }

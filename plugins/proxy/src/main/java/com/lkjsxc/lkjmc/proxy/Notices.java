@@ -156,7 +156,7 @@ final class Notices {
             .map(line -> (Component) Chat.muted("  " + line))
             .toList();
     if (entries.isEmpty()) {
-      out.add(Chat.line(Tone.INFO, DirectoryText.empty(language, district, !clickable)));
+      out.add(Chat.line(Tone.INFO, DirectoryText.empty(language, district, shown, !clickable)));
       out.addAll(hidden);
       return out;
     }
@@ -167,7 +167,7 @@ final class Notices {
         out.add(
             Chat.heading("  " + Messages.text(language, "game.dir.category." + group.getKey())));
       for (Directory.Entry w : group.getValue()) {
-        boolean acts = clickable && (w.joinable() || w.modded());
+        boolean acts = clickable && (w.joinable() || w.state().equals("modded"));
         Component name =
             acts
                 ? Chat.action(DirectoryText.name(language, w))

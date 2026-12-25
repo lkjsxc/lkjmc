@@ -140,9 +140,11 @@ Direct entry has no lkjmc proxy session, combat gate or durable travel receipt o
 `capabilities.adapter_ready=true`. Other backends keep the proxy chat directory. The directory
 groups visible worlds by category and shows descriptions, players, version and compatibility.
 
-Lists offer only worlds the player can enter now, plus the one they are in (owner, Post 392712).
+Lists offer only worlds the player can enter now, plus the one they are in.
 `Directory.shown` decides this for the Paper menu, the proxy chat list and the Bedrock form, and
-`shownWorlds` for the Web. A muted line counts what is left out, and `/go NAME` still says why a
+`shownWorlds` for the Web. A muted line counts what is left out and names the official
+world when it is closed. A world whose authorised start is running stays listed as starting, because
+Core already lets a player wait for it (`start_in_progress`), and `/go NAME` still says why a
 world is closed. Worlds that need mods are listed only at the Modded lectern, for Java, with
 their instructions; the Web lists them because its pages carry the same instructions. Core sets
 `listed: false` on a server an administrator sees only through that role: player lists neither
@@ -154,7 +156,9 @@ not say what it is. A description stored with `server_runtime_metadata` replaces
 `/guide` opens a short guide: a book from the Paper adapter for Java, chat lines elsewhere. The Web
 has a longer one at `#/guide`, readable without an account. Both say that this is lkjsxc's server and
 also the official server of the ZEN University Minecraft society. The MOTD does not say it: it stays
-"A Minecraft Server".
+"A Minecraft Server". In a world without the adapter the proxy answers `/guide` with only the
+commands that work there; a plugin's own guide stays reachable under its namespace, such as
+`/plugin:guide`.
 
 `/go` accepts IDs or unambiguous names; duplicate names never affect generated click targets.
 

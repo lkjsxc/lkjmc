@@ -58,7 +58,7 @@ public final class DirectoryForm {
       }
     String content;
     if (buttons.isEmpty())
-      content = DirectoryText.empty(language, district, true);
+      content = DirectoryText.empty(language, district, shown, true);
     else
       content =
           Messages.text(language, "game.form.pick")

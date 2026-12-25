@@ -2149,11 +2149,11 @@
   "guide.join.bedrock": "Bedrock Edition: open the Servers tab, choose Add Server and enter the address. The port stays 19132.",
   "guide.worlds.title": "Choosing a world",
   "guide.worlds.lobby": "You arrive in the lobby. Pick a world at a lectern, or type /worlds. /hub brings you back.",
-  "guide.worlds.asleep": "An asleep world wakes when you pick it. That takes a minute or two.",
+  "guide.worlds.asleep": "An asleep world wakes when you pick it, usually in a minute or two. A large one can take longer.",
   "guide.worlds.mods": "Some worlds need mods. Their pages list what to install and which address to use.",
   "guide.smp.title": "lkjmcsmp is the survival world",
   "guide.smp.what": "The main world, for playing survival over a long time.",
-  "guide.smp.keep": "There, /home saves a place to return to and /claim protects what you build.",
+  "guide.smp.keep": "There, the /home menu saves places to return to and the /claim menu protects what you build.",
   "guide.friends.title": "Playing together",
   "guide.friends.people": "Add friends and make teams or parties under People, or in the game with /lkjmc people.",
   "guide.friends.teleport": "In lkjmcsmp, /tpa and a name asks to go to that player.",
@@ -2163,5 +2163,8 @@
   "guide.help.commands": "In the game, /menu opens the menu, /guide a short version of this page, and /lkjmc help the list of commands.",
   "guide.help.language": "/lkjmc language changes the language.",
   "world.official_description": "Survival. Build, gather and explore in a world that is here to stay.",
-  "world.closed_count": "Worlds you cannot join now are not shown: {count}"
+  "world.closed_count": "Other worlds you cannot join are not shown: {count}",
+  "guide.join.bedrock_address": "Bedrock Edition: open the Servers tab, choose Add Server, then enter {host} as the server address and {port} as the port.",
+  "world.official_closed": "{name} cannot be joined right now.",
+  "world.none_open": "No world can be joined right now."
 }

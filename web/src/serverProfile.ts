@@ -18,11 +18,12 @@ export const serverName = (
 
 /** The worlds a list offers: those that can be joined now, and the one the
  * player is in. Closed ones are only counted, so a missing world stays
- * explainable. A world an administrator sees only by role is neither listed nor
+ * explainable; the official one is returned, because everyone looks for it. A world an administrator sees only by role is neither listed nor
  * counted; Hosting has it. */
 export function shownWorlds<
   T extends {
     id?: string;
+    kind?: string;
     listed?: boolean;
     status?: { actions?: { join?: { allowed?: boolean } } };
   },
@@ -32,7 +33,14 @@ export function shownWorlds<
     (server) =>
       server.id === current || server.status?.actions?.join?.allowed !== false,
   );
-  return { worlds, closed: mine.length - worlds.length };
+  const official = mine.find(
+    (server) => server.kind === "official" && !worlds.includes(server),
+  );
+  return {
+    worlds,
+    official,
+    closed: mine.length - worlds.length - (official ? 1 : 0),
+  };
 }
 
 export type ServerListing = {

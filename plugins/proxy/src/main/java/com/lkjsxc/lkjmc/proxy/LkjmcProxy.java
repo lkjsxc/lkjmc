@@ -791,14 +791,20 @@ public final class LkjmcProxy {
     if (!DIRECTORY_COMMANDS.contains(name) || player.getCurrentServer().isEmpty()) return;
     Session s = session(player);
     if (s == null || CoreClient.string(s.data, "client", "java").equals("bedrock")) return;
-    JsonObject backend;
+    if (adapterHere(player))
+      event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
+  }
+
+  /** Whether the world this player is in runs the lkjmc Paper adapter. */
+  private boolean adapterHere(Player player) {
     try {
-      backend = servers.get(id(player.getCurrentServer().orElseThrow().getServer()));
+      return player
+          .getCurrentServer()
+          .map(c -> JoinPolicy.adapterEnabled(servers.get(id(c.getServer()))))
+          .orElse(false);
     } catch (IllegalArgumentException e) {
-      return;
+      return false;
     }
-    if (!JoinPolicy.adapterEnabled(backend)) return;
-    event.setResult(CommandExecuteEvent.CommandResult.forwardToServer());
   }
 
   private void registerCommands() {
@@ -824,7 +830,7 @@ public final class LkjmcProxy {
                 io.execute(
                     () -> {
                       currentLanguage(player);
-                      for (Component line : Chat.guide(Guide.pages(language(player))))
+                      for (Component line : Chat.guide(Guide.pages(language(player), adapterHere(player))))
                         player.sendMessage(line);
                     });
             });
@@ -875,7 +881,8 @@ public final class LkjmcProxy {
             try {
               List<Directory.Entry> all = worlds(s, false);
               if (moddedOnly) all = all.stream().filter(Directory.Entry::modded).toList();
-              else all = all.stream().filter(Directory.Entry::joinable).toList();
+              // Closed worlds stay: naming one is how a player learns why it is closed.
+              else all = all.stream().filter(Directory.Entry::listed).toList();
               out.addAll(Choices.complete(args, choices(all), 20));
             } catch (Exception ignored) {
               // Completion is a convenience; the command itself reports real errors.
@@ -937,7 +944,7 @@ public final class LkjmcProxy {
       submitJoin(player, UUID.fromString(world.id()));
       return;
     }
-    if (world.modded() && !bedrock(s)) {
+    if (world.state().equals("modded") && !bedrock(s)) {
       sendCard(player, world);
       return;
     }

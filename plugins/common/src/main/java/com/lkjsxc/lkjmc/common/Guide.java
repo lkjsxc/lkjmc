@@ -12,19 +12,26 @@ public final class Guide {
   public record Page(String title, List<String> lines, List<String> commands) {}
 
   private static final List<String> PAGES = List.of("about", "worlds", "smp", "friends", "help");
+  /** For a world without the lkjmc adapter, where the menu and the people commands do not exist. */
+  private static final List<String> PLAIN_PAGES = List.of("about", "worlds", "smp", "lobby");
   private static final Map<String, List<String>> COMMANDS =
       Map.of(
           "about", List.of(),
           "worlds", List.of("/worlds", "/hub"),
           "smp", List.of(),
           "friends", List.of("/lkjmc people"),
-          "help", List.of("/menu", "/lkjmc help", "/lkjmc language"));
+          "help", List.of("/menu", "/lkjmc help", "/lkjmc language"),
+          "lobby", List.of("/hub"));
 
   private Guide() {}
 
-  public static List<Page> pages(String language) {
+  /**
+   * @param adapter whether the player's world has the lkjmc adapter, so that every command the
+   *     guide offers works where they stand
+   */
+  public static List<Page> pages(String language, boolean adapter) {
     List<Page> out = new ArrayList<>();
-    for (String id : PAGES)
+    for (String id : adapter ? PAGES : PLAIN_PAGES)
       out.add(
           new Page(
               Messages.text(language, "game.guide." + id + ".title"),

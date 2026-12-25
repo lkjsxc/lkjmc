@@ -64,7 +64,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         'id',s.id,'name',s.name,'kind',s.kind,'superseded',{superseded},'visibility',s.visibility,
         'version',s.version,'software',s.software,'capabilities',s.capabilities,
         'desired',s.desired,'observed',s.observed,'players',s.players,
-        'last_observed_at',s.last_observed_at,'maintenance',s.maintenance,
+        'last_observed_at',s.last_observed_at,'maintenance',s.maintenance,'start_in_progress',{starting},
         'machine_observed',s.machine_observed,'machine_observed_at',s.machine_observed_at,
         'listed',(s.visibility='public' OR s.owner=$1
           OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
@@ -84,7 +84,7 @@ pub async fn servers(app: &App, actor: &Actor, managed: bool) -> Result<Vec<Valu
         OR EXISTS(SELECT 1 FROM server_members WHERE server_id=s.id AND account_id=$1)
         OR EXISTS(SELECT 1 FROM community_members WHERE community_id=s.community_id AND account_id=$1))
       ORDER BY CASE s.kind WHEN 'official' THEN 0 WHEN 'custom' THEN 1 ELSE 2 END,s.name,s.id
-    "#, superseded = crate::server_listing::SUPERSEDED_SQL)).bind(actor.id).bind(managed).fetch_all(&app.db).await?;
+    "#, superseded = crate::server_listing::SUPERSEDED_SQL, starting = crate::hosting::START_IN_PROGRESS_SQL)).bind(actor.id).bind(managed).fetch_all(&app.db).await?;
     if managed {
         servers.retain(|server| server["can_manage"] == true);
     }

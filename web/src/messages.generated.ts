@@ -2166,6 +2166,9 @@ export interface MessageParameters {
   "guide.help.language": Record<string, never>;
   "world.official_description": Record<string, never>;
   "world.closed_count": { "count": MessageParameter };
+  "guide.join.bedrock_address": { "host": MessageParameter; "port": MessageParameter };
+  "world.official_closed": { "name": MessageParameter };
+  "world.none_open": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4334,5 +4337,8 @@ export interface MessageArguments {
   "guide.help.language": [];
   "world.official_description": [];
   "world.closed_count": [MessageParameters["world.closed_count"]];
+  "guide.join.bedrock_address": [MessageParameters["guide.join.bedrock_address"]];
+  "world.official_closed": [MessageParameters["world.official_closed"]];
+  "world.none_open": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

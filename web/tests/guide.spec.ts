@@ -35,7 +35,7 @@ test("lists offer only worlds that can be joined and count the rest", async ({
     await expect(cards).toHaveCount(1);
     await expect(cards.first()).toContainText("Survival.");
     await expect(page.locator(".worlds-closed")).toHaveText(
-      "Worlds you cannot join now are not shown: 1",
+      "Other worlds you cannot join are not shown: 1",
     );
   }
 });

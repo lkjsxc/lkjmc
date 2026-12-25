@@ -8912,7 +8912,7 @@
     "params": []
   },
   "guide.worlds.asleep": {
-    "source": "An asleep world wakes when you pick it. That takes a minute or two.",
+    "source": "An asleep world wakes when you pick it, usually in a minute or two. A large one can take longer.",
     "params": []
   },
   "guide.worlds.mods": {
@@ -8928,7 +8928,7 @@
     "params": []
   },
   "guide.smp.keep": {
-    "source": "There, /home saves a place to return to and /claim protects what you build.",
+    "source": "There, the /home menu saves places to return to and the /claim menu protects what you build.",
     "params": []
   },
   "guide.friends.title": {
@@ -8968,9 +8968,26 @@
     "params": []
   },
   "world.closed_count": {
-    "source": "Worlds you cannot join now are not shown: {count}",
+    "source": "Other worlds you cannot join are not shown: {count}",
     "params": [
       "count"
     ]
+  },
+  "guide.join.bedrock_address": {
+    "source": "Bedrock Edition: open the Servers tab, choose Add Server, then enter {host} as the server address and {port} as the port.",
+    "params": [
+      "host",
+      "port"
+    ]
+  },
+  "world.official_closed": {
+    "source": "{name} cannot be joined right now.",
+    "params": [
+      "name"
+    ]
+  },
+  "world.none_open": {
+    "source": "No world can be joined right now.",
+    "params": []
   }
 }

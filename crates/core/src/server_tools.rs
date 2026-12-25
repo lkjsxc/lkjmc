@@ -88,7 +88,11 @@ pub fn server_status(server: &Value) -> ServerStatus {
         (true, Some("stopped")) => MachineState::Stopped,
         _ => MachineState::Unknown,
     };
+    // The host's authorized start holds the maintenance fence, but a player may already wait for
+    // it (`hosting::can_join`), so it is starting, not closed.
+    let starting = server["start_in_progress"] == true;
     let game_state = match game {
+        "stopped" | "unknown" if starting => GameState::Starting,
         "unprovisioned" => GameState::Unprovisioned,
         "running" => GameState::Running,
         "starting" => GameState::Starting,
@@ -104,10 +108,12 @@ pub fn server_status(server: &Value) -> ServerStatus {
     let maintenance = server["maintenance"] == true;
     let manage = server["can_manage"] == true;
     let administer = server["can_administer"] == true;
-    let join_reason = if maintenance {
+    let join_reason = if maintenance && !starting {
         Some("maintenance")
     } else if game == "unprovisioned" {
         Some("provisioning")
+    } else if starting && game != "running" {
+        Some("game_not_ready")
     } else if !observation_fresh {
         Some("observation_stale")
     } else if game == "stopped" {

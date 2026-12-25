@@ -147,7 +147,16 @@ public final class NoticesTest {
           DirectoryForm.list(language, "modded", Directory.shown(bedrock, "modded", true)).plain().split("\n")));
 
       show(language + " /guide in chat",
-          Chat.guide(Guide.pages(language)).stream().map(Chat::plain).toList());
+          Chat.guide(Guide.pages(language, true)).stream().map(Chat::plain).toList());
+      List<String> away =
+          Chat.guide(Guide.pages(language, false)).stream().map(Chat::plain).toList();
+      show(language + " /guide in a world without the adapter", away);
+      check(
+          away.stream().noneMatch(l -> l.contains("/lkjmc") || l.contains("/tpa")),
+          "only commands that work there");
+      show(language + " everything closed",
+          plain(Notices.worldList(language, null,
+              new Directory.Shown(List.of(), 1, 0, java.get(0)), true)));
 
       List<String> bars = new ArrayList<>();
       for (String id : List.of("game.bar.waking", "game.bar.preparing", "game.bar.moving"))

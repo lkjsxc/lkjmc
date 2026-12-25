@@ -1,4 +1,5 @@
 import { t, type MessageId } from "./i18n";
+import { bedrockEndpoint } from "./serverProfile";
 import { CopyAddress } from "./ui";
 
 const sections: [string, MessageId, MessageId[]][] = [
@@ -29,7 +30,11 @@ export function Guide({ address }: { address?: string | null }) {
           <h2 id={"guide-" + id}>{t(title)}</h2>
           {id === "join" && address && <CopyAddress value={address} />}
           {lines.map((line) => (
-            <p key={line}>{t(line)}</p>
+            <p key={line}>
+              {line === "guide.join.bedrock" && address
+                ? t("guide.join.bedrock_address", bedrockEndpoint(address))
+                : t(line)}
+            </p>
           ))}
         </section>
       ))}

@@ -203,7 +203,7 @@ for (const variant of only) {
       hasTouch: width === "390",
       isMobile: width === "390",
       timezoneId: "Asia/Tokyo",
-      locale: "en-US",
+      locale: language === "ja" ? "ja-JP" : "en-US",
     });
     const state = await mountFixture(context, {
       language,
