@@ -577,6 +577,13 @@ async fn tick(app: &App) -> Result<()> {
     sqlx::query("DELETE FROM sessions WHERE expires_at<now()")
         .execute(&mut *tx)
         .await?;
+    // Both name a Discord user; a retry needs its answer only briefly.
+    sqlx::query("DELETE FROM society_requests WHERE created_at<now()-interval '30 days'")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     backup_maintenance(app, chrono::Utc::now()).await?;
     voice::revoke(app).await?;

@@ -576,6 +576,10 @@ async fn execute_checked(
         _ => crate::social::command(&mut tx, actor, &request.command).await?,
     };
     let response = json!({"request_id":request.request_id,"result":result});
+    if matches!(request.command, DiscordLinkShow { .. }) {
+        // Changes nothing, and stored answers never expire: do not keep the Discord name.
+        return Ok(response);
+    }
     sqlx::query("INSERT INTO idempotency(actor,key,request_hash,response) VALUES($1,$2,$3,$4)")
         .bind(actor.id)
         .bind(request.request_id)

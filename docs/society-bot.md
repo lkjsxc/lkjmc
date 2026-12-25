@@ -23,6 +23,10 @@ have one link each. A link is never replaced: the game refuses the code until th
 old link ends, and the same code then works. `/lkjmc discord unlink` and
 `link/end` both end it.
 
+Unlinking deletes the link at once. lkjmc keeps the answers to the bot's commands,
+with the Discord ID, for 30 days, and an unused code until it expires. After that
+nothing in the live database names the Discord user; backups made before then still do.
+
 ## Commands
 
 - `{"type":"server_create","name":"…","runtime_ref":"…"}`: take `runtime_ref` from

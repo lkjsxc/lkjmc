@@ -99,6 +99,42 @@ async fn society_link_needs_the_latest_unused_code_and_ends_from_both_sides(pool
         assert_eq!((status, &body["error"]["code"]), (StatusCode::BAD_REQUEST, &json!("invalid_discord_id")));
     }
 }
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_forgets_an_unlinked_discord_user(pool: PgPool) {
+    let app = app(pool);
+    let member = account(&app, "Member", false).await;
+    let own = society_server(&app, &member, "Own").await;
+    society_link(&app, &member, MEMBER).await;
+    let stop = society_command(MEMBER, json!({"type":"server_stop","id":own}));
+    assert_eq!(society(&app, "command", stop).await.0, StatusCode::OK);
+    run(&app, &in_game(&member), Command::DiscordLinkEnd).await;
+    // A code that is never used, and the one answer kept for retries.
+    society(&app, "link/start", json!({"discord_id":GUEST,"discord_username":"member.name"})).await;
+    sqlx::query("UPDATE discord_link_codes SET expires_at=now()-interval '1 second'").execute(&app.db).await.unwrap();
+    let kept = "SELECT count(*) FROM society_requests";
+    sqlx::query("UPDATE society_requests SET created_at=now()-interval '29 days'").execute(&app.db).await.unwrap();
+    let maintenance = tokio::spawn(lkjmc_core::services::maintenance(app.clone()));
+    for _ in 0..100 {
+        if sqlx::query_scalar::<_, i64>("SELECT count(*) FROM discord_link_codes").fetch_one(&app.db).await.unwrap() == 0 { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    maintenance.abort();
+    assert_eq!(sqlx::query_scalar::<_, i64>(kept).fetch_one(&app.db).await.unwrap(), 1, "retries within 30 days");
+    sqlx::query("UPDATE society_requests SET created_at=now()-interval '31 days'").execute(&app.db).await.unwrap();
+    let maintenance = tokio::spawn(lkjmc_core::services::maintenance(app.clone()));
+    for _ in 0..100 {
+        if sqlx::query_scalar::<_, i64>(kept).fetch_one(&app.db).await.unwrap() == 0 { break; }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    maintenance.abort();
+    // No table still names the Discord user or the username.
+    let tables: Vec<String> = sqlx::query_scalar("SELECT tablename::text FROM pg_tables WHERE schemaname='public'").fetch_all(&app.db).await.unwrap();
+    for table in tables {
+        let left: i64 = sqlx::query_scalar(&format!("SELECT count(*) FROM \"{table}\" t WHERE t::text LIKE '%'||$1||'%' OR t::text LIKE '%'||$2||'%' OR t::text LIKE '%member.name%'"))
+            .bind(MEMBER).bind(GUEST).fetch_one(&app.db).await.unwrap();
+        assert_eq!(left, 0, "{table}");
+    }
+}
 async fn society_link_again(app: &App, actor: &Actor) {
     let (_, start) = society(app, "link/start", json!({"discord_id":MEMBER,"discord_username":"name"})).await;
     run(app, &in_game(actor), Command::DiscordLinkConfirm { code: start["code"].as_str().unwrap().into() }).await;

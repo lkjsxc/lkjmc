@@ -154,7 +154,15 @@ pub async fn link_end(
             .await?
             .rows_affected();
         if ended == 1 {
-            audit(&mut tx, account, "discord.unlink", id, json!({"by":"bot"})).await?;
+            // The audit log never expires, so it does not name the Discord user.
+            audit(
+                &mut tx,
+                account,
+                "discord.unlink",
+                account,
+                json!({"by":"bot"}),
+            )
+            .await?;
         }
     }
     tx.commit().await?;
@@ -545,18 +553,24 @@ pub async fn link_command(
             .bind(&name)
             .execute(&mut *db)
             .await?;
-            audit(db, actor.id, "discord.link", &id, json!({})).await?;
-            Ok(json!({"discord_name":name,"linked":true}))
+            audit(db, actor.id, "discord.link", actor.id, json!({})).await?;
+            Ok(json!({"linked":true}))
         }
         Command::DiscordLinkEnd => {
-            let id: Option<String> = sqlx::query_scalar(
-                "DELETE FROM discord_links WHERE account_id=$1 RETURNING discord_id",
-            )
-            .bind(actor.id)
-            .fetch_optional(&mut *db)
-            .await?;
-            if let Some(id) = id {
-                audit(db, actor.id, "discord.unlink", id, json!({"by":"member"})).await?;
+            let ended = sqlx::query("DELETE FROM discord_links WHERE account_id=$1")
+                .bind(actor.id)
+                .execute(&mut *db)
+                .await?
+                .rows_affected();
+            if ended == 1 {
+                audit(
+                    db,
+                    actor.id,
+                    "discord.unlink",
+                    actor.id,
+                    json!({"by":"member"}),
+                )
+                .await?;
             }
             Ok(json!({"linked":false}))
         }
