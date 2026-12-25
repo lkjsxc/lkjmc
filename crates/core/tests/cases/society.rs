@@ -383,3 +383,80 @@ async fn society_servers_open_by_link_only_and_closed_ones_to_nobody(pool: PgPoo
     set("invite").await;
     assert!(enters(player.id).await.is_ok(), "the old invitation counts again");
 }
+
+/// Leases the next host job and asks for its context, as the host agent does.
+async fn society_lease(app: &App, token: &str, kind: &str) -> (Value, Value) {
+    let (_, polled) = host_http(app, token, "/internal/v1/poll", json!({})).await;
+    let job = polled["job"].clone();
+    assert_eq!(job["kind"], kind, "{job}");
+    let path = format!("/internal/v1/jobs/{}/context", id(&job, "id"));
+    let (status, context) = host_http(app, token, &path, json!({"lease_token":job["lease_token"]})).await;
+    assert_eq!(status, StatusCode::OK, "{context}");
+    (job, context)
+}
+async fn society_ack(app: &App, token: &str, job: &Value, state: &str, result: Value) {
+    let path = format!("/internal/v1/jobs/{}/ack", id(job, "id"));
+    let (status, body) = host_http(app, token, &path, json!({"lease_token":job["lease_token"],"state":state,"result":result})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_start_the_host_refuses_gives_its_allowance_back(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    sqlx::query("INSERT INTO hosting_allowances VALUES($1,2,1,4096,2000,32768,32768)").bind(owner.id).execute(&app.db).await.unwrap();
+    let first = society_server(&app, &owner, "First").await;
+    let second = society_server(&app, &owner, "Second").await;
+    sqlx::query("UPDATE servers SET desired='stopped',observed='stopped'").execute(&app.db).await.unwrap();
+    let token = host_token(&app).await;
+    // Closed while the start still waits for the host.
+    run(&app, &owner, Command::ServerStart { id: first }).await;
+    run(&app, &owner, Command::ServerConfigure { id: first, name: "First".into(), visibility: "closed".into() }).await;
+    let (job, context) = society_lease(&app, &token, "server.start").await;
+    assert_eq!(context["effect"], "none", "{context}");
+    society_ack(&app, &token, &job, "failed", json!({"effect":"none"})).await;
+    let (status, body) = multi_team_command(&app, &owner, Command::ServerStart { id: second }).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let desired: String = sqlx::query_scalar("SELECT desired FROM servers WHERE id=$1").bind(first).fetch_one(&app.db).await.unwrap();
+    assert_eq!(desired, "stopped");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn a_report_from_before_a_guest_shut_down_declines_no_start(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    sqlx::query("INSERT INTO hosting_allowances VALUES($1,1,1,4096,2000,16384,16384)").bind(owner.id).execute(&app.db).await.unwrap();
+    let token = host_token(&app).await;
+    let room = async |memory: i64| {
+        let body = json!({"memory_mib":memory,"cpu_millis":memory,"storage_mib":0,"busy":false});
+        assert_eq!(host_http(&app, &token, "/internal/v1/host-room", body).await.0, StatusCode::OK);
+    };
+    let created = run(&app, &owner, serde_json::from_value(json!({
+        "type":"server_create","name":"New","software":"custom","version":"1.21.11","memory_mib":4096,
+        "cpu_millis":2000,"storage_mib":16384,"visibility":"invite","community":null})).unwrap()).await;
+    let server = id(&created, "server_id");
+    let start = async || multi_team_command(&app, &owner, Command::ServerStart { id: server }).await;
+    // The server's own guest runs while it is created, and takes the last room.
+    let (job, _) = society_lease(&app, &token, "server.create").await;
+    room(0).await;
+    society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","observed":"stopped"})).await;
+    let (status, body) = start().await;
+    assert_eq!(status, StatusCode::OK, "after creating: {body}");
+    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='stopped'").execute(&app.db).await.unwrap();
+    // The same while its files are open.
+    for open in [true, false] {
+        run(&app, &owner, Command::ServerInspection { id: server, open }).await;
+        let (job, _) = society_lease(&app, &token, "server.inspection").await;
+        let session = &job["payload"]["inspection"];
+        room(0).await;
+        society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","inspection_id":session["id"],"open":open,"guest_ready":open,"game_stopped":true,"expires_unix":session["expires_unix"]})).await;
+    }
+    let (status, body) = start().await;
+    assert_eq!(status, StatusCode::OK, "after closing files: {body}");
+    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='stopped'").execute(&app.db).await.unwrap();
+    // A newer report of a full host still declines at once.
+    room(0).await;
+    assert_eq!(start().await.1["error"]["code"], "host_full");
+}
