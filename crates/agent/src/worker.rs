@@ -627,7 +627,7 @@ impl Worker {
                     .helper(
                         &binding,
                         "console",
-                        json!({"job_id":id,"line":job["payload"]["line"],"lease_token":job["lease_token"],"authorized_at":context["job"]["host_authorized_at"]}),
+                        json!({"job_id":id,"line":job["payload"]["line"],"output":job["payload"]["output"] == true,"lease_token":job["lease_token"],"authorized_at":context["job"]["host_authorized_at"]}),
                     )
                     .await?;
                 ensure!(

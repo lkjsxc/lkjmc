@@ -178,7 +178,7 @@ WantedBy=multi-user.target
 # Guest filesystem boundary. All tenant file opens are rooted dirfd operations.
 # Linux openat2 resolves the WHOLE path beneath the original root on each open;
 # never fall back to Path.resolve followed by a pathname open.
-import contextlib,ctypes,datetime,gzip,re,time,fcntl,struct
+import contextlib,ctypes,datetime,gzip,ipaddress,re,time,fcntl,struct
 MAX_TEXT=65536
 MAX_ENTRIES=256
 MAX_SCAN=4096
@@ -582,6 +582,67 @@ def console(request):
  finally:os.close(fd)
  result={'effect':'committed','delivery':'sent','job_id':job,'command_sha256':digest,'authorized_at':authorized,'prepared_lease_token':lease}
  atomic(receipt,{'phase':'committed','digest':digest,'result':result});return result
+
+CONSOLE_LINES=40
+CONSOLE_WAIT_SECONDS=3.0
+CONSOLE_QUIET_SECONDS=0.4
+LOG_LINE=re.compile(r'\[[^\]]*\] \[([^\]]*)/[A-Z]+\](?: \[[^\]]*\]| \([^)]*\))?:? ?(.*)')
+# The answer may be shown to other people. The same moment of the log can hold what somebody
+# else wrote or ran, and where they connect from.
+LOG_PRIVATE=re.compile(r'(\[Not Secure\] )?<[^>]+> |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player ')
+
+def log_mark():
+ with root_fd() as root,opened(root,'logs/latest.log') as fd:
+  info=regular(fd,MAX_FILE);return info.st_ino,info.st_size
+
+def hide_addresses(text):
+ def hide(match):
+  token=match[0].rstrip('.')
+  token=token if token.startswith('::') else token.lstrip(':')
+  for candidate in (token,token.rpartition(':')[0]):
+   try:ipaddress.IPv6Address(candidate)
+   except ValueError:continue
+   return '[address]'
+  return match[0]
+ text=re.sub(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)','[address]',text)
+ return re.sub(r'[0-9A-Fa-f:.]+',hide,text)
+
+def console_answer(data):
+ lines=[];shown=False
+ for line in data.decode('utf-8',errors='replace').splitlines():
+  match=LOG_LINE.match(line)
+  if match:
+   line=match[2];shown=not re.search(r'Chat|Authenticator',match[1]) and not LOG_PRIVATE.match(line)
+  # A line without a prefix continues the one before it.
+  if shown:lines.append(hide_addresses(re.sub(r'\x1b\[[0-9;]*m|§.|[\x00-\x08\x0b-\x1f\x7f]','',line[:2000]))[:300])
+ return {'output':lines[:CONSOLE_LINES],'output_truncated':len(lines)>CONSOLE_LINES}
+
+def console_output(mark):
+ deadline=time.monotonic()+CONSOLE_WAIT_SECONDS;data=b'';grew=None
+ while time.monotonic()<deadline and len(data)<MAX_TEXT:
+  time.sleep(0.05)
+  with root_fd() as root,opened(root,'logs/latest.log') as fd:
+   # The game starts a new file at midnight; the answer is then at its beginning.
+   start=mark[1]+len(data) if regular(fd,MAX_FILE).st_ino==mark[0] else len(data)
+   chunk=os.pread(fd,MAX_TEXT-len(data),start)
+  if chunk:data+=chunk;grew=time.monotonic()
+  elif grew and time.monotonic()-grew>CONSOLE_QUIET_SECONDS:break
+ return console_answer(data)
+
+def console_run(request):
+ """Send one line, then read what the game logged about it. Nothing else waits for the reading."""
+ mark=None
+ with guest_lock():
+  # A repeated request was answered before: what is in the log now is not its answer.
+  if request.get('output') and not receipt_path(str(uuid.UUID(request['job_id']))).exists():
+   try:mark=log_mark()
+   except (OSError,ValueError):pass
+  result=console(request)
+ if mark:
+  # The line is sent. Failing to read the answer must not look like failing to send.
+  try:result={**result,**console_output(mark)}
+  except (OSError,ValueError):pass
+ return result
 
 def inspection(request,opening):
  server_stopped()
@@ -1348,14 +1409,15 @@ def main():
  if os.geteuid()!=0 or Path('/etc/lkjmc-guest-image').read_text().strip()!='rebuild-v1':raise ValueError('Not an lkjmc guest control context')
  request=json.load(sys.stdin)
  if 'job_id' in request:os.environ['LKJMC_GUEST_JOB']=str(uuid.UUID(request['job_id']))
- with guest_lock():result=dispatch(action,request)
+ if action=='console':result=console_run(request)
+ else:
+  with guest_lock():result=dispatch(action,request)
  print(json.dumps(result,ensure_ascii=False))
 def dispatch(action,request):
  if action=='bootstrap':result=bootstrap(request)
  elif action=='install':result=install(request)
  elif action=='runtime_build':result=runtime_build(request)
  elif action=='runtime_component':result=runtime_component(request)
- elif action=='console':result=console(request)
  elif action=='files':result=files(request)
  elif action=='file_read':result=file_read(request)
  elif action in ('file_write','file_delete','directory_create'):result=mutation(request,action)

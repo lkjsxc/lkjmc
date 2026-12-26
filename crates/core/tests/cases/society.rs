@@ -462,73 +462,102 @@ async fn a_report_from_before_a_guest_shut_down_declines_no_start(pool: PgPool) 
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn society_game_mode_is_only_for_oneself_on_a_server_one_administers(pool: PgPool) {
+async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     let app = app(pool);
     let owner = account(&app, "Owner", false).await;
     let operator = account(&app, "Operator", true).await;
     society_link(&app, &owner, MEMBER).await;
     society_link(&app, &operator, GUEST).await;
     let own = society_server(&app, &owner, "Own").await;
-    let other = society_server(&app, &owner, "Other").await;
+    let shared = society_server(&app, &owner, "Shared").await;
     let (smp, _) = official(&app).await;
-    sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'operator')").bind(own).bind(operator.id).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET visibility='society' WHERE id=$1").bind(shared).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='running',observed='running' WHERE id=$1").bind(smp).execute(&app.db).await.unwrap();
+    let role = async |server: Uuid, role: &str| {
+        sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(server_id,account_id) DO UPDATE SET role=$3").bind(server).bind(operator.id).bind(role).execute(&app.db).await.unwrap();
+    };
     let token = host_token(&app).await;
-    let ask = async |who: &str, server: Uuid, mode: &str| {
-        let (_, body) = society(&app, "command", society_command(who, json!({"type":"game_mode","server":server,"mode":mode}))).await;
+    let ask = async |who: &str, server: Uuid, line: &str| {
+        let (_, body) = society(&app, "command", society_command(who, json!({"type":"server_command","server":server,"line":line}))).await;
         body
     };
-    let play = async |who: &Actor, server: Uuid| {
-        let native = Uuid::new_v4();
-        sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1").bind(who.id).bind(native).execute(&app.db).await.unwrap();
-        sqlx::query("DELETE FROM game_sessions WHERE account_id=$1").bind(who.id).execute(&app.db).await.unwrap();
-        sqlx::query("INSERT INTO game_sessions(account_id,profile_id,native_uuid,session_id,server_id,lease_until) SELECT $1,id,$2,$3,$4,now()+interval '5 minutes' FROM profiles WHERE account_id=$1 AND status='active'")
-            .bind(who.id).bind(native).bind(Uuid::new_v4()).bind(server).execute(&app.db).await.unwrap();
-        native
-    };
-    assert_eq!(ask(MEMBER, own, "creative").await["error"]["code"], "not_on_server");
-    play(&owner, other).await;
-    assert_eq!(ask(MEMBER, own, "creative").await["error"]["code"], "not_on_server");
-    let native = play(&owner, own).await;
-    let view = society(&app, "view", json!({"discord_id":MEMBER})).await.1;
-    let here: Vec<&Value> = view["servers"].as_array().unwrap().iter().filter(|s| s["here"] == true).map(|s| &s["id"]).collect();
-    assert_eq!(here, [&json!(own)]);
-    // Nothing but the four modes gets into the console line.
-    assert_eq!(ask(MEMBER, own, "creative @a").await["error"]["code"], "invalid_request");
-    // An operator has no console, and being an lkjmc administrator adds nothing. Nobody has the official world.
-    play(&operator, own).await;
-    assert_eq!(ask(GUEST, own, "creative").await["error"]["code"], "not_your_server");
-    play(&operator, smp).await;
-    assert_eq!(ask(GUEST, smp, "creative").await["error"]["code"], "not_your_server");
-    for (software, version) in [("folia", "1.21.11"), ("custom", "1.12.2"), ("custom", "?")] {
-        sqlx::query("UPDATE servers SET software=$2,version=$3 WHERE id=$1").bind(own).bind(software).bind(version).execute(&app.db).await.unwrap();
-        assert_eq!(ask(MEMBER, own, "creative").await["error"]["code"], "game_mode_unsupported", "{software} {version}");
+    // Who may see a server, or administers lkjmc, may still not command it.
+    role(own, "guest").await;
+    for server in [own, shared, smp] {
+        assert_eq!(ask(GUEST, server, "list").await["error"]["code"], "not_your_server");
     }
+    assert_eq!(ask(MEMBER, smp, "list").await["error"]["code"], "not_your_server");
+    for line in ["", " / ", "say a\nstop", "say \u{1b}[0m", &"a".repeat(1025)] {
+        assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "invalid_command", "{line:?}");
+    }
+    sqlx::query("UPDATE servers SET observed='stopped' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
+    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "not_running");
+    sqlx::query("UPDATE servers SET observed='running' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap(), 0);
 
-    sqlx::query("UPDATE servers SET software='fabric',version='1.19.4' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
-    let asked = ask(MEMBER, own, "creative").await;
-    let (job, context) = society_lease(&app, &token, "server.console").await;
-    assert!(context["rejected"].is_null(), "{context}");
-    assert_eq!((&job["id"], &job["payload"]["line"]), (&asked["result"]["job_id"], &json!(format!("execute as {native} run gamemode creative @s"))));
+    let finish = async || {
+        sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+        sqlx::query("UPDATE servers SET maintenance=false,maintenance_job_id=NULL").execute(&app.db).await.unwrap();
+    };
+    // Operators, also of the official world when they are listed there.
+    role(own, "operator").await;
+    role(smp, "operator").await;
+    let view = society(&app, "view", json!({"discord_id":GUEST})).await.1;
+    for server in view["servers"].as_array().unwrap() {
+        assert_eq!(server["can_run_commands"], server["id"] != json!(shared), "{server}");
+    }
+    for (who, server) in [(GUEST, own), (GUEST, smp), (MEMBER, own)] {
+        let asked = ask(who, server, "/gamemode creative Steve").await;
+        let (job, context) = society_lease(&app, &token, "server.console").await;
+        assert!(context["rejected"].is_null(), "{context}");
+        assert_eq!((&job["id"], &job["payload"]["line"]), (&asked["result"]["job_id"], &json!("gamemode creative Steve")));
+        society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","output":["Set Steve's game mode"],"output_truncated":false})).await;
+        let read = async |who: &str| society(&app, "job", json!({"discord_id":who,"id":job["id"]})).await;
+        let (_, state) = read(who).await;
+        assert_eq!((&state["kind"], &state["output"], &state["output_truncated"]), (&json!("server.command"), &json!(["Set Steve's game mode"]), &json!(false)), "{state}");
+        // Not even the owner reads what somebody else asked.
+        assert_eq!(read(if who == GUEST { MEMBER } else { GUEST }).await.0, StatusCode::NOT_FOUND);
+        finish().await;
+    }
+    let audited: Vec<Value> = sqlx::query_scalar("SELECT detail FROM audit WHERE action='server.console'").fetch_all(&app.db).await.unwrap();
+    assert_eq!(audited, vec![json!({"command":"gamemode creative Steve","by":"bot"}); 3]);
+
     // The bot can tell a delivery nobody can confirm from a success.
-    let line = format!("{}\n", job["payload"]["line"].as_str().unwrap());
+    ask(MEMBER, own, "list").await;
+    let (job, context) = society_lease(&app, &token, "server.console").await;
     society_ack(&app, &token, &job, "delivery_unknown", json!({"effect":"uncertain","prepared_receipt":true,"job_id":job["id"],
-        "command_sha256":lkjmc_core::auth::hash(&line),"authorized_at":context["job"]["host_authorized_at"],"prepared_lease_token":job["lease_token"]})).await;
+        "command_sha256":lkjmc_core::auth::hash("list\n"),"authorized_at":context["job"]["host_authorized_at"],"prepared_lease_token":job["lease_token"]})).await;
     let (_, state) = society(&app, "job", json!({"discord_id":MEMBER,"id":job["id"]})).await;
-    assert_eq!((&state["kind"], &state["state"]), (&json!("server.game_mode"), &json!("delivery_unknown")), "{state}");
-    // An ordinary console job stays in lkjmc.
+    assert_eq!((&state["state"], &state["output"]), (&json!("delivery_unknown"), &Value::Null), "{state}");
+    // The website's console stays in lkjmc.
     let console = run(&app, &owner, Command::ServerConsole { id: own, line: "help".into() }).await;
     assert_eq!(society(&app, "job", json!({"discord_id":MEMBER,"id":console["job_id"]})).await.0, StatusCode::NOT_FOUND);
-    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
-    sqlx::query("UPDATE servers SET maintenance=false,maintenance_job_id=NULL").execute(&app.db).await.unwrap();
+    finish().await;
 
-    // They left, or came back as someone else, before the host took the job.
-    for server in [other, own] {
-        play(&owner, own).await;
-        ask(MEMBER, own, "survival").await;
-        play(&owner, server).await;
-        let (job, context) = society_lease(&app, &token, "server.console").await;
-        assert_eq!((&context["effect"], &context["rejected"]["id"]), (&json!("none"), &json!("text.you_are_not_on_that_server_now")), "{context}");
-        society_ack(&app, &token, &job, "failed", json!({"effect":"none"})).await;
-    }
+    // The role was taken away before the host took the job.
+    ask(GUEST, own, "stop").await;
+    role(own, "guest").await;
+    let (_, context) = society_lease(&app, &token, "server.console").await;
+    assert_eq!(context["effect"], "none", "{context}");
+    assert!(!context["rejected"].is_null(), "{context}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_view_says_where_and_as_whom_the_member_plays(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    society_link(&app, &owner, MEMBER).await;
+    let own = society_server(&app, &owner, "Own").await;
+    society_server(&app, &owner, "Other").await;
+    let native = Uuid::new_v4();
+    sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1").bind(owner.id).bind(native).execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO game_sessions(account_id,profile_id,native_uuid,session_id,server_id,lease_until) SELECT $1,id,$2,$3,$4,now()+interval '5 minutes' FROM profiles WHERE account_id=$1 AND status='active'")
+        .bind(owner.id).bind(native).bind(Uuid::new_v4()).bind(own).execute(&app.db).await.unwrap();
+    let view = async || society(&app, "view", json!({"discord_id":MEMBER})).await.1;
+    let seen = view().await;
+    let here: Vec<&Value> = seen["servers"].as_array().unwrap().iter().filter(|s| s["here"] == true).map(|s| &s["id"]).collect();
+    assert_eq!(here, [&json!(own)]);
+    assert_eq!((&seen["minecraft_name"], &seen["minecraft_uuid"]), (&Value::Null, &json!(native)));
+    sqlx::query("INSERT INTO identities(issuer,subject,account_id,display_name) VALUES('java',$1,$2,'Steve')").bind(native.to_string()).bind(owner.id).execute(&app.db).await.unwrap();
+    assert_eq!(view().await["minecraft_name"], "Steve");
 }

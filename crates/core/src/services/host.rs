@@ -260,6 +260,9 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
                 return Err(Error::forbidden());
             }
         }
+        "server.console" if job["payload"]["by"] == "bot" => {
+            crate::society::may_command(db, actor, id).await?;
+        }
         "server.create"
         | "server.console"
         | "server.install"
@@ -304,9 +307,6 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
         return Err(Error::conflict(
             "text.start_the_server_before_sending_a_console_command",
         ));
-    }
-    if job["kind"] == "server.console" && !job["payload"]["game_mode"].is_null() {
-        crate::society::game_mode_holds(db, actor, id, &job["payload"]).await?;
     }
     Ok(())
 }
