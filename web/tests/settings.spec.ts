@@ -216,7 +216,7 @@ test("startup memory is edited as numbers within the server's allowance", async 
   const flags = page.getByLabel("Other JVM flags");
   await flags.fill("-XX:+UseZGC\n-jar");
   await expect(page.getByRole("alert")).toHaveText(
-    "-jar is set by lkjmc and cannot be used here.",
+    "-jar is set by lkjsxc.com and cannot be used here.",
   );
   await flags.fill("-XX:+UseZGC\n\n-Dfile.encoding=UTF-8");
   await page.getByRole("button", { name: "Save settings" }).click();
@@ -342,7 +342,7 @@ test("managed overrides show old and new values and never a secret", async ({
   await expect(table).not.toContainText("redacted");
   // The same record closes the import report.
   await page.goto(url(`/hosting/servers/${sid}/import`));
-  await page.getByText("Settings replaced by lkjmc (4)").click();
+  await page.getByText("Settings replaced by lkjsxc.com (4)").click();
   await expect(page.locator(".import-overrides tbody tr")).toHaveCount(4);
 });
 
