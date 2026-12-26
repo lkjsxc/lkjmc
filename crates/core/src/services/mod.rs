@@ -168,13 +168,15 @@ pub async fn ack(
             || authorized.is_none()
             || authorized != receipt_authorized
             || request.result["effect"] != "uncertain"
-            || request.result["prepared_receipt"] != true
             || request.result["job_id"] != json!(id)
             || request.result["command_sha256"] != json!(hash(&format!("{command}\n")))
-            || request.result["prepared_lease_token"]
-                .as_str()
-                .and_then(|s| s.parse::<Uuid>().ok())
-                .is_none()
+            // A machine that is down cannot show its receipt, and must not wait for it either.
+            || request.result["machine_stopped"] != true
+                && (request.result["prepared_receipt"] != true
+                    || request.result["prepared_lease_token"]
+                        .as_str()
+                        .and_then(|s| s.parse::<Uuid>().ok())
+                        .is_none())
         {
             return Err(Error::invalid(
                 "text.the_saved_console_delivery_receipt_does_not_match_this_ce5e798cad",

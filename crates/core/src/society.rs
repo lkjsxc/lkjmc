@@ -410,12 +410,17 @@ async fn server_command(
     let line = line.trim();
     let line = line.strip_prefix('/').unwrap_or(line);
     // lkjmc has its own actions for these; the console would leave it believing something else.
-    let word = line.split_whitespace().next().unwrap_or_default();
-    let word = word.rsplit(':').next().unwrap_or(word);
-    if ["stop", "restart"]
-        .iter()
-        .any(|w| word.eq_ignore_ascii_case(w))
-    {
+    let mut before = "run";
+    let ends = line.split_whitespace().any(|word| {
+        let command = std::mem::replace(&mut before, word) == "run";
+        let name = word.trim_start_matches('/');
+        let name = name.rsplit(':').next().unwrap_or(name);
+        command
+            && ["stop", "restart"]
+                .iter()
+                .any(|w| name.eq_ignore_ascii_case(w))
+    });
+    if ends {
         return Err(refuse(
             StatusCode::CONFLICT,
             "use_stop",
@@ -435,6 +440,16 @@ async fn server_command(
     .bind(server)
     .fetch_one(&mut *db)
     .await?;
+    // The host works on one job at a time, for everybody.
+    let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE actor=$1 AND kind='server.console' AND payload->>'by'='bot' AND state IN ('queued','leased','waiting'))")
+        .bind(account).fetch_one(&mut *db).await?;
+    if waiting {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "command_pending",
+            "text.your_last_command_is_still_running",
+        ));
+    }
     if inspected || !running {
         return Err(refuse(
             StatusCode::CONFLICT,

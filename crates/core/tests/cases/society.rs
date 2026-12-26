@@ -490,7 +490,7 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     for line in ["", " / ", "say a\nstop", "say \u{1b}[0m", &"a".repeat(1025)] {
         assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "invalid_command", "{line:?}");
     }
-    for line in ["stop", "/minecraft:stop now", "Restart"] {
+    for line in ["stop", "/minecraft:stop now", "//stop", "execute as @a run stop", "Restart"] {
         assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "use_stop", "{line:?}");
     }
     sqlx::query("UPDATE servers SET observed='stopped' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
@@ -532,6 +532,16 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
         "command_sha256":lkjmc_core::auth::hash("list\n"),"authorized_at":context["job"]["host_authorized_at"],"prepared_lease_token":job["lease_token"]})).await;
     let (_, state) = society(&app, "job", json!({"discord_id":MEMBER,"id":job["id"]})).await;
     assert_eq!((&state["state"], &state["output"]), (&json!("delivery_unknown"), &Value::Null), "{state}");
+    // After a first attempt the host only looks up what happened, also when the machine is down.
+    ask(MEMBER, own, "list").await;
+    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "command_pending");
+    let (_, first) = society_lease(&app, &token, "server.console").await;
+    assert!(first["server"]["reconcile_only"].is_null(), "{first}");
+    sqlx::query("UPDATE jobs SET lease_until=now()-interval '1 second' WHERE state='leased'").execute(&app.db).await.unwrap();
+    let (job, again) = society_lease(&app, &token, "server.console").await;
+    assert_eq!(again["server"]["reconcile_only"], true, "{again}");
+    society_ack(&app, &token, &job, "delivery_unknown", json!({"effect":"uncertain","machine_stopped":true,"job_id":job["id"],
+        "command_sha256":lkjmc_core::auth::hash("list\n"),"authorized_at":again["job"]["host_authorized_at"]})).await;
     // The website's console stays in lkjmc.
     let console = run(&app, &owner, Command::ServerConsole { id: own, line: "help".into() }).await;
     assert_eq!(society(&app, "job", json!({"discord_id":MEMBER,"id":console["job_id"]})).await.0, StatusCode::NOT_FOUND);

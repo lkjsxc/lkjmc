@@ -112,6 +112,11 @@ pub async fn context(
             ));
         }
     }
+    // A console line is sent at most once. Whether an earlier attempt sent it is for the
+    // guest's receipt to say; the right to send it may be gone by now.
+    if job["kind"] == "server.console" && !job["host_authorized_at"].is_null() {
+        data["reconcile_only"] = json!(true);
+    }
     if inspecting && !inspection_valid {
         data["reconcile_only"] = json!(true);
     }

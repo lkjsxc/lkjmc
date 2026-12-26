@@ -570,8 +570,12 @@ def console(request):
   prior=json.loads(receipt.read_text())
   if prior['digest']!=digest:raise ValueError('Console request changed')
   if prior['phase']=='committed':return prior['result']
+  if prior['phase']=='abandoned':return {'effect':'none'}
   if prior.get('job_id')!=job or prior.get('authorized_at')!=request['authorized_at']:raise ValueError('Console authorization receipt changed; reconcile without resending')
   return {'effect':'uncertain','prepared_receipt':True,'job_id':job,'command_sha256':digest,'authorized_at':prior['authorized_at'],'prepared_lease_token':prior['lease_token']}
+ if request.get('reconcile_only'):
+  # Recorded, so that an earlier attempt still on its way cannot send it after this answer.
+  atomic(receipt,{'phase':'abandoned','digest':digest});return {'effect':'none'}
  lease=str(uuid.UUID(request['lease_token']));authorized=request['authorized_at']
  if not isinstance(authorized,str) or not authorized:raise ValueError('Console authorization is missing')
  fd=os.open(FIFO,os.O_WRONLY|os.O_NONBLOCK|os.O_NOFOLLOW)
@@ -584,12 +588,12 @@ def console(request):
  atomic(receipt,{'phase':'committed','digest':digest,'result':result});return result
 
 CONSOLE_LINES=40
-CONSOLE_WAIT_SECONDS=3.0
+CONSOLE_WAIT_SECONDS=2.0
 CONSOLE_QUIET_SECONDS=0.4
 LOG_LINE=re.compile(r'\[[^\]]*\] \[([^\]]*)/[A-Z]+\](?: \[[^\]]*\]| \([^)]*\))?:? ?(.*)')
 # The answer may be shown to other people. The same moment of the log can hold what somebody
 # else wrote or ran, and where they connect from.
-LOG_PRIVATE=re.compile(r'(\[Not Secure\] )?<[^>]+> |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player |.* (?:joined|left) the game$|.* has (?:made the advancement|completed the challenge|reached the goal) |\[[^\]]+: .*\]$')
+LOG_PRIVATE=re.compile(r'\[Not Secure\] |<[^>]+> |\[[^\]]* -> [^\]]*\] |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player |.* (?:joined|left) the game$|.* has (?:made the advancement|completed the challenge|reached the goal) |\[[^\]]+: .*\]$')
 
 def log_mark():
  with root_fd() as root,opened(root,'logs/latest.log') as fd:
@@ -607,30 +611,38 @@ def hide_addresses(text):
  text=re.sub(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)','[address]',text)
  return re.sub(r'[0-9A-Fa-f:.]+',hide,text)
 
-def console_answer(data):
+def player_names():
+ # Vanilla's own record of who has been here. `/say` and `/me` look like a plugin's answer.
+ try:
+  with root_fd() as root:return {str(entry['name']) for entry in json.loads(read_bytes(root,'usercache.json',1024*1024))}
+ except (OSError,ValueError,KeyError,TypeError):return set()
+
+def console_answer(data,names=frozenset()):
  lines=[];shown=False
  for line in data.decode('utf-8',errors='replace').splitlines():
   match=LOG_LINE.match(line)
   if match:
    line=match[2];shown=not re.search(r'Chat|Authenticator',match[1]) and not LOG_PRIVATE.match(line)
+   said=re.match(r'\[([^\]]+)\] |\* (\S+) ',line)
+   if said and (said[1] or said[2]) in names:shown=False
   # A line without a prefix continues the one before it.
   if shown:lines.append(hide_addresses(re.sub(r'\x1b\[[0-9;]*m|§.|[\x00-\x08\x0b-\x1f\x7f]','',line[:2000]))[:300])
  return {'lines':lines[:CONSOLE_LINES],'truncated':len(lines)>CONSOLE_LINES}
 
 def console_output(mark):
- deadline=time.monotonic()+CONSOLE_WAIT_SECONDS;data=b'';grew=None
+ deadline=time.monotonic()+CONSOLE_WAIT_SECONDS;data=b'';grew=0;names=player_names();answer=console_answer(data)
  while time.monotonic()<deadline and len(data)<MAX_TEXT:
   time.sleep(0.05)
   with root_fd() as root,opened(root,'logs/latest.log') as fd:
    # The game starts a new file at midnight; the answer is then at its beginning.
    start=mark[1]+len(data) if regular(fd,MAX_FILE).st_ino==mark[0] else len(data)
    chunk=os.pread(fd,MAX_TEXT-len(data),start)
-  if chunk:data+=chunk;grew=time.monotonic()
-  elif grew and time.monotonic()-grew>CONSOLE_QUIET_SECONDS:break
- return console_answer(data)
+  if chunk:data+=chunk;grew=time.monotonic();answer=console_answer(data,names)
+  elif answer['lines'] and time.monotonic()-grew>CONSOLE_QUIET_SECONDS:break
+ return answer
 
 def console_run(request):
- """Send one line, then read what the game logged about it. Nothing else waits for the reading."""
+ """Send one line, then read what the game logged about it, without holding the guest's lock."""
  mark=None
  with guest_lock():
   # A repeated request was answered before: what is in the log now is not its answer.

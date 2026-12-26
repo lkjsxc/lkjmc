@@ -330,6 +330,7 @@ class GuestFiles(unittest.TestCase):
         self.addCleanup(os.close, reader)
         (guest.ROOT / "logs").mkdir()
         log = guest.ROOT / "logs/latest.log"
+        (guest.ROOT / "usercache.json").write_text('[{"name":"Steve"}]')
         log.write_text("[12:00:00] [Server thread/INFO]: before\n")
         request = dict(job_id=str(uuid.uuid4()), line="help", output=True, lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
         answer = """[12:00:01] [Server thread/INFO]: There are 1 of 20 players online: Steve
@@ -342,6 +343,11 @@ which goes on
 [12:00:01] [Server thread/INFO]: Steve issued server command: /msg Alex secret
 [12:00:01] [Server thread/INFO]: Steve[/203.0.113.9:5000] logged in with entity id 7 at (1, 2, 3)
 [12:00:01] [Server thread/INFO]: Steve joined the game
+[12:00:01] [Server thread/INFO]: [Steve] secret
+[12:00:01] [Server thread/INFO]: * Steve secret
+[12:00:01] [Server thread/INFO]: [Steve -> Alex] secret
+[12:00:01] [Server thread/INFO]: [Not Secure] [Alex] secret
+[12:00:01] [Server thread/INFO]: [WorldEdit] done
 [12:00:01] [Server thread/INFO]: [Alex: Set own game mode to Creative Mode]
 [12:00:01] [Server thread/INFO]: banned 203.0.113.9: x, 2001:db8::1. /[2001:db8:0:0:0:0:0:1]:5000 at 12:34:56 on 1.21.11
 """
@@ -358,7 +364,7 @@ which goes on
             result = guest.console_run(request)
         self.assertEqual(result["effect"], "committed")
         self.assertEqual(result["output"], {"truncated": False, "lines": [
-            "There are 1 of 20 players online: Steve", "a line", "that goes on", "from Forge",
+            "There are 1 of 20 players online: Steve", "a line", "that goes on", "from Forge", "[WorldEdit] done",
             "banned [address]: x, [address] /[[address]]:5000 at 12:34:56 on 1.21.11",
         ]})
         # Asked again after a lost reply: sent once, and a later log is not taken for the answer.
@@ -368,6 +374,19 @@ which goes on
         log.unlink()
         self.assertNotIn("output", guest.console_run({**request, "job_id": str(uuid.uuid4())}))
         self.assertEqual(os.read(reader, 4096), b"help\n")
+
+    def test_a_retried_console_line_is_only_looked_up(self):
+        os.mkfifo(guest.FIFO)
+        reader = os.open(guest.FIFO, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        request = dict(job_id=str(uuid.uuid4()), line="list", lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
+        self.assertEqual(guest.console({**request, "reconcile_only": True}), {"effect": "none"})
+        # The first attempt arrives late.
+        self.assertEqual(guest.console(request), {"effect": "none"})
+        sent = {**request, "job_id": str(uuid.uuid4())}
+        self.assertEqual(guest.console(sent)["effect"], "committed")
+        self.assertEqual(guest.console({**sent, "reconcile_only": True})["effect"], "committed")
+        self.assertEqual(os.read(reader, 4096), b"list\n")
 
 
 if __name__ == "__main__":
