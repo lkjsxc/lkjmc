@@ -31,7 +31,7 @@ public final class PingTest {
           check(
               plugin,
               "WORLD.example.test.:25565",
-              "public".equals(visibility) ? "lkjmc - " + name : CONFIGURED_MOTD);
+              "public".equals(visibility) ? "lkjsxc.com - " + name : CONFIGURED_MOTD);
         }
         world.remove("visibility");
         check(plugin, "world.example.test", CONFIGURED_MOTD);
