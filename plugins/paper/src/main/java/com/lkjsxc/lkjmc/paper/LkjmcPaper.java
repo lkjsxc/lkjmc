@@ -225,13 +225,13 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
                           p.getUniqueId(),
                           "text.the_shared_service_is_unavailable_reconnect_through_the_d9ff5afde8"));
               if (spawns != null)
-                for (Player p : Bukkit.getOnlinePlayers())
-                  if (!p.isDead())
-                    try {
-                      spawns.remember(p.getUniqueId(), p.getLocation());
-                    } catch (Exception e) {
-                      fatal("Player position journal failed", e);
-                    }
+                try {
+                  spawns.checkWrites();
+                  for (Player p : Bukkit.getOnlinePlayers())
+                    if (!p.isDead()) spawns.rememberSoon(p.getUniqueId(), p.getLocation());
+                } catch (Exception e) {
+                  fatal("Player position journal failed", e);
+                }
             },
             200,
             200);
@@ -400,6 +400,12 @@ public final class LkjmcPaper extends JavaPlugin implements PaperContext, Listen
     ready = false;
     if (events != null) events.close();
     if (jobs != null) jobs.close();
+    if (spawns != null)
+      try {
+        spawns.close();
+      } catch (Exception e) {
+        getLogger().severe("Unable to save last positions: " + e.getMessage());
+      }
     scheduler.shutdownNow();
     executor.shutdownNow();
     if (core != null)
