@@ -18,7 +18,8 @@ opens only these six calls. Each is a `POST` with a JSON body.
 The bot shows the code only in a private answer to the person who asked, never in
 a channel, where someone else could type it first. They type
 `/lkjmc discord CODE` in the game, see the Discord username and confirm. Send the
-unique username, never a display name, which anyone can copy. A code works
+unique username, never a display name, which anyone can copy. A code is 12 capital
+letters and digits, never `0`, `O`, `1`, `I` or `L`, because people type it by hand. It works
 once, for 10 minutes, and a newer one replaces it. A Discord user and an account
 have one link each. A link is never replaced: the game refuses the code until the
 old link ends, and the same code then works. `/lkjmc discord unlink` and
