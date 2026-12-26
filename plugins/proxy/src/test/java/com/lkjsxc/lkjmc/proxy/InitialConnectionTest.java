@@ -24,6 +24,7 @@ public final class InitialConnectionTest {
 
   public static void main(String[] args) throws Exception {
     SocietyRouteTest.check();
+    ArrivalTest.check();
     Path credential = Files.createTempFile("initial-connection-", ".token");
     Files.writeString(credential, "isolated-test-credential-" + UUID.randomUUID());
     HttpServer view = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);

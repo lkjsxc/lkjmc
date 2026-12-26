@@ -650,8 +650,14 @@ public final class LkjmcProxy {
             }
             synchronized (session) {
               session.serverId = id(event.getServer());
-              heartbeat(session);
               session.departure = null;
+              try {
+                heartbeat(session);
+              } catch (Exception e) {
+                if (refusedByCore(e)) throw e;
+                // The arrival is real; heartbeatAll repeats it and ends a long loss of contact.
+                log.warn("Arrival awaits retry: {}", e.getMessage());
+              }
             }
             io.execute(() -> orient(session, destination));
             String forced = session.hostTarget;
@@ -717,7 +723,7 @@ public final class LkjmcProxy {
                   }
                 }
               } catch (Exception e) {
-                if (e instanceof CoreClient.CoreFailure f && (f.status == 403 || f.status == 409)
+                if (refusedByCore(e)
                     || System.nanoTime() - session.lastGood > TimeUnit.SECONDS.toNanos(30))
                   session.player.disconnect(
                       e instanceof CoreClient.CoreFailure f
@@ -730,6 +736,11 @@ public final class LkjmcProxy {
                 session.heartbeat.set(false);
               }
             });
+  }
+
+  /** Core answered that this session may not go on, unlike Core being out of reach. */
+  private static boolean refusedByCore(Exception e) {
+    return e instanceof CoreClient.CoreFailure f && (f.status == 403 || f.status == 409);
   }
 
   private void heartbeat(Session session) throws Exception {

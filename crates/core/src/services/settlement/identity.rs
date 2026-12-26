@@ -243,6 +243,12 @@ pub(super) async fn complete(
         .bind(other)
         .execute(&mut *db)
         .await?;
+    // Deleted servers do not stop a link; their retained backups follow the person.
+    sqlx::query("UPDATE servers SET owner=$2 WHERE owner=$1 AND deleted_at IS NOT NULL")
+        .bind(other)
+        .bind(actor)
+        .execute(&mut *db)
+        .await?;
     sqlx::query("UPDATE messages SET author=$2 WHERE author=$1")
         .bind(other)
         .bind(actor)

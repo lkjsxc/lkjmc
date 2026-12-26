@@ -389,3 +389,46 @@ async fn identity_merge_retains_social_authority_invitations_and_late_restrictio
     assert_eq!(status, StatusCode::OK, "{report_data}");
     assert_eq!(report_data["evidence"], evidence);
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn deleted_server_does_not_stop_a_link_and_its_backup_follows_the_person(pool: PgPool) {
+    let app = app(pool);
+    let (official, _) = official(&app).await;
+    let retained = account(&app, "Java side", false).await;
+    let other = account(&app, "Web side", false).await;
+    let server = custom_server(&app, other.id).await;
+    let begin = run(&app, &retained, Command::LinkBegin).await;
+    let code = begin["code"].as_str().unwrap().to_owned();
+    run(&app, &other, Command::LinkPresent { code }).await;
+    let selected_profile = sqlx::query_scalar("SELECT id FROM profiles WHERE account_id=$1")
+        .bind(retained.id)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let confirm = || Request {
+        request_id: Uuid::new_v4(),
+        command: Command::LinkConfirm { id: id(&begin, "id"), selected_profile },
+    };
+    let refused = commands::execute(&app, &retained, confirm()).await;
+    assert!(matches!(refused, Err(e) if e.status == StatusCode::CONFLICT));
+
+    // What a finished server.delete leaves: a tombstone and its last backup.
+    sqlx::query("UPDATE servers SET deleted_at=now(),name='deleted-'||id::text,desired='stopped',observed='stopped' WHERE id=$1")
+        .bind(server).execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO backups(id,kind,server_id,state) VALUES($1,'server',$2,'ready')")
+        .bind(Uuid::new_v4()).bind(server).execute(&app.db).await.unwrap();
+    let migration = commands::execute(&app, &retained, confirm()).await.unwrap()["result"].clone();
+    let job = id(&migration, "job_id");
+    let archive: String = sqlx::query_scalar(
+        "SELECT payload->'native_plan'->>'archive_owner' FROM jobs WHERE id=$1",
+    )
+    .bind(job)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    let proof = json!({"effect":"committed","native_data_verified":true,"native_uuid":null,"archive_owner":archive,"manifest_sha256":"a".repeat(64),"pet_policy_durable":true});
+    let (status, body) = acknowledge(&app, official, job, "succeeded", proof).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let kept = lkjmc_core::server_lifecycle::retained(&app.db, retained.id).await.unwrap();
+    assert_eq!(kept[0]["id"], json!(server));
+}

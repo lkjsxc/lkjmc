@@ -590,11 +590,12 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
                     "text.finish_pending_actions_listings_and_adventures_team_and_1939819ef6",
                 ));
             }
-            let servers: bool =
-                sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM servers WHERE owner=$1)")
-                    .bind(other)
-                    .fetch_one(&mut *db)
-                    .await?;
+            let servers: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM servers WHERE owner=$1 AND deleted_at IS NULL)",
+            )
+            .bind(other)
+            .fetch_one(&mut *db)
+            .await?;
             if servers {
                 return Err(Error::conflict(
                     "text.the_other_account_owns_personal_servers_ask_an_administ_72327c46dc",
