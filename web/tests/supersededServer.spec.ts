@@ -44,7 +44,7 @@ test("the old server is labelled wherever the two lkjmcsmp entries appear", asyn
 
   await page.goto(url("/worlds/" + sid));
   await expect(page.locator("h1")).toHaveText("lkjmcsmp (old)");
-  await expect(page).toHaveTitle("lkjmcsmp (old) · lkjmc");
+  await expect(page).toHaveTitle("lkjmcsmp (old) · lkjsxc.com");
   await expect(page.locator(".superseded-note.page-note")).toContainText(
     "The old server from before the move.",
   );

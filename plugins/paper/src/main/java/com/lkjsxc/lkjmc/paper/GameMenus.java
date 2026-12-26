@@ -625,7 +625,7 @@ public final class GameMenus implements Listener {
             tr(p, "text.account"),
             tr(p, "text.language_account_linking_and_achievements"),
             () -> account(p)));
-    menu(p, "lkjmc", entries, 0);
+    menu(p, Tone.BRAND, entries, 0);
   }
 
   void people(Player p) {

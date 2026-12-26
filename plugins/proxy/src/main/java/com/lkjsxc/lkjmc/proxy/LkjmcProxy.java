@@ -89,7 +89,7 @@ public final class LkjmcProxy {
       if ("public".equals(CoreClient.string(server, "visibility", ""))
           && (target.equals(server.get("id").getAsString())
               || target.equalsIgnoreCase(CoreClient.string(server, "name", ""))))
-        return Optional.of("lkjmc - " + CoreClient.string(server, "name", ""));
+        return Optional.of(Tone.BRAND + " - " + CoreClient.string(server, "name", ""));
     return Optional.empty();
   }
 
@@ -166,7 +166,7 @@ public final class LkjmcProxy {
             log.error("Cannot initialize lkjmc proxy", e);
             proxy.shutdown(
                 Chat.screen(
-                    "lkjmc",
+                    Tone.BRAND,
                     Messages.text("en", "text.the_connection_service_could_not_be_prepared")));
           }
         });

@@ -208,7 +208,7 @@
     "params": []
   },
   "text.minecraft_is_a_trademark_of_mojang_microsoft_lkjmc_is_a_3a693704c1": {
-    "source": "Minecraft is a trademark of Mojang / Microsoft. lkjmc is an unofficial community.",
+    "source": "Minecraft is a trademark of Mojang / Microsoft. lkjsxc.com is an unofficial community.",
     "params": []
   },
   "text.name": {
@@ -3808,7 +3808,7 @@
     "params": []
   },
   "text.the_pet_owner_s_game_identity_could_not_be_verified_ask_4bbb71e86b": {
-    "source": "The pet owner’s game identity could not be verified. Ask them to join lkjmc first.",
+    "source": "The pet owner’s game identity could not be verified. Ask them to join lkjsxc.com first.",
     "params": []
   },
   "text.the_recipient_s_game_data_could_not_be_verified": {
@@ -3944,7 +3944,7 @@
     "params": []
   },
   "text.welcome_to_lkjmc_use_menu_to_open_the_menu": {
-    "source": "Welcome to lkjmc. Use /menu to open the menu.",
+    "source": "Welcome to lkjsxc.com. Use /menu to open the menu.",
     "params": []
   },
   "text.you_are_changing_servers_wait_until_you_arrive": {
@@ -4116,7 +4116,7 @@
     "params": []
   },
   "text.this_destination_is_not_registered_with_lkjmc": {
-    "source": "This destination is not registered with lkjmc.",
+    "source": "This destination is not registered with lkjsxc.com.",
     "params": []
   },
   "text.the_destination_registration_was_not_found": {
@@ -8201,7 +8201,7 @@
     ]
   },
   "hosting.settings_flag_managed": {
-    "source": "{flag} is set by lkjmc and cannot be used here.",
+    "source": "{flag} is set by lkjsxc.com and cannot be used here.",
     "params": [
       "flag"
     ]
@@ -8211,7 +8211,7 @@
     "params": []
   },
   "hosting.settings_name_managed": {
-    "source": "lkjmc sets this property; it cannot be changed here.",
+    "source": "lkjsxc.com sets this property; it cannot be changed here.",
     "params": []
   },
   "hosting.settings_name_exists": {
@@ -8462,7 +8462,7 @@
     "params": []
   },
   "hosting.override_lead": {
-    "source": "lkjmc sets the address, ports, RCON, sign-in and proxy forwarding itself.",
+    "source": "lkjsxc.com sets the address, ports, RCON, sign-in and proxy forwarding itself.",
     "params": []
   },
   "hosting.override_no_import": {
@@ -8474,7 +8474,7 @@
     "params": []
   },
   "hosting.override_title": {
-    "source": "Settings replaced by lkjmc",
+    "source": "Settings replaced by lkjsxc.com",
     "params": []
   },
   "hosting.property_motd": {
@@ -8884,7 +8884,7 @@
     "params": []
   },
   "guide.about.who": {
-    "source": "lkjmc is a Minecraft server run by lkjsxc. It is also the official server of the ZEN University Minecraft society.",
+    "source": "lkjsxc.com is a Minecraft server run by lkjsxc. It is also the official server of the ZEN University Minecraft society.",
     "params": []
   },
   "guide.join.title": {

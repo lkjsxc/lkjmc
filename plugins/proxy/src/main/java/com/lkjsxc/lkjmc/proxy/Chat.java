@@ -22,7 +22,7 @@ final class Chat {
     return TextColor.color(tone.rgb());
   }
 
-  /** "lkjmc » text", or "lkjmc » ! text" for tones that carry a symbol: one chat line. */
+  /** "lkjsxc.com » text", or "lkjsxc.com » ! text" for tones that carry a symbol: one chat line. */
   static Component line(Tone tone, String text) {
     return Component.text()
         .append(Component.text(Tone.BRAND, ACCENT))
