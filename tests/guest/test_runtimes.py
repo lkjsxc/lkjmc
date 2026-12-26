@@ -66,6 +66,7 @@ class Runtimes(unittest.TestCase):
                      patch.object(guest.pwd, 'getpwnam'), patch.object(guest, 'systemctl'):
                     self.assertTrue(guest.bootstrap(request)['configured'])
                     props = dict(line.split('=', 1) for line in properties.read_text().splitlines())
+                    self.assertEqual(props.get('white-list'), 'false')
                     if runtime['required_client_mods']:
                         self.assertEqual(props.get('accepts-transfers'), 'true')
                         self.assertEqual(props['online-mode'], 'true')
