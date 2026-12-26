@@ -734,6 +734,12 @@ def runtime_build(request):
    if not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Runtime target escapes server root')
    os.replace(stage/name,target)
   os.chown(target,0,0);os.chmod(target,0o644)
+ if runtime['launch']['kind']=='fabric':
+  # Minecraft unpacks its own libraries beside the pinned ones on the first start, as the game
+  # user. The sticky bit still keeps that user from replacing or removing root's pinned files.
+  group=ROOT.stat().st_gid
+  for path in sorted({p for name in saved['files'] for p in (ROOT/name).parents if p.is_relative_to(ROOT/'libraries')}):
+   os.chown(path,0,group);os.chmod(path,0o1775)
  flush_runtime_files(ROOT,saved['files'])
  atomic(CONFIG.parent/'runtime-files.json',{'runtime':runtime,'files':saved['files']});os.chmod(CONFIG.parent/'runtime-files.json',0o644)
  fsync_path(CONFIG.parent/'runtime-files.json')
