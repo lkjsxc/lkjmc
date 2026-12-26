@@ -589,7 +589,7 @@ CONSOLE_QUIET_SECONDS=0.4
 LOG_LINE=re.compile(r'\[[^\]]*\] \[([^\]]*)/[A-Z]+\](?: \[[^\]]*\]| \([^)]*\))?:? ?(.*)')
 # The answer may be shown to other people. The same moment of the log can hold what somebody
 # else wrote or ran, and where they connect from.
-LOG_PRIVATE=re.compile(r'(\[Not Secure\] )?<[^>]+> |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player ')
+LOG_PRIVATE=re.compile(r'(\[Not Secure\] )?<[^>]+> |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player |.* (?:joined|left) the game$|.* has (?:made the advancement|completed the challenge|reached the goal) |\[[^\]]+: .*\]$')
 
 def log_mark():
  with root_fd() as root,opened(root,'logs/latest.log') as fd:
@@ -615,7 +615,7 @@ def console_answer(data):
    line=match[2];shown=not re.search(r'Chat|Authenticator',match[1]) and not LOG_PRIVATE.match(line)
   # A line without a prefix continues the one before it.
   if shown:lines.append(hide_addresses(re.sub(r'\x1b\[[0-9;]*m|§.|[\x00-\x08\x0b-\x1f\x7f]','',line[:2000]))[:300])
- return {'output':lines[:CONSOLE_LINES],'output_truncated':len(lines)>CONSOLE_LINES}
+ return {'lines':lines[:CONSOLE_LINES],'truncated':len(lines)>CONSOLE_LINES}
 
 def console_output(mark):
  deadline=time.monotonic()+CONSOLE_WAIT_SECONDS;data=b'';grew=None
@@ -640,7 +640,7 @@ def console_run(request):
   result=console(request)
  if mark:
   # The line is sent. Failing to read the answer must not look like failing to send.
-  try:result={**result,**console_output(mark)}
+  try:result={**result,'output':console_output(mark)}
   except (OSError,ValueError):pass
  return result
 

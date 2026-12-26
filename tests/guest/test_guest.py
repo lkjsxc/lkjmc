@@ -341,6 +341,8 @@ which goes on
 [12:00:01] [Server thread/INFO]: [Not Secure] <Steve> secret
 [12:00:01] [Server thread/INFO]: Steve issued server command: /msg Alex secret
 [12:00:01] [Server thread/INFO]: Steve[/203.0.113.9:5000] logged in with entity id 7 at (1, 2, 3)
+[12:00:01] [Server thread/INFO]: Steve joined the game
+[12:00:01] [Server thread/INFO]: [Alex: Set own game mode to Creative Mode]
 [12:00:01] [Server thread/INFO]: banned 203.0.113.9: x, 2001:db8::1. /[2001:db8:0:0:0:0:0:1]:5000 at 12:34:56 on 1.21.11
 """
         write = os.write
@@ -355,10 +357,10 @@ which goes on
         with patch.object(guest.os, "write", game):
             result = guest.console_run(request)
         self.assertEqual(result["effect"], "committed")
-        self.assertEqual(result["output"], [
+        self.assertEqual(result["output"], {"truncated": False, "lines": [
             "There are 1 of 20 players online: Steve", "a line", "that goes on", "from Forge",
             "banned [address]: x, [address] /[[address]]:5000 at 12:34:56 on 1.21.11",
-        ])
+        ]})
         # Asked again after a lost reply: sent once, and a later log is not taken for the answer.
         self.assertNotIn("output", guest.console_run(request))
         self.assertEqual(os.read(reader, 4096), b"help\n")

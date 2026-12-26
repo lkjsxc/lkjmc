@@ -525,6 +525,10 @@ async fn forget_discord_users(app: &App) -> Result<()> {
     sqlx::query("DELETE FROM society_requests WHERE created_at<now()-interval '30 days'")
         .execute(&mut *tx)
         .await?;
+    // What a server logged can be about anybody. It is read once, right after the command.
+    sqlx::query("UPDATE jobs SET result=result-'output' WHERE kind='server.console' AND result ? 'output' AND updated_at<now()-interval '1 day'")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")
         .execute(&mut *tx)
         .await?;

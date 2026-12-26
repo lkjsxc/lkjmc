@@ -478,7 +478,7 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     };
     let token = host_token(&app).await;
     let ask = async |who: &str, server: Uuid, line: &str| {
-        let (_, body) = society(&app, "command", society_command(who, json!({"type":"server_command","server":server,"line":line}))).await;
+        let (_, body) = society(&app, "command", society_command(who, json!({"type":"console","server":server,"line":line}))).await;
         body
     };
     // Who may see a server, or administers lkjmc, may still not command it.
@@ -490,8 +490,11 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     for line in ["", " / ", "say a\nstop", "say \u{1b}[0m", &"a".repeat(1025)] {
         assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "invalid_command", "{line:?}");
     }
+    for line in ["stop", "/minecraft:stop now", "Restart"] {
+        assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "use_stop", "{line:?}");
+    }
     sqlx::query("UPDATE servers SET observed='stopped' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
-    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "not_running");
+    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "server_not_running");
     sqlx::query("UPDATE servers SET observed='running' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap(), 0);
 
@@ -504,17 +507,17 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     role(smp, "operator").await;
     let view = society(&app, "view", json!({"discord_id":GUEST})).await.1;
     for server in view["servers"].as_array().unwrap() {
-        assert_eq!(server["can_run_commands"], server["id"] != json!(shared), "{server}");
+        assert_eq!(server["can_console"], server["id"] != json!(shared), "{server}");
     }
     for (who, server) in [(GUEST, own), (GUEST, smp), (MEMBER, own)] {
         let asked = ask(who, server, "/gamemode creative Steve").await;
         let (job, context) = society_lease(&app, &token, "server.console").await;
         assert!(context["rejected"].is_null(), "{context}");
         assert_eq!((&job["id"], &job["payload"]["line"]), (&asked["result"]["job_id"], &json!("gamemode creative Steve")));
-        society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","output":["Set Steve's game mode"],"output_truncated":false})).await;
+        society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","output":{"lines":["Set Steve's game mode"],"truncated":false}})).await;
         let read = async |who: &str| society(&app, "job", json!({"discord_id":who,"id":job["id"]})).await;
         let (_, state) = read(who).await;
-        assert_eq!((&state["kind"], &state["output"], &state["output_truncated"]), (&json!("server.command"), &json!(["Set Steve's game mode"]), &json!(false)), "{state}");
+        assert_eq!((&state["kind"], &state["output"]), (&json!("server.console"), &json!({"lines":["Set Steve's game mode"],"truncated":false})), "{state}");
         // Not even the owner reads what somebody else asked.
         assert_eq!(read(if who == GUEST { MEMBER } else { GUEST }).await.0, StatusCode::NOT_FOUND);
         finish().await;
@@ -535,7 +538,7 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
     finish().await;
 
     // The role was taken away before the host took the job.
-    ask(GUEST, own, "stop").await;
+    ask(GUEST, own, "list").await;
     role(own, "guest").await;
     let (_, context) = society_lease(&app, &token, "server.console").await;
     assert_eq!(context["effect"], "none", "{context}");
@@ -543,21 +546,21 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
-async fn society_view_says_where_and_as_whom_the_member_plays(pool: PgPool) {
+async fn society_view_names_the_player_as_the_servers_do(pool: PgPool) {
     let app = app(pool);
     let owner = account(&app, "Owner", false).await;
     society_link(&app, &owner, MEMBER).await;
-    let own = society_server(&app, &owner, "Own").await;
-    society_server(&app, &owner, "Other").await;
-    let native = Uuid::new_v4();
-    sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1").bind(owner.id).bind(native).execute(&app.db).await.unwrap();
-    sqlx::query("INSERT INTO game_sessions(account_id,profile_id,native_uuid,session_id,server_id,lease_until) SELECT $1,id,$2,$3,$4,now()+interval '5 minutes' FROM profiles WHERE account_id=$1 AND status='active'")
-        .bind(owner.id).bind(native).bind(Uuid::new_v4()).bind(own).execute(&app.db).await.unwrap();
-    let view = async || society(&app, "view", json!({"discord_id":MEMBER})).await.1;
-    let seen = view().await;
-    let here: Vec<&Value> = seen["servers"].as_array().unwrap().iter().filter(|s| s["here"] == true).map(|s| &s["id"]).collect();
-    assert_eq!(here, [&json!(own)]);
-    assert_eq!((&seen["minecraft_name"], &seen["minecraft_uuid"]), (&Value::Null, &json!(native)));
-    sqlx::query("INSERT INTO identities(issuer,subject,account_id,display_name) VALUES('java',$1,$2,'Steve')").bind(native.to_string()).bind(owner.id).execute(&app.db).await.unwrap();
-    assert_eq!(view().await["minecraft_name"], "Steve");
+    let name = async || society(&app, "view", json!({"discord_id":MEMBER})).await.1["player"].clone();
+    let plays = async |native: Uuid, issuer: &str, subject: String, name: &str| {
+        sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1").bind(owner.id).bind(native).execute(&app.db).await.unwrap();
+        sqlx::query("INSERT INTO identities(issuer,subject,account_id,display_name) VALUES($1,$2,$3,$4)").bind(issuer).bind(subject).bind(owner.id).bind(name).execute(&app.db).await.unwrap();
+    };
+    sqlx::query("DELETE FROM identities WHERE account_id=$1").bind(owner.id).execute(&app.db).await.unwrap();
+    assert_eq!(name().await, Value::Null);
+    plays(Uuid::from_u128(2535412345678901), "bedrock", "2535412345678901".into(), "Long Bedrock Name").await;
+    assert_eq!(name().await, ".Long_Bedrock_Na");
+    // Linked with Java, they play as that.
+    let java = Uuid::new_v4();
+    plays(java, "java", java.to_string(), "Steve").await;
+    assert_eq!(name().await, "Steve");
 }
