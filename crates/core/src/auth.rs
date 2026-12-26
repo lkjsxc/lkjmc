@@ -21,6 +21,13 @@ use uuid::Uuid;
 pub fn random_token() -> String {
     URL_SAFE_NO_PAD.encode(rand::random::<[u8; 32]>())
 }
+/// A code that people type by hand: letters and digits, without those that look alike.
+pub fn typed_code() -> String {
+    const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+    (0..12)
+        .map(|_| ALPHABET[rand::random_range(0..ALPHABET.len())] as char)
+        .collect()
+}
 pub fn hash(value: &str) -> String {
     hex::encode(Sha256::digest(value.as_bytes()))
 }
@@ -342,6 +349,20 @@ pub async fn audit(
 mod tests {
     use super::*;
     use clap::Parser;
+
+    #[test]
+    fn typed_code_has_only_letters_and_digits_that_cannot_be_confused() {
+        for _ in 0..1000 {
+            let code = typed_code();
+            assert_eq!(code.len(), 12);
+            assert!(
+                code.bytes()
+                    .all(|b| (b.is_ascii_uppercase() || b.is_ascii_digit())
+                        && !b"01OIL".contains(&b)),
+                "{code}"
+            );
+        }
+    }
 
     #[tokio::test]
     async fn login_redirect_sets_session_and_expires_flow_cookie_separately() {

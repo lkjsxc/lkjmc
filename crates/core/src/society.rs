@@ -5,7 +5,7 @@
 //! nothing here: a leaked bot credential must not reach servers its members do not run.
 use crate::{
     App,
-    auth::{Actor, audit, hash, random_token},
+    auth::{Actor, audit, hash, typed_code},
     commands::Command,
     error::{Error, Result},
     services::Service,
@@ -112,7 +112,7 @@ pub async fn link_start(
             "text.the_discord_account_is_invalid",
         ));
     }
-    let code = random_token()[..12].to_uppercase();
+    let code = typed_code();
     let mut tx = app.db.begin().await?;
     crate::deployment::enter(&mut tx).await?;
     sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<=now()")

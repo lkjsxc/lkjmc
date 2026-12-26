@@ -1,6 +1,6 @@
 use crate::{
     App,
-    auth::{Actor, audit, hash, permission, random_token},
+    auth::{Actor, audit, hash, permission, typed_code},
     commands::{Command, job, label, notify},
     error::{Error, Result},
     services::Service,
@@ -509,7 +509,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
         | ExpeditionReturn { .. } => crate::expeditions::command(db, actor, command).await,
         LinkBegin => {
             let id = Uuid::new_v4();
-            let code = random_token()[..12].to_uppercase();
+            let code = typed_code();
             sqlx::query("INSERT INTO link_requests(id,code_hash,initiator,expires_at) VALUES($1,$2,$3,now()+interval '10 minutes')").bind(id).bind(hash(&code)).bind(me).execute(db).await?;
             Ok(json!({"id":id,"code":code,"expires_in":600}))
         }
