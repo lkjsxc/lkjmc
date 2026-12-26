@@ -45,9 +45,9 @@ export async function playerMenuChecks(c, { until, session, ids, fixtureSql }) {
     assert(slot >= 0, "visible menu action: " + title);
     await bot.clickWindow(slot, 0, 0);
   };
-  const main = async () => { await bot.clickWindow(49, 0, 0); await menu("lkjmc"); };
+  const main = async () => { await bot.clickWindow(49, 0, 0); await menu("lkjsxc.com"); };
   bot.chat("/menu");
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   for (const [title, icon] of [["Worlds", "compass"],
     ["People", "armor_stand"], ["Timeline", "writable_book"], ["Account", "name_tag"]]) {
     assert(bot.currentWindow.slots.slice(0, 45).some((item) =>
@@ -94,12 +94,12 @@ export async function playerMenuChecks(c, { until, session, ids, fixtureSql }) {
   await menu("Language");
   await bot.clickWindow(11, 0, 0);
   await until(async () => (await session(c)).language === "ja", "game language saved");
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   bot.chat("/menu language");
   await menu("言語");
   await bot.clickWindow(10, 0, 0);
   await until(async () => (await session(c)).language === "en", "English restored");
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   // Nobody has reported on the official world for a while, so it cannot be joined: the list says so instead of offering it.
   await fixtureSql(`UPDATE servers SET observed='stopped',desired='stopped',last_observed_at=now()-interval '1 hour' WHERE id='${ids.official}'`);
   await choose("Worlds", "compass");
@@ -108,7 +108,7 @@ export async function playerMenuChecks(c, { until, session, ids, fixtureSql }) {
   assert(closed.includes(msg("game.dir.hidden_title")), "directory explains a world it leaves out");
   assert(!closed.includes(msg("game.dir.badge.java")), "directory does not offer a closed world");
   await bot.clickWindow(45, 0, 0);
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   // Freshly reported asleep, it can be joined and is listed.
   await fixtureSql(`UPDATE servers SET last_observed_at=now() WHERE id='${ids.official}'`);
   await choose("Worlds", "compass");
@@ -118,7 +118,7 @@ export async function playerMenuChecks(c, { until, session, ids, fixtureSql }) {
   assert(itemText(bot.currentWindow.slots.slice(0, 45)).includes(msg("game.dir.badge.java")), "directory lists a Java badge");
   assert.equal(bot.currentWindow.slots[45]?.name, "arrow");
   await bot.clickWindow(45, 0, 0);
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   await bot.clickWindow(53, 0, 0);
   await until(() => !bot.currentWindow, "menu closed");
   // /worlds is forwarded to the adapter for Java players: it opens the same directory menu.
@@ -147,7 +147,7 @@ export async function smpMenuChecks(c, { until }) {
   const itemText = (item) => Array.isArray(item) ? item.map(itemText).join("\n")
     : JSON.stringify(item?.components ?? item?.nbt ?? {});
   bot.chat("/menu");
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   for (const [slot, title, icon] of [[10, "Homes", "red_bed"], [11, "Land", "oak_fence"],
     [12, "Market", "emerald"], [13, "Expeditions", "ender_eye"],
     [14, "People", "armor_stand"], [15, "Teleport request", "ender_pearl"]]) {
@@ -160,7 +160,7 @@ export async function smpMenuChecks(c, { until }) {
   await menu("Homes");
   assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes(msg("text.protect_this_chunk")), "Homes has no land controls");
   await bot.clickWindow(49, 0, 0);
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   await bot.clickWindow(13, 0, 0);
   await menu("Expeditions");
   assert(!itemText(bot.currentWindow.slots.slice(0, 45)).includes("Private End"), "temporary worlds use Expedition terminology");
@@ -169,7 +169,7 @@ export async function smpMenuChecks(c, { until }) {
   assert(itemText(bot.currentWindow.slots.slice(0, 45)).includes("Eyes of Ender"), "preparation shows material requirements");
   assert(itemText(bot.currentWindow.slots.slice(0, 45)).includes("disappear"), "preparation explains temporary-world losses");
   await bot.clickWindow(49, 0, 0);
-  await menu("lkjmc");
+  await menu("lkjsxc.com");
   await bot.clickWindow(53, 0, 0);
   await until(() => !bot.currentWindow, "SMP menu closed");
   console.log("PASS contextual SMP actions, separated Homes/Land, Expedition requirements and lifetime consequences");
@@ -379,7 +379,7 @@ export async function sameWorldPlayerChecks(a, b, { until, session, api }) {
     assert(index >= 0,"visible player action: " + title);
     await bot.clickWindow(index,0,0);
   };
-  a.bot.chat("/menu"); await menu(aContents,"lkjmc");
+  a.bot.chat("/menu"); await menu(aContents,"lkjsxc.com");
   await choose(a.bot,aContents,"Teleport request","ender_pearl"); await menu(aContents,"Teleport request");
   await choose(a.bot,aContents,"Go to a player","ender_pearl"); await menu(aContents,"Go to a player");
   const candidate = aContents().slots.slice(0,45).findIndex(item => item?.name === "player_head" && itemText(item).includes(b.name));
@@ -389,7 +389,7 @@ export async function sameWorldPlayerChecks(a, b, { until, session, api }) {
   const readInvites = async () => (await api("/internal/v1/game/view",{...(await session(b)),view:"home",query:{}})).invitations;
   const aId = (await session(a)).account_id;
   const invite = await until(async () => (await readInvites()).find(invite => invite.kind === "teleport" && invite.sender === aId),"listed target received the teleport request",15000);
-  b.bot.chat("/menu"); await menu(bContents,"lkjmc");
+  b.bot.chat("/menu"); await menu(bContents,"lkjsxc.com");
   await choose(b.bot,bContents,"Timeline","writable_book"); await menu(bContents,"Timeline");
   await choose(b.bot,bContents,"Invitations","bell"); await menu(bContents,"Invitations");
   await choose(b.bot,bContents,a.name,"player_head"); await menu(bContents,msg("text.respond_to_invitation"));

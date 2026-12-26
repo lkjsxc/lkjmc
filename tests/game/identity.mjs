@@ -525,7 +525,7 @@ try {
       15000,
     );
   after.bot.chat("/menu");
-  await window("lkjmc");
+  await window("lkjsxc.com");
   const accountSlot = after.bot.currentWindow.slots.slice(0, 45).findIndex((item) => item?.name === "name_tag");
   assert(accountSlot >= 0, "The contextual menu provides Account");
   await after.bot.clickWindow(accountSlot, 0, 0);

@@ -25,7 +25,7 @@ public final class Chat {
     return TextColor.color(tone.rgb());
   }
 
-  /** "lkjmc » text", or "lkjmc » ! text" for tones that carry a symbol: one chat line. */
+  /** "lkjsxc.com » text", or "lkjsxc.com » ! text" for tones that carry a symbol: one chat line. */
   public static Component line(Tone tone, String text) {
     return Component.text()
         .append(Component.text(Tone.BRAND, ACCENT))
@@ -130,6 +130,6 @@ public final class Chat {
       out.add(body);
     }
     return net.kyori.adventure.inventory.Book.book(
-        Component.text(title), Component.text("lkjmc"), out);
+        Component.text(title), Component.text(Tone.BRAND), out);
   }
 }

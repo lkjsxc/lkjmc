@@ -67,7 +67,7 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
     assert.fail("Menu pagination did not reach " + title);
   };
   const openTeams = async () => {
-    bot.chat("/menu"); await menu("lkjmc");
+    bot.chat("/menu"); await menu("lkjsxc.com");
     await choose("People", "armor_stand"); await menu("People");
     await choose("Teams", "white_banner"); await menu("Teams");
   };
@@ -138,7 +138,7 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   await choose("Cancel", "red_concrete");
   assert(!(await view("life")).claims.some(claim => claim.name === claimName), "Cancelling the scoped claim has no effect");
 
-  bot.chat("/menu"); await menu("lkjmc");
+  bot.chat("/menu"); await menu("lkjsxc.com");
   await choose("Market", "emerald"); await menu("Market");
   await choose(prefix + "Listing", "emerald"); await menu(prefix + "Listing");
   await choose("Buy", "emerald"); await menu(msg("game.market.choose_buyer"));
@@ -150,7 +150,7 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes("Owner: " + prefix + "Beta")), "Purchase confirmation names actual wallet and asset owner");
   await choose("Cancel", "red_concrete");
   assert((await view("market")).listings.some(item => item.id === listing), "Cancelled purchase preserves listing and balances");
-  bot.chat("/menu"); await menu("lkjmc"); await choose("Market", "emerald"); await menu("Market");
+  bot.chat("/menu"); await menu("lkjsxc.com"); await choose("Market", "emerald"); await menu("Market");
   await choose(msg("text.deposit_held_item"), "chest"); await menu(msg("game.market.choose_deposit_owner"));
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes(prefix + "Beta")), "Authorized team asset owner is selectable");
   assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes(restricted.name)), "Deposit selector requires the actual owner's sell permission");
@@ -158,12 +158,12 @@ export async function teamMenuChecks(c, { until, session, submit, api, fixtureSq
   bot.chat(prefix + "Deposit"); await menu(msg("text.deposit_item"));
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes("Owner: " + prefix + "Beta")), "Deposit confirmation preserves selected team ownership");
   await choose("Cancel", "red_concrete");
-  bot.chat("/menu"); await menu("lkjmc"); await choose("Market", "emerald"); await menu("Market");
+  bot.chat("/menu"); await menu("lkjsxc.com"); await choose("Market", "emerald"); await menu("Market");
   await choose(prefix + "ReadOnly", "barrel"); await menu(prefix + "ReadOnly");
   for (const denied of ["Create listing", msg("text.collect_into_inventory")])
     assert(!contents().slots.slice(0, 45).some(item => itemText(item).includes(denied)), "Stored asset permission remains owner-scoped: " + denied);
 
-  bot.chat("/menu"); await menu("lkjmc");
+  bot.chat("/menu"); await menu("lkjsxc.com");
   await choose("Account", "name_tag"); await menu("Account");
   await choose("Achievements & balance", "experience_bottle"); await menu("Personal and team progress");
   assert(contents().slots.slice(0, 45).some(item => itemText(item).includes("Personal progress")), "Personal achievement scope remains separate");

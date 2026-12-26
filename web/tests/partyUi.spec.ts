@@ -133,7 +133,7 @@ test("renaming preserves the draft across polling and submits the expected party
   await expect(page.locator(".breadcrumbs [aria-current=page]")).toHaveText(
     "新しい名前",
   );
-  await expect(page).toHaveTitle("新しい名前 · lkjmc");
+  await expect(page).toHaveTitle("新しい名前 · lkjsxc.com");
   expect(state.commands.at(-1)).toEqual({
     type: "party_rename",
     party: pid,

@@ -327,7 +327,7 @@ test("Worlds gives each world its own title and keeps expeditions under that SMP
   await world.click();
   await expect(page).toHaveURL(url(`/worlds/${sid}`));
   await expect(page.locator("h1")).toHaveText("建築の森");
-  await expect(page).toHaveTitle("建築の森 · lkjmc");
+  await expect(page).toHaveTitle("建築の森 · lkjsxc.com");
   const tabs = page.getByRole("navigation", { name: "Page menu", exact: true });
   await expect(tabs.getByRole("link")).toHaveText([
     "Overview",
@@ -343,7 +343,7 @@ test("Worlds gives each world its own title and keeps expeditions under that SMP
     .click();
   await expect(page).toHaveURL(url(expeditions));
   await expect(page.locator("h1")).toHaveText("Expeditions");
-  await expect(page).toHaveTitle("Expeditions · 建築の森 · lkjmc");
+  await expect(page).toHaveTitle("Expeditions · 建築の森 · lkjsxc.com");
   const breadcrumbs = page.getByRole("navigation", {
     name: "Breadcrumbs",
     exact: true,

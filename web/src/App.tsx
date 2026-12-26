@@ -667,7 +667,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
       ...(route.component === "expeditions" && data?.server?.name
         ? [serverName(data.server)]
         : []),
-      "lkjmc",
+      "lkjsxc.com",
     ].join(" · ");
   }, [
     current.name,
@@ -801,7 +801,7 @@ function SessionApp({ me, setMe }: { me: Me; setMe: (value: Me) => void }) {
           )}
 
           <a className="wordmark" href="#/play">
-            <span className="brand-symbol">◈</span> lkjmc
+            <span className="brand-symbol">◈</span> lkjsxc.com
           </a>
           <nav aria-label={t("text.main_menu")}>
             {available
@@ -1166,7 +1166,7 @@ function Landing({ error }: { error: string }) {
     <div className="landing">
       <header>
         <a className="wordmark" href="#/play">
-          <span className="brand-symbol">◈</span> lkjmc
+          <span className="brand-symbol">◈</span> lkjsxc.com
         </a>
         <LanguagePicker />
       </header>

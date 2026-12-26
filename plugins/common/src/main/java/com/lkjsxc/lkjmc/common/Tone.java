@@ -36,7 +36,7 @@ public enum Tone {
   /** Colour of things that are not available now. Still light enough to read on Bedrock. */
   public static final int DIM_RGB = 0x8E8E96;
   /** Brand tag used in front of chat lines. */
-  public static final String BRAND = "lkjmc";
+  public static final String BRAND = "lkjsxc.com";
   /** Between the brand tag and the text. */
   public static final String SEPARATOR = " » ";
   /** In front of the one line that says what a click does. */
