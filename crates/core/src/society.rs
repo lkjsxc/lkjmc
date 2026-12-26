@@ -202,6 +202,10 @@ fn offered(app: &App) -> Vec<Value> {
 /// Servers this member runs. An administrator's wider reach is left out on purpose.
 const RUNS_SQL: &str = "(s.kind='custom' AND s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.owner=$1 OR EXISTS(SELECT 1 FROM server_members m WHERE m.server_id=s.id AND m.account_id=$1 AND (m.role='administrator' OR NOT $2 AND m.role='operator')) OR EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=s.community_id AND m.account_id=$1 AND m.administrator)))";
 
+/// Where this member may run commands: the servers above, and the official world or the lobby
+/// only for those listed there as operators. Being an lkjmc administrator still adds nothing.
+const COMMANDS_SQL: &str = "(s.deleted_at IS NULL AND s.delete_job_id IS NULL AND (s.owner=$1 OR EXISTS(SELECT 1 FROM server_members m WHERE m.server_id=s.id AND m.account_id=$1 AND (m.role='administrator' OR NOT $2 AND m.role='operator')) OR EXISTS(SELECT 1 FROM community_members m WHERE m.community_id=s.community_id AND m.account_id=$1 AND m.administrator)))";
+
 pub async fn view(
     State(app): State<App>,
     service: Service,
@@ -228,6 +232,14 @@ pub async fn view(
     let row = sqlx::query("SELECT h.server_count,h.memory_mib,h.cpu_millis,h.storage_mib,(SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used,(SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used_storage,p.name FROM effective_hosting_allowances h JOIN principals p ON p.id=h.account_id WHERE h.account_id=$1")
         .bind(account).fetch_one(&mut *db).await?;
     let room = crate::hosting::room(&mut db).await?;
+    let player = player_name(&mut db, account).await?;
+    let commands: Vec<Uuid> =
+        sqlx::query_scalar(&format!("SELECT s.id FROM servers s WHERE {COMMANDS_SQL}"))
+            .bind(account)
+            .bind(false)
+            .fetch_all(&mut *db)
+            .await?;
+    let commands: Vec<String> = commands.iter().map(Uuid::to_string).collect();
     drop(db);
     let count = i64::from(row.get::<i32, _>("server_count"));
     let used: i64 = row.get("used");
@@ -265,7 +277,10 @@ pub async fn view(
         json!("no_allowance")
     };
     let mut listed = crate::player_views::servers(&app, &actor, false).await?;
-    listed.retain(|s| s["kind"] != "lobby" && s["listed"] == true);
+    listed.retain(|s| {
+        s["kind"] != "lobby" && s["listed"] == true
+            || commands.iter().any(|id| s["id"] == json!(id))
+    });
     let name = |s: &Value| s["name"].as_str().unwrap_or_default().to_lowercase();
     let names: Vec<String> = listed.iter().map(name).collect();
     let servers: Vec<Value> = listed
@@ -273,16 +288,16 @@ pub async fn view(
         .map(|s| {
             let id = s["id"].as_str().unwrap_or_default().to_string();
             // What to type in the lobby. Two servers with one name need their IDs.
-            let join = (s["listing"]["connection_mode"] == "proxy").then(|| {
+            let join = (s["kind"] != "lobby" && s["listing"]["connection_mode"] == "proxy").then(|| {
                 let twice = names.iter().filter(|n| **n == name(&s)).count() > 1;
                 format!("/join {}", if twice { &id } else { s["name"].as_str().unwrap_or(&id) })
             });
             json!({"id":id,"name":s["name"],"version":s["version"],"state":s["observed"],"players":s["players"],"join":join,
-            "can_start_stop":runs[0].contains(&id),"can_invite":runs[1].contains(&id)})
+            "can_start_stop":runs[0].contains(&id),"can_invite":runs[1].contains(&id),"can_console":commands.contains(&id)})
         })
         .collect();
     Ok(Json(
-        json!({"linked":true,"name":row.get::<String,_>("name"),"address":app.config.public_game_address(),"servers":servers,
+        json!({"linked":true,"name":row.get::<String,_>("name"),"player":player,"address":app.config.public_game_address(),"servers":servers,
         "create":{"allowed":refusal.is_null(),"refusal":refusal,"used":used,"limit":count,"versions":versions}}),
     ))
 }
@@ -306,6 +321,11 @@ pub enum BotCommand {
         server: Uuid,
         target: Target,
     },
+    /// Any Minecraft command, as the server's console.
+    Console {
+        server: Uuid,
+        line: String,
+    },
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -322,8 +342,17 @@ pub struct BotRequest {
 }
 
 async fn runs(db: &mut PgConnection, account: Uuid, server: Uuid, administer: bool) -> Result<()> {
+    allowed(db, account, server, administer, RUNS_SQL).await
+}
+async fn allowed(
+    db: &mut PgConnection,
+    account: Uuid,
+    server: Uuid,
+    administer: bool,
+    rule: &str,
+) -> Result<()> {
     let allowed: bool = sqlx::query_scalar(&format!(
-        "SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$3 AND {RUNS_SQL})"
+        "SELECT EXISTS(SELECT 1 FROM servers s WHERE s.id=$3 AND {rule})"
     ))
     .bind(account)
     .bind(administer)
@@ -349,6 +378,102 @@ async fn inspected(db: &mut PgConnection, server: Uuid) -> Result<bool> {
             .await?
             .unwrap_or(false),
     )
+}
+
+/// The name a command must use for this member, or nothing before they have joined.
+async fn player_name(db: &mut PgConnection, account: Uuid) -> Result<Option<String>> {
+    let found: Option<(String, String)> = sqlx::query_as("SELECT i.issuer,i.display_name FROM profiles p JOIN identities i ON i.account_id=p.account_id WHERE p.account_id=$1 AND p.status='active' AND i.subject=CASE i.issuer WHEN 'java' THEN p.native_uuid::text WHEN 'bedrock' THEN ('x'||right(replace(p.native_uuid::text,'-',''),16))::bit(64)::bigint::text END")
+        .bind(account).fetch_optional(db).await?;
+    Ok(found.map(|(issuer, name)| {
+        if issuer == "java" {
+            return name;
+        }
+        // Floodgate's own rule, with the prefix and replaced spaces our servers configure.
+        let name: String = name.chars().take(15).collect();
+        format!(".{}", name.replace(' ', "_"))
+    }))
+}
+/// Whether this member may type into that server's console from Discord.
+pub(crate) async fn may_command(db: &mut PgConnection, account: Uuid, server: Uuid) -> Result<()> {
+    allowed(db, account, server, false, COMMANDS_SQL).await
+}
+/// One line for the server's own console: Minecraft commands, never a shell.
+async fn server_command(
+    db: &mut PgConnection,
+    account: Uuid,
+    server: Uuid,
+    line: &str,
+) -> Result<Value> {
+    let inspected = inspected(db, server).await?;
+    may_command(db, account, server).await?;
+    // People write the slash of the chat. The console takes the command without it.
+    let line = line.trim();
+    let line = line.strip_prefix('/').unwrap_or(line);
+    // lkjmc has its own actions for these; the console would leave it believing something else.
+    let mut before = "run";
+    let ends = line.split_whitespace().any(|word| {
+        let command = std::mem::replace(&mut before, word) == "run";
+        let name = word.trim_start_matches('/');
+        let name = name.rsplit(':').next().unwrap_or(name);
+        command
+            && ["stop", "restart"]
+                .iter()
+                .any(|w| name.eq_ignore_ascii_case(w))
+    });
+    if ends {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "use_stop",
+            "text.use_the_stop_and_start_actions_instead",
+        ));
+    }
+    if line.is_empty() || line.len() > 1024 || line.chars().any(char::is_control) {
+        return Err(refuse(
+            StatusCode::BAD_REQUEST,
+            "invalid_command",
+            "text.send_console_commands_one_line_at_a_time",
+        ));
+    }
+    let running: bool = sqlx::query_scalar(
+        "SELECT desired='running' AND observed='running' FROM servers WHERE id=$1",
+    )
+    .bind(server)
+    .fetch_one(&mut *db)
+    .await?;
+    // The host works on one job at a time, for everybody.
+    let waiting: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM jobs WHERE actor=$1 AND kind='server.console' AND payload->>'by'='bot' AND state IN ('queued','leased','waiting'))")
+        .bind(account).fetch_one(&mut *db).await?;
+    if waiting {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "command_pending",
+            "text.your_last_command_is_still_running",
+        ));
+    }
+    if inspected || !running {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "server_not_running",
+            "text.start_the_server_before_sending_a_console_command",
+        ));
+    }
+    audit(
+        db,
+        account,
+        "server.console",
+        server,
+        json!({"command":line,"by":"bot"}),
+    )
+    .await?;
+    crate::commands::job(
+        db,
+        account,
+        Some(server),
+        "host",
+        "server.console",
+        json!({"line":line,"by":"bot","output":true}),
+    )
+    .await
 }
 
 async fn invited(db: &mut PgConnection, target: &Target) -> Result<Uuid> {
@@ -428,7 +553,23 @@ pub async fn command(
         return Err(not_linked());
     }
     crate::world::profile(&mut tx, account).await?;
-    let command = match request.command {
+    let result = act(&app, &mut tx, account, request.command).await?;
+    let response = json!({"request_id":request.request_id,"result":result});
+    sqlx::query("INSERT INTO society_requests(discord_id,request_id,account_id,request_hash,response) VALUES($1,$2,$3,$4,$5)")
+        .bind(discord).bind(request.request_id).bind(account).bind(digest).bind(&response).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(response))
+}
+async fn act(
+    app: &App,
+    db: &mut PgConnection,
+    account: Uuid,
+    command: BotCommand,
+) -> Result<Value> {
+    let command = match command {
+        BotCommand::Console { server, line } => {
+            return server_command(db, account, server, &line).await;
+        }
         BotCommand::ServerCreate { name, runtime_ref } => {
             let preset = app
                 .presets
@@ -456,13 +597,13 @@ pub async fn command(
         }
         BotCommand::ServerStart { id } => {
             // Starting ends an open file inspection, which only its administrators may do.
-            let administer = inspected(&mut tx, id).await?;
-            runs(&mut tx, account, id, administer).await?;
+            let administer = inspected(db, id).await?;
+            runs(db, account, id, administer).await?;
             Command::ServerStart { id }
         }
         BotCommand::ServerStop { id } => {
-            let open = inspected(&mut tx, id).await?;
-            runs(&mut tx, account, id, false).await?;
+            let open = inspected(db, id).await?;
+            runs(db, account, id, false).await?;
             if open {
                 return Err(Error::conflict(
                     "text.close_file_inspection_before_stopping_the_guest",
@@ -471,17 +612,17 @@ pub async fn command(
             Command::ServerStop { id }
         }
         BotCommand::Invite { server, target } => {
-            runs(&mut tx, account, server, true).await?;
+            runs(db, account, server, true).await?;
             Command::Invite {
                 kind: "server".into(),
                 resource: server,
-                target: invited(&mut tx, &target).await?,
+                target: invited(db, &target).await?,
             }
         }
     };
     let actor = member(account);
-    let result = if matches!(command, Command::Invite { .. }) {
-        crate::social::command(&mut tx, &actor, &command)
+    if matches!(command, Command::Invite { .. }) {
+        crate::social::command(db, &actor, &command)
             .await
             .map_err(|mut error| {
                 // Our own rights were just checked, so this is about the invited player. The
@@ -492,7 +633,7 @@ pub async fn command(
                 error
             })
     } else {
-        crate::hosting::command(&app, &mut tx, &actor, &command)
+        crate::hosting::command(app, db, &actor, &command)
             .await
             .map_err(|mut error| {
                 match error.message.id.as_str() {
@@ -502,12 +643,7 @@ pub async fn command(
                 }
                 error
             })
-    }?;
-    let response = json!({"request_id":request.request_id,"result":result});
-    sqlx::query("INSERT INTO society_requests(discord_id,request_id,account_id,request_hash,response) VALUES($1,$2,$3,$4,$5)")
-        .bind(discord).bind(request.request_id).bind(account).bind(digest).bind(&response).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(Json(response))
+    }
 }
 
 #[derive(Deserialize)]
@@ -517,7 +653,8 @@ pub struct JobRequest {
     id: Uuid,
 }
 /// Progress of the member's own requests, and of others' on servers they run, because a start
-/// can join one already under way. Files, logs and console output stay in lkjmc.
+/// can join one already under way. A command and what the server answered are only for the
+/// member who sent it. Files, logs and the website's console stay in lkjmc.
 pub async fn job(
     State(app): State<App>,
     service: Service,
@@ -526,7 +663,7 @@ pub async fn job(
     service.require("society")?;
     let mut db = app.db.acquire().await?;
     let account = required(&mut db, &request.discord_id).await?;
-    let mut value: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',j.id,'kind',j.kind,'server_id',j.server_id,'state',j.state,'error',j.error,'updated_at',j.updated_at) FROM jobs j LEFT JOIN servers s ON s.id=j.server_id WHERE j.id=$3 AND (j.actor=$1 OR {RUNS_SQL}) AND j.kind IN ('server.create','server.start','server.stop')"))
+    let mut value: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',j.id,'kind',j.kind,'server_id',j.server_id,'state',j.state,'error',j.error,'updated_at',j.updated_at)||CASE WHEN j.kind='server.console' THEN jsonb_build_object('output',j.result->'output') ELSE '{{}}' END FROM jobs j LEFT JOIN servers s ON s.id=j.server_id WHERE j.id=$3 AND (j.kind IN ('server.create','server.start','server.stop') AND (j.actor=$1 OR {RUNS_SQL}) OR j.kind='server.console' AND j.actor=$1 AND j.payload->>'by'='bot')"))
         .bind(account).bind(false).bind(request.id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
     if !value["error"].is_null() {
         // Raw host diagnostics stay in lkjmc; the job ID finds them.

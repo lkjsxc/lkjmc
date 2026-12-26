@@ -307,6 +307,87 @@ class GuestFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             guest.console({**request, "line": "say changed"})
 
+    def test_a_console_line_for_a_game_that_ended_is_known_unsent(self):
+        # Otherwise the job retries forever and holds back the server's stop and start.
+        request = dict(job_id=str(uuid.uuid4()), line="say hello", lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
+        with patch.dict(os.environ, {"LKJMC_GUEST_JOB": request["job_id"]}):
+            with self.assertRaises(FileNotFoundError):
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "none")
+            os.mkfifo(guest.FIFO)
+            with self.assertRaises(OSError):  # Nobody reads it.
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "none")
+            reader = os.open(guest.FIFO, os.O_RDONLY | os.O_NONBLOCK)
+            self.addCleanup(os.close, reader)
+            with patch.object(guest.os, "write", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "uncertain")
+
+    def test_the_answer_to_a_console_line_leaves_out_other_people(self):
+        os.mkfifo(guest.FIFO)
+        reader = os.open(guest.FIFO, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        (guest.ROOT / "logs").mkdir()
+        log = guest.ROOT / "logs/latest.log"
+        (guest.ROOT / "usercache.json").write_text('[{"name":"Steve"}]')
+        log.write_text("[12:00:00] [Server thread/INFO]: before\n")
+        request = dict(job_id=str(uuid.uuid4()), line="help", output=True, lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
+        answer = """[12:00:01] [Server thread/INFO]: There are 1 of 20 players online: Steve
+[12:00:01] [Server thread/INFO] (Minecraft) a line
+that goes on
+[27Dec2026 12:00:01.123] [Server thread/INFO] [net.minecraft.server.MinecraftServer/]: from Forge
+[12:00:01] [Async Chat Thread - #0/INFO]: <Steve> secret
+which goes on
+[12:00:01] [Server thread/INFO]: [Not Secure] <Steve> secret
+[12:00:01] [Server thread/INFO]: Steve issued server command: /msg Alex secret
+[12:00:01] [Server thread/INFO]: Steve[/203.0.113.9:5000] logged in with entity id 7 at (1, 2, 3)
+[12:00:01] [Server thread/INFO]: Steve joined the game
+[12:00:01] [Server thread/INFO]: [Steve] secret
+[12:00:01] [Server thread/INFO]: * Steve secret
+[12:00:01] [Server thread/INFO]: [Steve -> Alex] secret
+[12:00:01] [Server thread/INFO]: [Not Secure] [Alex] secret
+[12:00:01] [Server thread/INFO]: [WorldEdit] done
+[12:00:01] [Server thread/INFO]: [Alex: Set own game mode to Creative Mode]
+[12:00:01] [Server thread/INFO]: banned 203.0.113.9: x, 2001:db8::1. /[2001:db8:0:0:0:0:0:1]:5000 at 12:34:56 on 1.21.11
+"""
+        write = os.write
+
+        def game(fd, data):
+            count = write(fd, data)
+            if data == b"help\n":
+                with log.open("a") as stream:
+                    stream.write(answer)
+            return count
+
+        with patch.object(guest.os, "write", game):
+            result = guest.console_run(request)
+        self.assertEqual(result["effect"], "committed")
+        self.assertEqual(result["output"], {"truncated": False, "lines": [
+            "There are 1 of 20 players online: Steve", "a line", "that goes on", "from Forge", "[WorldEdit] done",
+            "banned [address]: x, [address] /[[address]]:5000 at 12:34:56 on 1.21.11",
+        ]})
+        # Asked again after a lost reply: sent once, and a later log is not taken for the answer.
+        self.assertNotIn("output", guest.console_run(request))
+        self.assertEqual(os.read(reader, 4096), b"help\n")
+        # A server without a log still gets the line.
+        log.unlink()
+        self.assertNotIn("output", guest.console_run({**request, "job_id": str(uuid.uuid4())}))
+        self.assertEqual(os.read(reader, 4096), b"help\n")
+
+    def test_a_retried_console_line_is_only_looked_up(self):
+        os.mkfifo(guest.FIFO)
+        reader = os.open(guest.FIFO, os.O_RDONLY | os.O_NONBLOCK)
+        self.addCleanup(os.close, reader)
+        request = dict(job_id=str(uuid.uuid4()), line="list", lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
+        self.assertEqual(guest.console({**request, "reconcile_only": True}), {"effect": "none"})
+        # The first attempt arrives late.
+        self.assertEqual(guest.console(request), {"effect": "none"})
+        sent = {**request, "job_id": str(uuid.uuid4())}
+        self.assertEqual(guest.console(sent)["effect"], "committed")
+        self.assertEqual(guest.console({**sent, "reconcile_only": True})["effect"], "committed")
+        self.assertEqual(os.read(reader, 4096), b"list\n")
+
 
 if __name__ == "__main__":
     unittest.main()

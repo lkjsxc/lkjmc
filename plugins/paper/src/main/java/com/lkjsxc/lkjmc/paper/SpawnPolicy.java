@@ -475,15 +475,27 @@ public final class SpawnPolicy implements Listener {
     expeditionReturns.returnToSmp(player);
   }
 
+  /** Whether a player's 1.8 blocks of height fit here; blocks they stand on do not obstruct. */
+  static boolean fits(Location at) {
+    for (int dy = 0; dy <= 2; dy++) {
+      Block block = at.clone().add(0, dy, 0).getBlock();
+      if (block.isPassable()) continue;
+      for (var box : block.getCollisionShape().getBoundingBoxes())
+        if (block.getY() + box.getMaxY() > at.getY() + 0.001
+            && block.getY() + box.getMinY() < at.getY() + 1.8) return false;
+    }
+    return true;
+  }
+
   boolean safeStanding(Location at) {
     var feet = at.getBlock();
     var head = at.clone().add(0, 1, 0).getBlock();
     var floor = at.clone().add(0, -1, 0).getBlock();
+    // On a slab, path, farmland or carpet, the block at the feet is the floor.
+    boolean raised = !feet.isPassable();
     return at.getWorld().getWorldBorder().isInside(at)
-        && floor.getType().isSolid()
-        && !HAZARDS.contains(floor.getType())
-        && feet.isPassable()
-        && head.isPassable()
+        && (raised || floor.getType().isSolid() && !HAZARDS.contains(floor.getType()))
+        && fits(at)
         && !feet.isLiquid()
         && !head.isLiquid()
         && !HAZARDS.contains(feet.getType())

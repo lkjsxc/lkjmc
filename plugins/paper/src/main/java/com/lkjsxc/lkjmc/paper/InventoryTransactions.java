@@ -108,6 +108,15 @@ public final class InventoryTransactions {
     return ItemStack.deserializeItemsFromBytes(Base64.getDecoder().decode(encoded));
   }
 
+  /**
+   * A copy to edit and commit. Closing the screen returns the cursor and crafting grid to the
+   * inventory, so it must happen before the copy or the commit would overwrite those items.
+   */
+  public static ItemStack[] contents(Player player) {
+    player.closeInventory();
+    return copy(player.getInventory().getStorageContents());
+  }
+
   public static ItemStack[] copy(ItemStack[] contents) {
     return Arrays.stream(contents).map(i -> i == null ? null : i.clone()).toArray(ItemStack[]::new);
   }

@@ -618,18 +618,38 @@ impl Worker {
                 result?
             }
             "server.console" => {
-                ensure!(
-                    self.incus.instance(&binding).await?["status"] == "Running",
-                    "サーバーが停止しています。"
-                );
+                let reconcile_only = server["reconcile_only"] == true;
+                if self.incus.instance(&binding).await?["status"] != "Running" {
+                    // Never wait for the machine: that would hold back the start that brings it up.
+                    if !reconcile_only {
+                        return Err(crate::incus::GuestFailure::system(
+                            "text.start_the_server_before_sending_a_console_command",
+                            true,
+                        )
+                        .into());
+                    }
+                    let line = string(&job["payload"], "line")?;
+                    let result = json!({"effect":"uncertain","machine_stopped":true,"job_id":id,
+                        "command_sha256":hex::encode(<sha2::Sha256 as sha2::Digest>::digest(format!("{line}\n"))),
+                        "authorized_at":context["job"]["host_authorized_at"]});
+                    attempt.finish(&self.store, &result).await?;
+                    return Ok(result);
+                }
                 let result = self
                     .incus
                     .helper(
                         &binding,
                         "console",
-                        json!({"job_id":id,"line":job["payload"]["line"],"lease_token":job["lease_token"],"authorized_at":context["job"]["host_authorized_at"]}),
+                        json!({"job_id":id,"line":job["payload"]["line"],"output":job["payload"]["output"] == true,"reconcile_only":reconcile_only,"lease_token":job["lease_token"],"authorized_at":context["job"]["host_authorized_at"]}),
                     )
                     .await?;
+                if result["effect"] == "none" {
+                    return Err(crate::incus::GuestFailure::system(
+                        "text.the_command_was_not_sent_send_it_again",
+                        true,
+                    )
+                    .into());
+                }
                 ensure!(
                     matches!(result["effect"].as_str(), Some("committed" | "uncertain")),
                     "The guest console delivery receipt is invalid; reconcile without resending."
@@ -685,9 +705,16 @@ impl Worker {
             "official.backup.prune" => self.prune_backup(job, &binding, &context["backup"]).await?,
             _ => anyhow::bail!("Unknown host operation; no implicit success"),
         };
-        attempt.finish(&self.store, &result).await?;
+        // What a server logged can be about anybody: Core keeps it for a day, this host not at all.
+        let mut kept = result.clone();
+        if kind == "server.console"
+            && let Some(kept) = kept.as_object_mut()
+        {
+            kept.remove("output");
+        }
+        attempt.finish(&self.store, &kept).await?;
         self.store
-            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else if result["effect"]=="rolled_back" {"rolled_back"} else {"committed"},"result":result}))?;
+            .write("jobs", id, &json!({"phase":if result["effect"]=="uncertain" {"delivery_unknown"} else if result["effect"]=="rolled_back" {"rolled_back"} else {"committed"},"result":kept}))?;
         Ok(result)
     }
     pub(crate) fn binding(&self, id: Uuid) -> Result<Binding> {

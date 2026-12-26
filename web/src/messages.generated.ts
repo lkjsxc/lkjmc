@@ -2183,6 +2183,9 @@ export interface MessageParameters {
   "text.there_is_no_room_for_another_server_now": Record<string, never>;
   "text.a_backup_is_running_try_again_when_it_is_over": Record<string, never>;
   "text.nobody_can_join_this_server_choose_who_can_before_starting": Record<string, never>;
+  "text.use_the_stop_and_start_actions_instead": Record<string, never>;
+  "text.the_command_was_not_sent_send_it_again": Record<string, never>;
+  "text.your_last_command_is_still_running": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4368,5 +4371,8 @@ export interface MessageArguments {
   "text.there_is_no_room_for_another_server_now": [];
   "text.a_backup_is_running_try_again_when_it_is_over": [];
   "text.nobody_can_join_this_server_choose_who_can_before_starting": [];
+  "text.use_the_stop_and_start_actions_instead": [];
+  "text.the_command_was_not_sent_send_it_again": [];
+  "text.your_last_command_is_still_running": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];

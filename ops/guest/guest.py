@@ -133,10 +133,12 @@ def bootstrap(request):
  runtime_configuration(java,memory,request['software'],runtime)
  (ROOT/'eula.txt').write_text('eula=true\n')
  if not (ROOT/'server.properties').exists():
+  # A new Purpur 26.3 server came up with its whitelist on (seen 2026-12-27) and shut out its
+  # owner. lkjmc's own access rules decide who may enter; owners can still turn it on.
   # Direct clients arrive via Java's transfer handshake. Older runtimes ignore
   # this property; modern ones require it even with online authentication.
   transfers='accepts-transfers=true\n' if runtime is not None and not proxy else ''
-  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\n'+transfers+'max-players=40\nview-distance=8\nsimulation-distance=6\n')
+  (ROOT/'server.properties').write_text('server-port=25565\nonline-mode='+('false' if proxy and request['software'] in ('paper','purpur','folia') else 'true')+'\nenforce-secure-profile=false\nenable-rcon=false\nwhite-list=false\n'+transfers+'max-players=40\nview-distance=8\nsimulation-distance=6\n')
  if proxy and request['software'] in ('paper','purpur','folia','fabric'):
   (ROOT/'config').mkdir(exist_ok=True)
   secret=request['forwarding_secret']
@@ -176,7 +178,7 @@ WantedBy=multi-user.target
 # Guest filesystem boundary. All tenant file opens are rooted dirfd operations.
 # Linux openat2 resolves the WHOLE path beneath the original root on each open;
 # never fall back to Path.resolve followed by a pathname open.
-import contextlib,ctypes,datetime,gzip,re,time,fcntl,struct
+import contextlib,ctypes,datetime,gzip,ipaddress,re,time,fcntl,struct
 MAX_TEXT=65536
 MAX_ENTRIES=256
 MAX_SCAN=4096
@@ -568,8 +570,12 @@ def console(request):
   prior=json.loads(receipt.read_text())
   if prior['digest']!=digest:raise ValueError('Console request changed')
   if prior['phase']=='committed':return prior['result']
+  if prior['phase']=='abandoned':return {'effect':'none'}
   if prior.get('job_id')!=job or prior.get('authorized_at')!=request['authorized_at']:raise ValueError('Console authorization receipt changed; reconcile without resending')
   return {'effect':'uncertain','prepared_receipt':True,'job_id':job,'command_sha256':digest,'authorized_at':prior['authorized_at'],'prepared_lease_token':prior['lease_token']}
+ if request.get('reconcile_only'):
+  # Recorded, so that an earlier attempt still on its way cannot send it after this answer.
+  atomic(receipt,{'phase':'abandoned','digest':digest});return {'effect':'none'}
  lease=str(uuid.UUID(request['lease_token']));authorized=request['authorized_at']
  if not isinstance(authorized,str) or not authorized:raise ValueError('Console authorization is missing')
  fd=os.open(FIFO,os.O_WRONLY|os.O_NONBLOCK|os.O_NOFOLLOW)
@@ -580,6 +586,75 @@ def console(request):
  finally:os.close(fd)
  result={'effect':'committed','delivery':'sent','job_id':job,'command_sha256':digest,'authorized_at':authorized,'prepared_lease_token':lease}
  atomic(receipt,{'phase':'committed','digest':digest,'result':result});return result
+
+CONSOLE_LINES=40
+CONSOLE_WAIT_SECONDS=2.0
+CONSOLE_QUIET_SECONDS=0.4
+LOG_LINE=re.compile(r'\[[^\]]*\] \[([^\]]*)/[A-Z]+\](?: \[[^\]]*\]| \([^)]*\))?:? ?(.*)')
+# The answer may be shown to other people. The same moment of the log can hold what somebody
+# else wrote or ran, and where they connect from.
+LOG_PRIVATE=re.compile(r'\[Not Secure\] |<[^>]+> |\[[^\]]* -> [^\]]*\] |.* issued server command: |.*\blogged in with entity id |.* lost connection: |UUID of player |.* (?:joined|left) the game$|.* has (?:made the advancement|completed the challenge|reached the goal) |\[[^\]]+: .*\]$')
+
+def log_mark():
+ with root_fd() as root,opened(root,'logs/latest.log') as fd:
+  info=regular(fd,MAX_FILE);return info.st_ino,info.st_size
+
+def hide_addresses(text):
+ def hide(match):
+  token=match[0].rstrip('.')
+  token=token if token.startswith('::') else token.lstrip(':')
+  for candidate in (token,token.rpartition(':')[0]):
+   try:ipaddress.IPv6Address(candidate)
+   except ValueError:continue
+   return '[address]'
+  return match[0]
+ text=re.sub(r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)','[address]',text)
+ return re.sub(r'[0-9A-Fa-f:.]+',hide,text)
+
+def player_names():
+ # Vanilla's own record of who has been here. `/say` and `/me` look like a plugin's answer.
+ try:
+  with root_fd() as root:return {str(entry['name']) for entry in json.loads(read_bytes(root,'usercache.json',1024*1024))}
+ except (OSError,ValueError,KeyError,TypeError):return set()
+
+def console_answer(data,names=frozenset()):
+ lines=[];shown=False
+ for line in data.decode('utf-8',errors='replace').splitlines():
+  match=LOG_LINE.match(line)
+  if match:
+   line=match[2];shown=not re.search(r'Chat|Authenticator',match[1]) and not LOG_PRIVATE.match(line)
+   said=re.match(r'\[([^\]]+)\] |\* (\S+) ',line)
+   if said and (said[1] or said[2]) in names:shown=False
+  # A line without a prefix continues the one before it.
+  if shown:lines.append(hide_addresses(re.sub(r'\x1b\[[0-9;]*m|§.|[\x00-\x08\x0b-\x1f\x7f]','',line[:2000]))[:300])
+ return {'lines':lines[:CONSOLE_LINES],'truncated':len(lines)>CONSOLE_LINES}
+
+def console_output(mark):
+ deadline=time.monotonic()+CONSOLE_WAIT_SECONDS;data=b'';grew=0;names=player_names();answer=console_answer(data)
+ while time.monotonic()<deadline and len(data)<MAX_TEXT:
+  time.sleep(0.05)
+  with root_fd() as root,opened(root,'logs/latest.log') as fd:
+   # The game starts a new file at midnight; the answer is then at its beginning.
+   start=mark[1]+len(data) if regular(fd,MAX_FILE).st_ino==mark[0] else len(data)
+   chunk=os.pread(fd,MAX_TEXT-len(data),start)
+  if chunk:data+=chunk;grew=time.monotonic();answer=console_answer(data,names)
+  elif answer['lines'] and time.monotonic()-grew>CONSOLE_QUIET_SECONDS:break
+ return answer
+
+def console_run(request):
+ """Send one line, then read what the game logged about it, without holding the guest's lock."""
+ mark=None
+ with guest_lock():
+  # A repeated request was answered before: what is in the log now is not its answer.
+  if request.get('output') and not receipt_path(str(uuid.UUID(request['job_id']))).exists():
+   try:mark=log_mark()
+   except (OSError,ValueError):pass
+  result=console(request)
+ if mark:
+  # The line is sent. Failing to read the answer must not look like failing to send.
+  try:result={**result,'output':console_output(mark)}
+  except (OSError,ValueError):pass
+ return result
 
 def inspection(request,opening):
  server_stopped()
@@ -732,6 +807,12 @@ def runtime_build(request):
    if not target.parent.resolve().is_relative_to(ROOT.resolve()):raise ValueError('Runtime target escapes server root')
    os.replace(stage/name,target)
   os.chown(target,0,0);os.chmod(target,0o644)
+ if runtime['launch']['kind']=='fabric':
+  # Minecraft unpacks its own libraries beside the pinned ones on the first start, as the game
+  # user. The sticky bit still keeps that user from replacing or removing root's pinned files.
+  group=ROOT.stat().st_gid
+  for path in sorted({p for name in saved['files'] for p in (ROOT/name).parents if p.is_relative_to(ROOT/'libraries')}):
+   os.chown(path,0,group);os.chmod(path,0o1775)
  flush_runtime_files(ROOT,saved['files'])
  atomic(CONFIG.parent/'runtime-files.json',{'runtime':runtime,'files':saved['files']});os.chmod(CONFIG.parent/'runtime-files.json',0o644)
  fsync_path(CONFIG.parent/'runtime-files.json')
@@ -1340,14 +1421,15 @@ def main():
  if os.geteuid()!=0 or Path('/etc/lkjmc-guest-image').read_text().strip()!='rebuild-v1':raise ValueError('Not an lkjmc guest control context')
  request=json.load(sys.stdin)
  if 'job_id' in request:os.environ['LKJMC_GUEST_JOB']=str(uuid.UUID(request['job_id']))
- with guest_lock():result=dispatch(action,request)
+ if action=='console':result=console_run(request)
+ else:
+  with guest_lock():result=dispatch(action,request)
  print(json.dumps(result,ensure_ascii=False))
 def dispatch(action,request):
  if action=='bootstrap':result=bootstrap(request)
  elif action=='install':result=install(request)
  elif action=='runtime_build':result=runtime_build(request)
  elif action=='runtime_component':result=runtime_component(request)
- elif action=='console':result=console(request)
  elif action=='files':result=files(request)
  elif action=='file_read':result=file_read(request)
  elif action in ('file_write','file_delete','directory_create'):result=mutation(request,action)
@@ -1395,19 +1477,23 @@ def dispatch(action,request):
  else:raise ValueError('Unknown guest operation')
  return result
 
+def failed_effect(action):
+ # Only a rejected mutation before its durable prepare record can be declared effect-free.
+ # Keep bootstrap and stop interruptions for reconciliation. A console line is written only
+ # after its record: without one, a job for a game that has just ended would retry forever
+ # and hold back every later operation, even a stop.
+ if action in PASSIVE:return 'none'
+ if action in ('install','file_write','file_delete','directory_create','operator','console'):
+  try:
+   # The job UUID is recovered from an explicit environment set in main, never a path from the archive.
+   job=os.environ.get('LKJMC_GUEST_JOB')
+   if job and not receipt_path(job).exists():return 'none'
+  except Exception:pass
+ return 'uncertain'
+
 if __name__=='__main__':
  try:main()
  except Exception as error:
-  # Only a rejected mutation before its durable prepare record can be declared effect-free.
-  # Keep bootstrap, stop and arbitrary console interruptions for reconciliation.
-  effect='uncertain'
-  if sys.argv[1] in PASSIVE:effect='none'
-  if sys.argv[1] in ('install','file_write','file_delete','directory_create','operator'):
-   try:
-    # The job UUID is recovered from an explicit environment set in main, never a path from the archive.
-    job=os.environ.get('LKJMC_GUEST_JOB')
-    if job and not receipt_path(job).exists():effect='none'
-   except Exception:pass
   message=error.strerror if isinstance(error,OSError) and error.strerror else str(error)
-  print(json.dumps({'error':message,'effect':effect},ensure_ascii=False))
+  print(json.dumps({'error':message,'effect':failed_effect(sys.argv[1])},ensure_ascii=False))
   if sys.argv[1]=='run':sys.exit(1)

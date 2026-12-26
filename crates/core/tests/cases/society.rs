@@ -460,3 +460,117 @@ async fn a_report_from_before_a_guest_shut_down_declines_no_start(pool: PgPool) 
     room(0).await;
     assert_eq!(start().await.1["error"]["code"], "host_full");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    let operator = account(&app, "Operator", true).await;
+    society_link(&app, &owner, MEMBER).await;
+    society_link(&app, &operator, GUEST).await;
+    let own = society_server(&app, &owner, "Own").await;
+    let shared = society_server(&app, &owner, "Shared").await;
+    let (smp, _) = official(&app).await;
+    sqlx::query("UPDATE servers SET visibility='society' WHERE id=$1").bind(shared).execute(&app.db).await.unwrap();
+    sqlx::query("UPDATE servers SET desired='running',observed='running' WHERE id=$1").bind(smp).execute(&app.db).await.unwrap();
+    let role = async |server: Uuid, role: &str| {
+        sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,$3) ON CONFLICT(server_id,account_id) DO UPDATE SET role=$3").bind(server).bind(operator.id).bind(role).execute(&app.db).await.unwrap();
+    };
+    let token = host_token(&app).await;
+    let ask = async |who: &str, server: Uuid, line: &str| {
+        let (_, body) = society(&app, "command", society_command(who, json!({"type":"console","server":server,"line":line}))).await;
+        body
+    };
+    // Who may see a server, or administers lkjmc, may still not command it.
+    role(own, "guest").await;
+    for server in [own, shared, smp] {
+        assert_eq!(ask(GUEST, server, "list").await["error"]["code"], "not_your_server");
+    }
+    assert_eq!(ask(MEMBER, smp, "list").await["error"]["code"], "not_your_server");
+    for line in ["", " / ", "say a\nstop", "say \u{1b}[0m", &"a".repeat(1025)] {
+        assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "invalid_command", "{line:?}");
+    }
+    for line in ["stop", "/minecraft:stop now", "//stop", "execute as @a run stop", "Restart"] {
+        assert_eq!(ask(MEMBER, own, line).await["error"]["code"], "use_stop", "{line:?}");
+    }
+    sqlx::query("UPDATE servers SET observed='stopped' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
+    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "server_not_running");
+    sqlx::query("UPDATE servers SET observed='running' WHERE id=$1").bind(own).execute(&app.db).await.unwrap();
+    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM jobs").fetch_one(&app.db).await.unwrap(), 0);
+
+    let finish = async || {
+        sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+        sqlx::query("UPDATE servers SET maintenance=false,maintenance_job_id=NULL").execute(&app.db).await.unwrap();
+    };
+    // Operators, also of the official world when they are listed there.
+    role(own, "operator").await;
+    role(smp, "operator").await;
+    let view = society(&app, "view", json!({"discord_id":GUEST})).await.1;
+    for server in view["servers"].as_array().unwrap() {
+        assert_eq!(server["can_console"], server["id"] != json!(shared), "{server}");
+    }
+    for (who, server) in [(GUEST, own), (GUEST, smp), (MEMBER, own)] {
+        let asked = ask(who, server, "/gamemode creative Steve").await;
+        let (job, context) = society_lease(&app, &token, "server.console").await;
+        assert!(context["rejected"].is_null(), "{context}");
+        assert_eq!((&job["id"], &job["payload"]["line"]), (&asked["result"]["job_id"], &json!("gamemode creative Steve")));
+        society_ack(&app, &token, &job, "succeeded", json!({"effect":"committed","output":{"lines":["Set Steve's game mode"],"truncated":false}})).await;
+        let read = async |who: &str| society(&app, "job", json!({"discord_id":who,"id":job["id"]})).await;
+        let (_, state) = read(who).await;
+        assert_eq!((&state["kind"], &state["output"]), (&json!("server.console"), &json!({"lines":["Set Steve's game mode"],"truncated":false})), "{state}");
+        // Not even the owner reads what somebody else asked.
+        assert_eq!(read(if who == GUEST { MEMBER } else { GUEST }).await.0, StatusCode::NOT_FOUND);
+        finish().await;
+    }
+    let audited: Vec<Value> = sqlx::query_scalar("SELECT detail FROM audit WHERE action='server.console'").fetch_all(&app.db).await.unwrap();
+    assert_eq!(audited, vec![json!({"command":"gamemode creative Steve","by":"bot"}); 3]);
+
+    // The bot can tell a delivery nobody can confirm from a success.
+    ask(MEMBER, own, "list").await;
+    let (job, context) = society_lease(&app, &token, "server.console").await;
+    society_ack(&app, &token, &job, "delivery_unknown", json!({"effect":"uncertain","prepared_receipt":true,"job_id":job["id"],
+        "command_sha256":lkjmc_core::auth::hash("list\n"),"authorized_at":context["job"]["host_authorized_at"],"prepared_lease_token":job["lease_token"]})).await;
+    let (_, state) = society(&app, "job", json!({"discord_id":MEMBER,"id":job["id"]})).await;
+    assert_eq!((&state["state"], &state["output"]), (&json!("delivery_unknown"), &Value::Null), "{state}");
+    // After a first attempt the host only looks up what happened, also when the machine is down.
+    ask(MEMBER, own, "list").await;
+    assert_eq!(ask(MEMBER, own, "list").await["error"]["code"], "command_pending");
+    let (_, first) = society_lease(&app, &token, "server.console").await;
+    assert!(first["server"]["reconcile_only"].is_null(), "{first}");
+    sqlx::query("UPDATE jobs SET lease_until=now()-interval '1 second' WHERE state='leased'").execute(&app.db).await.unwrap();
+    let (job, again) = society_lease(&app, &token, "server.console").await;
+    assert_eq!(again["server"]["reconcile_only"], true, "{again}");
+    society_ack(&app, &token, &job, "delivery_unknown", json!({"effect":"uncertain","machine_stopped":true,"job_id":job["id"],
+        "command_sha256":lkjmc_core::auth::hash("list\n"),"authorized_at":again["job"]["host_authorized_at"]})).await;
+    // The website's console stays in lkjmc.
+    let console = run(&app, &owner, Command::ServerConsole { id: own, line: "help".into() }).await;
+    assert_eq!(society(&app, "job", json!({"discord_id":MEMBER,"id":console["job_id"]})).await.0, StatusCode::NOT_FOUND);
+    finish().await;
+
+    // The role was taken away before the host took the job.
+    ask(GUEST, own, "list").await;
+    role(own, "guest").await;
+    let (_, context) = society_lease(&app, &token, "server.console").await;
+    assert_eq!(context["effect"], "none", "{context}");
+    assert!(!context["rejected"].is_null(), "{context}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_view_names_the_player_as_the_servers_do(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    society_link(&app, &owner, MEMBER).await;
+    let name = async || society(&app, "view", json!({"discord_id":MEMBER})).await.1["player"].clone();
+    let plays = async |native: Uuid, issuer: &str, subject: String, name: &str| {
+        sqlx::query("UPDATE profiles SET native_uuid=$2 WHERE account_id=$1").bind(owner.id).bind(native).execute(&app.db).await.unwrap();
+        sqlx::query("INSERT INTO identities(issuer,subject,account_id,display_name) VALUES($1,$2,$3,$4)").bind(issuer).bind(subject).bind(owner.id).bind(name).execute(&app.db).await.unwrap();
+    };
+    sqlx::query("DELETE FROM identities WHERE account_id=$1").bind(owner.id).execute(&app.db).await.unwrap();
+    assert_eq!(name().await, Value::Null);
+    plays(Uuid::from_u128(2535412345678901), "bedrock", "2535412345678901".into(), "Long Bedrock Name").await;
+    assert_eq!(name().await, ".Long_Bedrock_Na");
+    // Linked with Java, they play as that.
+    let java = Uuid::new_v4();
+    plays(java, "java", java.to_string(), "Steve").await;
+    assert_eq!(name().await, "Steve");
+}

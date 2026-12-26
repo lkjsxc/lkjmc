@@ -113,7 +113,7 @@ final class AdventureTransactions {
                 throw new IllegalArgumentException(
                     com.lkjsxc.lkjmc.common.SystemMessage.of("text.all_committed_expedition_participants_must_be_in_the_smp").toString());
             }
-            ItemStack[] after = InventoryTransactions.copy(p.getInventory().getStorageContents());
+            ItemStack[] after = InventoryTransactions.contents(p);
             InventoryTransactions.remove(after, Material.ENDER_EYE, 12);
             Path expected = path(id);
             if (Files.exists(expected))
@@ -143,7 +143,7 @@ final class AdventureTransactions {
       ctx.main(
           () -> {
             Player p = actor.call();
-            ItemStack[] after = InventoryTransactions.copy(p.getInventory().getStorageContents());
+            ItemStack[] after = InventoryTransactions.contents(p);
             InventoryTransactions.remove(after, Material.ENDER_EYE, 12);
             inventory.commit(
                 p, eyes, after, CoreClient.object("effect", "committed", "removed", 12));

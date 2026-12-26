@@ -66,6 +66,7 @@ class Runtimes(unittest.TestCase):
                      patch.object(guest.pwd, 'getpwnam'), patch.object(guest, 'systemctl'):
                     self.assertTrue(guest.bootstrap(request)['configured'])
                     props = dict(line.split('=', 1) for line in properties.read_text().splitlines())
+                    self.assertEqual(props.get('white-list'), 'false')
                     if runtime['required_client_mods']:
                         self.assertEqual(props.get('accepts-transfers'), 'true')
                         self.assertEqual(props['online-mode'], 'true')
@@ -361,6 +362,22 @@ class Runtimes(unittest.TestCase):
         guest.verify_runtime()
         (guest.ROOT/'libraries/pinned.jar').write_bytes(b'wrong')
         with self.assertRaises(ValueError):guest.verify_runtime()
+
+    def test_fabric_lets_the_game_unpack_libraries_beside_the_pinned_ones(self):
+        # A new Fabric server could not start: Minecraft may not create libraries/com (seen 2026-12-27).
+        request=self.prepare({**self.runtime('fabric'),'components':[]})
+        with patch.object(guest.subprocess,'run',side_effect=self.install_fixture), \
+             patch.object(guest.os,'chown') as chown:
+            guest.runtime_build(request)
+            guest.runtime_build(request)
+        for name in ('libraries','libraries/fixture'):
+            path=guest.ROOT/name
+            self.assertEqual(path.stat().st_mode & 0o7777,0o1775)
+            chown.assert_any_call(path,0,guest.ROOT.stat().st_gid)
+        library=guest.ROOT/'libraries/fixture/library.jar'
+        self.assertEqual(library.stat().st_mode & 0o7777,0o644)
+        chown.assert_any_call(library,0,0)
+        guest.verify_runtime()
 
     def test_installer_can_traverse_fresh_and_existing_build_parent_under_private_umask(self):
         base=guest.ROOT.parent/'lkjmc-build'

@@ -168,13 +168,15 @@ pub async fn ack(
             || authorized.is_none()
             || authorized != receipt_authorized
             || request.result["effect"] != "uncertain"
-            || request.result["prepared_receipt"] != true
             || request.result["job_id"] != json!(id)
             || request.result["command_sha256"] != json!(hash(&format!("{command}\n")))
-            || request.result["prepared_lease_token"]
-                .as_str()
-                .and_then(|s| s.parse::<Uuid>().ok())
-                .is_none()
+            // A machine that is down cannot show its receipt, and must not wait for it either.
+            || request.result["machine_stopped"] != true
+                && (request.result["prepared_receipt"] != true
+                    || request.result["prepared_lease_token"]
+                        .as_str()
+                        .and_then(|s| s.parse::<Uuid>().ok())
+                        .is_none())
         {
             return Err(Error::invalid(
                 "text.the_saved_console_delivery_receipt_does_not_match_this_ce5e798cad",
@@ -523,6 +525,10 @@ async fn forget_discord_users(app: &App) -> Result<()> {
     }
     // Both name a Discord user; a retry needs its answer only briefly.
     sqlx::query("DELETE FROM society_requests WHERE created_at<now()-interval '30 days'")
+        .execute(&mut *tx)
+        .await?;
+    // What a server logged can be about anybody. It is read once, right after the command.
+    sqlx::query("UPDATE jobs SET result=result-'output' WHERE kind='server.console' AND result ? 'output' AND updated_at<now()-interval '1 day'")
         .execute(&mut *tx)
         .await?;
     sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")

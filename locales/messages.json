@@ -9045,5 +9045,17 @@
   "text.nobody_can_join_this_server_choose_who_can_before_starting": {
     "source": "Nobody can join this server. Choose who can join before starting it.",
     "params": []
+  },
+  "text.use_the_stop_and_start_actions_instead": {
+    "source": "Use the stop and start actions for this.",
+    "params": []
+  },
+  "text.the_command_was_not_sent_send_it_again": {
+    "source": "The command was not sent. Send it again.",
+    "params": []
+  },
+  "text.your_last_command_is_still_running": {
+    "source": "Your last command is still running. Wait for it to finish.",
+    "params": []
   }
 }
