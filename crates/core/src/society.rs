@@ -228,6 +228,9 @@ pub async fn view(
     let row = sqlx::query("SELECT h.server_count,h.memory_mib,h.cpu_millis,h.storage_mib,(SELECT count(*) FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used,(SELECT coalesce(sum(storage_mib),0)::bigint FROM servers WHERE deleted_at IS NULL AND owner=$1) AS used_storage,p.name FROM effective_hosting_allowances h JOIN principals p ON p.id=h.account_id WHERE h.account_id=$1")
         .bind(account).fetch_one(&mut *db).await?;
     let room = crate::hosting::room(&mut db).await?;
+    let here = playing(&mut db, account)
+        .await?
+        .map(|(server, _)| server.to_string());
     drop(db);
     let count = i64::from(row.get::<i32, _>("server_count"));
     let used: i64 = row.get("used");
@@ -278,7 +281,7 @@ pub async fn view(
                 format!("/join {}", if twice { &id } else { s["name"].as_str().unwrap_or(&id) })
             });
             json!({"id":id,"name":s["name"],"version":s["version"],"state":s["observed"],"players":s["players"],"join":join,
-            "can_start_stop":runs[0].contains(&id),"can_invite":runs[1].contains(&id)})
+            "can_start_stop":runs[0].contains(&id),"can_invite":runs[1].contains(&id),"here":here.as_deref()==Some(id.as_str())})
         })
         .collect();
     Ok(Json(
@@ -306,6 +309,29 @@ pub enum BotCommand {
         server: Uuid,
         target: Target,
     },
+    /// Only the member's own, and only on the server they are playing on.
+    GameMode {
+        server: Uuid,
+        mode: GameMode,
+    },
+}
+#[derive(Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GameMode {
+    Survival,
+    Creative,
+    Adventure,
+    Spectator,
+}
+impl GameMode {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Survival => "survival",
+            Self::Creative => "creative",
+            Self::Adventure => "adventure",
+            Self::Spectator => "spectator",
+        }
+    }
 }
 #[derive(Serialize, Deserialize)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
@@ -349,6 +375,88 @@ async fn inspected(db: &mut PgConnection, server: Uuid) -> Result<bool> {
             .await?
             .unwrap_or(false),
     )
+}
+
+/// The running server this account plays on now, and the UUID it plays there with.
+async fn playing(db: &mut PgConnection, account: Uuid) -> Result<Option<(Uuid, Uuid)>> {
+    Ok(sqlx::query_as("SELECT s.id,g.native_uuid FROM game_sessions g JOIN profiles p ON p.id=g.profile_id AND p.account_id=g.account_id AND p.status='active' AND p.native_uuid=g.native_uuid JOIN servers s ON s.id=g.server_id WHERE g.account_id=$1 AND g.lease_until>now() AND s.desired='running' AND s.observed='running'")
+        .bind(account).fetch_optional(db).await?)
+}
+fn not_on_server() -> Error {
+    refuse(
+        StatusCode::CONFLICT,
+        "not_on_server",
+        "text.you_are_not_on_that_server_now",
+    )
+}
+/// Minecraft 1.13 brought `execute as`. Folia has no `execute`.
+fn runs_as_player(software: &str, version: &str) -> bool {
+    let mut parts = version.split('.').map(|part| part.parse::<u32>().ok());
+    let recent = match (parts.next().flatten(), parts.next().flatten()) {
+        (Some(1), Some(minor)) => minor >= 13,
+        (Some(major), _) => major > 1,
+        _ => false,
+    };
+    recent && software != "folia"
+}
+/// A console line that Core writes itself, so it needs the right to the console.
+async fn game_mode(
+    db: &mut PgConnection,
+    account: Uuid,
+    server: Uuid,
+    mode: GameMode,
+) -> Result<Value> {
+    // An open inspection means a stopped server, where nobody plays.
+    inspected(db, server).await?;
+    runs(db, account, server, true).await?;
+    let (software, version): (String, String) =
+        sqlx::query_as("SELECT software,version FROM servers WHERE id=$1")
+            .bind(server)
+            .fetch_one(&mut *db)
+            .await?;
+    if !runs_as_player(&software, &version) {
+        return Err(refuse(
+            StatusCode::CONFLICT,
+            "game_mode_unsupported",
+            "text.the_game_mode_cannot_be_changed_from_discord_on_this_server",
+        ));
+    }
+    let native = match playing(db, account).await? {
+        Some((here, native)) if here == server => native,
+        _ => return Err(not_on_server()),
+    };
+    // `gamemode` refuses a UUID, and a name is not unique: Bedrock players have none in Java.
+    let line = format!("execute as {native} run gamemode {} @s", mode.name());
+    audit(
+        db,
+        account,
+        "server.console",
+        server,
+        json!({"command":line,"by":"bot"}),
+    )
+    .await?;
+    crate::commands::job(
+        db,
+        account,
+        Some(server),
+        "host",
+        "server.console",
+        json!({"line":line,"game_mode":mode,"native_uuid":native}),
+    )
+    .await
+}
+/// Asked again when the host takes the job: the member may have left or lost the server.
+pub(crate) async fn game_mode_holds(
+    db: &mut PgConnection,
+    account: Uuid,
+    server: Uuid,
+    payload: &Value,
+) -> Result<()> {
+    runs(db, account, server, true).await?;
+    match playing(db, account).await? {
+        Some((here, native)) if here == server && payload["native_uuid"] == json!(native) => Ok(()),
+        _ => Err(not_on_server()),
+    }
 }
 
 async fn invited(db: &mut PgConnection, target: &Target) -> Result<Uuid> {
@@ -428,7 +536,21 @@ pub async fn command(
         return Err(not_linked());
     }
     crate::world::profile(&mut tx, account).await?;
-    let command = match request.command {
+    let result = act(&app, &mut tx, account, request.command).await?;
+    let response = json!({"request_id":request.request_id,"result":result});
+    sqlx::query("INSERT INTO society_requests(discord_id,request_id,account_id,request_hash,response) VALUES($1,$2,$3,$4,$5)")
+        .bind(discord).bind(request.request_id).bind(account).bind(digest).bind(&response).execute(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(response))
+}
+async fn act(
+    app: &App,
+    db: &mut PgConnection,
+    account: Uuid,
+    command: BotCommand,
+) -> Result<Value> {
+    let command = match command {
+        BotCommand::GameMode { server, mode } => return game_mode(db, account, server, mode).await,
         BotCommand::ServerCreate { name, runtime_ref } => {
             let preset = app
                 .presets
@@ -456,13 +578,13 @@ pub async fn command(
         }
         BotCommand::ServerStart { id } => {
             // Starting ends an open file inspection, which only its administrators may do.
-            let administer = inspected(&mut tx, id).await?;
-            runs(&mut tx, account, id, administer).await?;
+            let administer = inspected(db, id).await?;
+            runs(db, account, id, administer).await?;
             Command::ServerStart { id }
         }
         BotCommand::ServerStop { id } => {
-            let open = inspected(&mut tx, id).await?;
-            runs(&mut tx, account, id, false).await?;
+            let open = inspected(db, id).await?;
+            runs(db, account, id, false).await?;
             if open {
                 return Err(Error::conflict(
                     "text.close_file_inspection_before_stopping_the_guest",
@@ -471,17 +593,17 @@ pub async fn command(
             Command::ServerStop { id }
         }
         BotCommand::Invite { server, target } => {
-            runs(&mut tx, account, server, true).await?;
+            runs(db, account, server, true).await?;
             Command::Invite {
                 kind: "server".into(),
                 resource: server,
-                target: invited(&mut tx, &target).await?,
+                target: invited(db, &target).await?,
             }
         }
     };
     let actor = member(account);
-    let result = if matches!(command, Command::Invite { .. }) {
-        crate::social::command(&mut tx, &actor, &command)
+    if matches!(command, Command::Invite { .. }) {
+        crate::social::command(db, &actor, &command)
             .await
             .map_err(|mut error| {
                 // Our own rights were just checked, so this is about the invited player. The
@@ -492,7 +614,7 @@ pub async fn command(
                 error
             })
     } else {
-        crate::hosting::command(&app, &mut tx, &actor, &command)
+        crate::hosting::command(app, db, &actor, &command)
             .await
             .map_err(|mut error| {
                 match error.message.id.as_str() {
@@ -502,12 +624,7 @@ pub async fn command(
                 }
                 error
             })
-    }?;
-    let response = json!({"request_id":request.request_id,"result":result});
-    sqlx::query("INSERT INTO society_requests(discord_id,request_id,account_id,request_hash,response) VALUES($1,$2,$3,$4,$5)")
-        .bind(discord).bind(request.request_id).bind(account).bind(digest).bind(&response).execute(&mut *tx).await?;
-    tx.commit().await?;
-    Ok(Json(response))
+    }
 }
 
 #[derive(Deserialize)]
@@ -526,7 +643,7 @@ pub async fn job(
     service.require("society")?;
     let mut db = app.db.acquire().await?;
     let account = required(&mut db, &request.discord_id).await?;
-    let mut value: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',j.id,'kind',j.kind,'server_id',j.server_id,'state',j.state,'error',j.error,'updated_at',j.updated_at) FROM jobs j LEFT JOIN servers s ON s.id=j.server_id WHERE j.id=$3 AND (j.actor=$1 OR {RUNS_SQL}) AND j.kind IN ('server.create','server.start','server.stop')"))
+    let mut value: Value = sqlx::query_scalar(&format!("SELECT jsonb_build_object('id',j.id,'kind',CASE WHEN j.kind='server.console' THEN 'server.game_mode' ELSE j.kind END,'server_id',j.server_id,'state',j.state,'error',j.error,'updated_at',j.updated_at) FROM jobs j LEFT JOIN servers s ON s.id=j.server_id WHERE j.id=$3 AND (j.actor=$1 OR {RUNS_SQL}) AND (j.kind IN ('server.create','server.start','server.stop') OR j.kind='server.console' AND j.payload ? 'game_mode')"))
         .bind(account).bind(false).bind(request.id).fetch_optional(&mut *db).await?.ok_or_else(Error::missing)?;
     if !value["error"].is_null() {
         // Raw host diagnostics stay in lkjmc; the job ID finds them.

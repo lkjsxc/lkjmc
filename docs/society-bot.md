@@ -60,16 +60,23 @@ An invited player accepts the invitation first. A sleeping server wakes on joini
 - `{"type":"invite","server":"…","target":{"java_name":"…"}}` or
   `{"discord_id":"…"}` as the target: for servers with `can_invite`. The invited
   player still accepts it in lkjmc.
+- `{"type":"game_mode","server":"…","mode":"creative"}` (or `survival`, `adventure`,
+  `spectator`): the member's own game mode, on a server with both `can_invite` and
+  `here`. `here` is true for the server they are playing on now. If they left before
+  the host got to it, the job fails.
 
-Create, start and stop return `result.job_id`. Ask `job` until `state` is
-`succeeded`, `failed` or `cancelled`. Two starts differ: a server that already runs
+Create, start, stop and game mode return `result.job_id`. Ask `job` until `state` is
+`succeeded`, `failed`, `cancelled` or `delivery_unknown`. The last is only for
+`server.game_mode`: nobody knows whether the server got the command, and it is not sent
+again. `succeeded` there means that the server was given the command; Minecraft's
+answer is not read. Two starts differ: a server that already runs
 answers `result.state` `running` without a job, and one still being created or already
 starting answers with that job. Read its `kind`: after a finished create, look at
 `view` and start again if needed. A server that is stopping or under maintenance
 answers `unavailable`; try again when `view` shows it stopped. To retry, send the same `request_id` with
 the same command: it runs once. Use a new one for a new action.
 
-There is no console command. The official world and the lobby cannot be
+There is no free console command. The official world and the lobby cannot be
 controlled here, and being an lkjmc administrator adds nothing.
 
 ## Refusals
@@ -80,6 +87,8 @@ Read `error.code`; `error.message` is a message ID with parameters.
 | --- | --- |
 | `not_linked` | no link, or the account may not use lkjmc |
 | `not_your_server` | the member does not run this server |
+| `not_on_server` | the member is not playing on that server now |
+| `game_mode_unsupported` | the server runs Folia or a Minecraft older than 1.13 |
 | `no_allowance` | creating would exceed the hosting allowance |
 | `host_full` | the host has too little memory, cores or disk left now; try later |
 | `host_busy` | a backup or host maintenance is running; try again when it is over |

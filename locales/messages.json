@@ -9045,5 +9045,13 @@
   "text.nobody_can_join_this_server_choose_who_can_before_starting": {
     "source": "Nobody can join this server. Choose who can join before starting it.",
     "params": []
+  },
+  "text.you_are_not_on_that_server_now": {
+    "source": "You are not on that server now.",
+    "params": []
+  },
+  "text.the_game_mode_cannot_be_changed_from_discord_on_this_server": {
+    "source": "The game mode cannot be changed from Discord on this server.",
+    "params": []
   }
 }

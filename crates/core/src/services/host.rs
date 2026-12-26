@@ -305,6 +305,9 @@ async fn authorize(db: &mut PgConnection, job: &Value, server: &Value) -> Result
             "text.start_the_server_before_sending_a_console_command",
         ));
     }
+    if job["kind"] == "server.console" && !job["payload"]["game_mode"].is_null() {
+        crate::society::game_mode_holds(db, actor, id, &job["payload"]).await?;
+    }
     Ok(())
 }
 

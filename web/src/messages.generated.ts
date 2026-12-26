@@ -2183,6 +2183,8 @@ export interface MessageParameters {
   "text.there_is_no_room_for_another_server_now": Record<string, never>;
   "text.a_backup_is_running_try_again_when_it_is_over": Record<string, never>;
   "text.nobody_can_join_this_server_choose_who_can_before_starting": Record<string, never>;
+  "text.you_are_not_on_that_server_now": Record<string, never>;
+  "text.the_game_mode_cannot_be_changed_from_discord_on_this_server": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4368,5 +4370,7 @@ export interface MessageArguments {
   "text.there_is_no_room_for_another_server_now": [];
   "text.a_backup_is_running_try_again_when_it_is_over": [];
   "text.nobody_can_join_this_server_choose_who_can_before_starting": [];
+  "text.you_are_not_on_that_server_now": [];
+  "text.the_game_mode_cannot_be_changed_from_discord_on_this_server": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];
