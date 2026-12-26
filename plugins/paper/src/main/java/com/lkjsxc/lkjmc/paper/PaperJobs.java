@@ -318,8 +318,7 @@ public final class PaperJobs implements AutoCloseable {
                 com.lkjsxc.lkjmc.common.SystemMessage.of("text.the_home_world_is_missing")
                     .toString());
           target.getChunk().load();
-          if (!target.getBlock().isPassable()
-              || !target.clone().add(0, 1, 0).getBlock().isPassable())
+          if (!SpawnPolicy.fits(target))
             throw new IllegalArgumentException(
                 com.lkjsxc.lkjmc.common.SystemMessage.of("text.the_home_is_obstructed").toString());
           spawns.teleport(player, target);
@@ -356,8 +355,7 @@ public final class PaperJobs implements AutoCloseable {
       case "npc.sell":
         {
           Player player = actor(job);
-          ItemStack[] after =
-              InventoryTransactions.copy(player.getInventory().getStorageContents());
+          ItemStack[] after = InventoryTransactions.contents(player);
           Material material = Material.matchMaterial(payload.get("material").getAsString());
           if (material == null)
             throw new IllegalArgumentException(
@@ -373,8 +371,7 @@ public final class PaperJobs implements AutoCloseable {
           if (!payload.get("kind").getAsString().equals("items"))
             throw new IllegalStateException("Building operation must use its physical journal");
           Player player = actor(job);
-          ItemStack[] after =
-              InventoryTransactions.copy(player.getInventory().getStorageContents());
+          ItemStack[] after = InventoryTransactions.contents(player);
           JsonObject selection = payload.getAsJsonObject("selection");
           int slot =
               selection.has("slot")
@@ -425,8 +422,7 @@ public final class PaperJobs implements AutoCloseable {
       case "asset.receive":
         {
           Player player = actor(job);
-          ItemStack[] after =
-              InventoryTransactions.copy(player.getInventory().getStorageContents());
+          ItemStack[] after = InventoryTransactions.contents(player);
           for (ItemStack item :
               InventoryTransactions.decode(
                   payload.getAsJsonObject("manifest").get("items").getAsString()))
