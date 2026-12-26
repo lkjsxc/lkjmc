@@ -307,6 +307,23 @@ class GuestFiles(unittest.TestCase):
         with self.assertRaises(ValueError):
             guest.console({**request, "line": "say changed"})
 
+    def test_a_console_line_for_a_game_that_ended_is_known_unsent(self):
+        # Otherwise the job retries forever and holds back the server's stop and start.
+        request = dict(job_id=str(uuid.uuid4()), line="say hello", lease_token=str(uuid.uuid4()), authorized_at="2026-10-04T12:00:00Z")
+        with patch.dict(os.environ, {"LKJMC_GUEST_JOB": request["job_id"]}):
+            with self.assertRaises(FileNotFoundError):
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "none")
+            os.mkfifo(guest.FIFO)
+            with self.assertRaises(OSError):  # Nobody reads it.
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "none")
+            reader = os.open(guest.FIFO, os.O_RDONLY | os.O_NONBLOCK)
+            self.addCleanup(os.close, reader)
+            with patch.object(guest.os, "write", side_effect=OSError("interrupted")), self.assertRaises(OSError):
+                guest.console(request)
+            self.assertEqual(guest.failed_effect("console"), "uncertain")
+
 
 if __name__ == "__main__":
     unittest.main()

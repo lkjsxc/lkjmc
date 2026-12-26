@@ -1403,19 +1403,23 @@ def dispatch(action,request):
  else:raise ValueError('Unknown guest operation')
  return result
 
+def failed_effect(action):
+ # Only a rejected mutation before its durable prepare record can be declared effect-free.
+ # Keep bootstrap and stop interruptions for reconciliation. A console line is written only
+ # after its record: without one, a job for a game that has just ended would retry forever
+ # and hold back every later operation, even a stop.
+ if action in PASSIVE:return 'none'
+ if action in ('install','file_write','file_delete','directory_create','operator','console'):
+  try:
+   # The job UUID is recovered from an explicit environment set in main, never a path from the archive.
+   job=os.environ.get('LKJMC_GUEST_JOB')
+   if job and not receipt_path(job).exists():return 'none'
+  except Exception:pass
+ return 'uncertain'
+
 if __name__=='__main__':
  try:main()
  except Exception as error:
-  # Only a rejected mutation before its durable prepare record can be declared effect-free.
-  # Keep bootstrap, stop and arbitrary console interruptions for reconciliation.
-  effect='uncertain'
-  if sys.argv[1] in PASSIVE:effect='none'
-  if sys.argv[1] in ('install','file_write','file_delete','directory_create','operator'):
-   try:
-    # The job UUID is recovered from an explicit environment set in main, never a path from the archive.
-    job=os.environ.get('LKJMC_GUEST_JOB')
-    if job and not receipt_path(job).exists():effect='none'
-   except Exception:pass
   message=error.strerror if isinstance(error,OSError) and error.strerror else str(error)
-  print(json.dumps({'error':message,'effect':effect},ensure_ascii=False))
+  print(json.dumps({'error':message,'effect':failed_effect(sys.argv[1])},ensure_ascii=False))
   if sys.argv[1]=='run':sys.exit(1)
