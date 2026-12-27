@@ -83,6 +83,9 @@ fn host_wait_message(job: &Value, error: &anyhow::Error) -> Option<String> {
 /// What an archive may need beyond the disk it holds.
 const BACKUP_MARGIN_MIB: u64 = 1024;
 const NO_BACKUP_ROOM: &str = "text.there_is_no_room_for_this_backup_now";
+/// What an import must leave free on the system disk, which the whole host needs.
+const RESTORE_MARGIN_MIB: u64 = 4096;
+const NO_RESTORE_ROOM: &str = "text.there_is_no_room_to_restore_this_backup_now";
 
 pub struct Worker {
     pub config: Config,
@@ -373,8 +376,13 @@ impl Worker {
             .backup_room()
             .inspect_err(|error| tracing::warn!(%error, "Room for backups is unknown"))
             .ok();
+        let restore = self
+            .import_room()
+            .inspect_err(|error| tracing::warn!(%error, "Room for restores is unknown"))
+            .ok();
         Ok(json!({
             "backup_mib":backup,
+            "restore_mib":restore,
             "memory_mib":memory as u64,
             "cpu_millis":u128::from(self.config.max_tenant_cpu).saturating_sub(used.cpu) as u64 * 1000,
             "storage_mib":storage as u64,
@@ -410,6 +418,35 @@ impl Worker {
             room = room.min(pool);
         }
         Ok((room as u64).saturating_sub(BACKUP_MARGIN_MIB))
+    }
+    /// The largest archive, in MiB, that Incus can import now. It writes all of it to its own
+    /// directory first.
+    fn import_room(&self) -> Result<u64> {
+        let free = capacity::free_bytes(&self.config.import_dir)? / u128::from(MIB);
+        Ok((free as u64).saturating_sub(RESTORE_MARGIN_MIB))
+    }
+    fn import_fits(&self, archive: &std::path::Path) -> Result<bool> {
+        let size = std::fs::metadata(archive)?.len().div_ceil(MIB);
+        Ok(size <= self.import_room()?)
+    }
+    /// Ends a restore that does not fit before it reserves or writes anything. Once a binding
+    /// exists, an earlier attempt may have begun, and the job may no longer fail without effect.
+    fn decline_restore(&self, job: &Value, server: &Value) -> Result<()> {
+        let id = uid(server, "id")?;
+        if self.store.read::<Binding>("bindings", id)?.is_some() {
+            return Ok(());
+        }
+        let backup = uid(&job["payload"], "backup_id")?;
+        let archive = self.store.backups.join(format!("{backup}.tar.gz"));
+        let pool = capacity::pool_room(
+            &self.config.storage_pool_path,
+            self.config.pool_free_reserve_mib,
+        )?;
+        let disk = Resources::requested(server)?.storage;
+        if self.import_fits(&archive)? && disk <= pool * u128::from(MIB) {
+            return Ok(());
+        }
+        Err(crate::incus::GuestFailure::system(NO_RESTORE_ROOM, true).into())
     }
     /// The directory whose files count against the archive budget.
     fn archive_root(&self) -> &std::path::Path {
@@ -604,6 +641,7 @@ impl Worker {
             self.incus.verify_network().await?;
         }
         if kind == "server.restore" {
+            self.decline_restore(job, server)?;
             let binding = self.restore_binding(server).await?;
             let before = self
                 .incus
@@ -1764,6 +1802,11 @@ impl Worker {
             );
             self.incus.verify(b, existing)?;
         } else {
+            // The disk can have filled up since the first check, or since an earlier attempt.
+            ensure!(
+                self.import_fits(&archive)?,
+                capacity::WaitReason::DiskAllocation
+            );
             if saved.is_none() {
                 self.store.write("restores", b.server_id, &intent)?;
             }

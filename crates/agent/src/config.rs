@@ -20,6 +20,9 @@ pub struct Config {
     pub state_dir: PathBuf,
     /// Where backups are kept instead of beside the state, on another disk than the guests.
     pub backup_dir: Option<PathBuf>,
+    /// Where Incus writes a whole archive before it imports it, usually on the system disk.
+    #[serde(default = "incus_backups")]
+    pub import_dir: PathBuf,
     pub operations_lock: PathBuf,
     /// Root-owned deployment receipt tying runtime plans to the canonical host definition.
     pub management_manifest: Option<PathBuf>,
@@ -47,6 +50,9 @@ pub struct Config {
     pub trusted_servers: BTreeMap<Uuid, Binding>,
     #[serde(default)]
     pub development: bool,
+}
+fn incus_backups() -> PathBuf {
+    "/var/lib/incus/backups".into()
 }
 pub use crate::server_runtime::Runtime as Preset;
 #[derive(Clone, Serialize, Deserialize)]
@@ -122,6 +128,7 @@ impl Config {
             &self.forwarding_secret_file,
             &self.incus,
             &self.storage_pool_path,
+            &self.import_dir,
         ] {
             ensure!(p.is_absolute(), "Agent paths must be absolute");
         }

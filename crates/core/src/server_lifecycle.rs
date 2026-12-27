@@ -112,6 +112,12 @@ pub async fn restore(
             "text.this_exceeds_your_server_creation_allowance_ask_an_admi_34c36ec796",
         ));
     }
+    crate::hosting::restore_room_for(
+        db,
+        manifest["bytes"].as_i64(),
+        c["storage_mib"].as_i64().unwrap_or(0),
+    )
+    .await?;
     let target = Uuid::new_v4();
     let name = format!(
         "{} restore",

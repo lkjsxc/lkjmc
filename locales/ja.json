@@ -2184,5 +2184,6 @@
   "text.use_the_stop_and_start_actions_instead": "停止と起動の操作を使ってください。",
   "text.the_command_was_not_sent_send_it_again": "コマンドは送信されていません。もう一度送ってください。",
   "text.your_last_command_is_still_running": "前のコマンドを実行中です。終わるまでお待ちください。",
-  "text.there_is_no_room_for_this_backup_now": "いまは保存先の空きが足りないため、バックアップを作れませんでした。管理者に空きを増やすよう頼んでください。"
+  "text.there_is_no_room_for_this_backup_now": "いまは保存先の空きが足りないため、バックアップを作れませんでした。管理者に空きを増やすよう頼んでください。",
+  "text.there_is_no_room_to_restore_this_backup_now": "いまは空きが足りないため、このバックアップを復元できませんでした。管理者に空きを増やすよう頼んでください。"
 }

@@ -323,6 +323,7 @@ pub struct HostRoom {
     storage_mib: i64,
     /// Absent while the host cannot tell.
     backup_mib: Option<i64>,
+    restore_mib: Option<i64>,
     busy: bool,
 }
 pub async fn host_room(
@@ -331,7 +332,7 @@ pub async fn host_room(
     Json(room): Json<HostRoom>,
 ) -> Result<Json<Value>> {
     service.require("host")?;
-    sqlx::query("INSERT INTO host_room(credential,memory_mib,cpu_millis,storage_mib,busy,backup_mib) VALUES($1,$2,$3,$4,$5,$6) ON CONFLICT(credential) DO UPDATE SET memory_mib=$2,cpu_millis=$3,storage_mib=$4,busy=$5,backup_mib=$6,observed_at=now()")
-        .bind(service.id).bind(room.memory_mib).bind(room.cpu_millis).bind(room.storage_mib).bind(room.busy).bind(room.backup_mib).execute(&app.db).await?;
+    sqlx::query("INSERT INTO host_room(credential,memory_mib,cpu_millis,storage_mib,busy,backup_mib,restore_mib) VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(credential) DO UPDATE SET memory_mib=$2,cpu_millis=$3,storage_mib=$4,busy=$5,backup_mib=$6,restore_mib=$7,observed_at=now()")
+        .bind(service.id).bind(room.memory_mib).bind(room.cpu_millis).bind(room.storage_mib).bind(room.busy).bind(room.backup_mib).bind(room.restore_mib).execute(&app.db).await?;
     Ok(Json(json!({"recorded":true})))
 }

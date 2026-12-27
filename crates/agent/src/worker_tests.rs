@@ -119,7 +119,7 @@ impl Fixture {
         .unwrap();
         let config: Config = serde_json::from_value(json!({
             "core_url":origin,"core_address":null,"credential_file":token,"state_dir":root.join("state"),
-            "operations_lock":root.join("operations.lock"),"management_manifest":null,"incus":binary,
+            "import_dir":root,"operations_lock":root.join("operations.lock"),"management_manifest":null,"incus":binary,
             "tenant_project":"fixture","tenant_profile":"fixture","tenant_network":"fixture","tenant_acl":"fixture",
             "tenant_gateway":"127.0.0.1","proxy_addresses":[],"monitor_addresses":[],"storage_pool":"fixture",
             "storage_pool_path":root,"image_fingerprint":"fixture","forwarding_secret_file":token,
@@ -1061,6 +1061,61 @@ async fn restore_imports_once_recovers_lost_reply_and_refuses_original_or_unowne
             .await
             .is_err()
     );
+}
+
+#[tokio::test]
+async fn a_restore_that_does_not_fit_is_declined_before_anything_is_written() {
+    let mut f = Fixture::new().await;
+    std::fs::write(&f.worker.config.operations_lock, "").unwrap();
+    let backup = Uuid::new_v4();
+    let archive = f.worker.store.backups.join(format!("{backup}.tar.gz"));
+    let free = capacity::free_bytes(&f.root).unwrap() as u64;
+    let length = |bytes: u64| {
+        std::fs::File::create(&archive)
+            .unwrap()
+            .set_len(bytes)
+            .unwrap()
+    };
+    let job = json!({"id":Uuid::new_v4(),"kind":"server.restore","payload":{"backup_id":backup}});
+    let new = json!({"id":Uuid::new_v4(),"kind":"custom","desired":"stopped",
+        "memory_mib":128,"cpu_millis":1000,"storage_mib":1024});
+    length(MIB);
+    f.worker.decline_restore(&job, &new).unwrap();
+    let room = f.worker.room().await.unwrap()["restore_mib"]
+        .as_u64()
+        .unwrap();
+    assert!(room > 0 && room < free / MIB, "{room}");
+    // The archive would fit, but not beside what the system disk must keep free.
+    // Then the archive fits, but the guest pool would go below its reserve.
+    for (bytes, reserve) in [(free - 1024 * MIB, 0), (MIB, free / MIB)] {
+        length(bytes);
+        f.worker.config.pool_free_reserve_mib = reserve;
+        let error = f.worker.decline_restore(&job, &new).unwrap_err();
+        let failure = error.downcast_ref::<crate::incus::GuestFailure>().unwrap();
+        assert!(failure.no_effect && failure.message.contains(NO_RESTORE_ROOM));
+    }
+    assert!(!f.calls().contains("[\"import\""));
+    // After an earlier attempt nothing proves that there was no effect: the job goes on.
+    f.worker.decline_restore(&job, &f.server).unwrap();
+    // An unknown directory is never taken for room.
+    f.worker.config.pool_free_reserve_mib = 0;
+    f.worker.config.import_dir = f.root.join("missing");
+    assert!(f.worker.decline_restore(&job, &new).is_err());
+    assert!(f.worker.room().await.unwrap()["restore_mib"].is_null());
+}
+
+#[tokio::test]
+async fn a_disk_that_filled_up_since_the_check_stops_the_import() {
+    let mut f = Fixture::new().await;
+    let (job, backup, _) = f.snapshot(Some("verified"));
+    f.worker.config.import_dir = f.root.join("missing");
+    assert!(
+        f.worker
+            .restore(&job, &f.binding, &f.server, &backup)
+            .await
+            .is_err()
+    );
+    assert!(!f.calls().contains("[\"import\""));
 }
 
 #[test]

@@ -2184,5 +2184,6 @@
   "text.use_the_stop_and_start_actions_instead": "Use the stop and start actions for this.",
   "text.the_command_was_not_sent_send_it_again": "The command was not sent. Send it again.",
   "text.your_last_command_is_still_running": "Your last command is still running. Wait for it to finish.",
-  "text.there_is_no_room_for_this_backup_now": "There is not enough space to back up this server right now, so no backup was made. Ask an administrator to make room."
+  "text.there_is_no_room_for_this_backup_now": "There is not enough space to back up this server right now, so no backup was made. Ask an administrator to make room.",
+  "text.there_is_no_room_to_restore_this_backup_now": "There is not enough space to restore this backup right now, so nothing was restored. Ask an administrator to make room."
 }

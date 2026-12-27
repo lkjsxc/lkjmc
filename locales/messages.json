@@ -9061,5 +9061,9 @@
   "text.there_is_no_room_for_this_backup_now": {
     "source": "There is not enough space to back up this server right now, so no backup was made. Ask an administrator to make room.",
     "params": []
+  },
+  "text.there_is_no_room_to_restore_this_backup_now": {
+    "source": "There is not enough space to restore this backup right now, so nothing was restored. Ask an administrator to make room.",
+    "params": []
   }
 }

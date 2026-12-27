@@ -910,7 +910,7 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
         .fetch_one(&app.db)
         .await
         .unwrap();
-    let manifest = json!({"effect":"committed","verified":true,"server_id":source,"backup_id":backup,"sha256":"a".repeat(64),"configuration":config});
+    let manifest = json!({"effect":"committed","verified":true,"server_id":source,"backup_id":backup,"sha256":"a".repeat(64),"bytes":3*1048576+1,"configuration":config});
     sqlx::query(
         "INSERT INTO backups(id,server_id,kind,state,manifest) VALUES($1,$2,'server','ready',$3)",
     )
@@ -920,6 +920,31 @@ async fn restore_creates_private_new_server_from_snapshot_metadata_even_after_so
     .execute(&app.db)
     .await
     .unwrap();
+    let host = host_token(&app).await;
+    let disk = manifest["configuration"]["storage_mib"].as_i64().unwrap();
+    // One MiB short on the system disk, then one MiB short in the guest pool.
+    for (restore, storage) in [(3, disk), (4, disk - 1)] {
+        let room = json!({"memory_mib":65536,"cpu_millis":8000,"storage_mib":storage,"restore_mib":restore,"busy":false});
+        let (status, _) = host_http(&app, &host, "/internal/v1/host-room", room).await;
+        assert_eq!(status, StatusCode::OK);
+        let request = json!({"request_id":Uuid::new_v4(),"command":Command::ServerRestore { id: source, backup }});
+        let (status, body) = http(&app, &owner, "POST", "/api/v1/commands", request, true).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(
+            body.to_string()
+                .contains("text.there_is_no_room_to_restore_this_backup_now"),
+            "{body}"
+        );
+    }
+    let made: (i64, i64) =
+        sqlx::query_as("SELECT (SELECT count(*) FROM servers WHERE restored_from_backup IS NOT NULL),(SELECT count(*) FROM jobs)")
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(made, (0, 0));
+    // Exactly enough room: the restores below are queued.
+    let room = json!({"memory_mib":65536,"cpu_millis":8000,"storage_mib":disk,"restore_mib":4,"busy":false});
+    host_http(&app, &host, "/internal/v1/host-room", room).await;
     assert!(
         commands::execute(
             &app,
