@@ -106,6 +106,8 @@ def build(output, ambassador=False):
             raise ValueError('Invalid release input: ' + name)
         files[name] = (source, mode)
 
+    for name in ['LICENSE', 'NOTICE']:
+        add(name, ROOT / name)
     for name in ['lkjmc-core', 'lkjmc-agent', 'lkjmc-direct']:
         add('bin/' + name, ROOT / 'target/release' / name, 0o755)
     add('plugins/shared/lkjmc-paper.jar', ROOT / 'plugins/paper/build/libs/lkjmc-paper.jar')
