@@ -27,7 +27,31 @@ pub async fn projection(State(app): State<App>, service: Service) -> Result<Json
         .await?;
     }
     if service.role == "official" {
-        result["claims"]=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(to_jsonb(c)||jsonb_build_object('native_uuid',(SELECT native_uuid FROM profiles WHERE account_id=c.owner AND status='active'),'members',(SELECT coalesce(jsonb_agg(jsonb_build_object('account_id',m.account_id,'native_uuid',p.native_uuid,'can_build',m.can_build OR m.can_administer OR m.account_id=t.leader)),'[]') FROM team_members m JOIN teams t ON t.id=m.team_id LEFT JOIN profiles p ON p.account_id=m.account_id AND p.status='active' WHERE m.team_id=c.owner))),'[]') FROM claims c JOIN worlds w ON w.id=c.world_id WHERE w.server_id=$1 AND c.state<>'released'").bind(service.server_id).fetch_one(&app.db).await?;
+        // Materialize the per-owner lookup so the join cannot repeat it for each claim.
+        result["claims"] = sqlx::query_scalar::<_, Value>(
+            "WITH scoped_claims AS (
+                 SELECT c.* FROM claims c JOIN worlds w ON w.id=c.world_id
+                 WHERE w.server_id=$1 AND c.state<>'released'
+             ), owner_members AS MATERIALIZED (
+                 SELECT o.owner, (
+                     SELECT jsonb_agg(jsonb_build_object(
+                         'account_id',m.account_id,'native_uuid',p.native_uuid,
+                         'can_build',m.can_build OR m.can_administer OR m.account_id=t.leader))
+                     FROM team_members m
+                     LEFT JOIN profiles p ON p.account_id=m.account_id AND p.status='active'
+                     WHERE m.team_id=o.owner
+                 ) AS members
+                 FROM (SELECT DISTINCT owner FROM scoped_claims) o
+                 JOIN teams t ON t.id=o.owner
+             )
+             SELECT coalesce(jsonb_agg(to_jsonb(c)||jsonb_build_object(
+                 'native_uuid',(SELECT native_uuid FROM profiles WHERE account_id=c.owner AND status='active'),
+                 'members',coalesce(om.members,'[]'))),'[]')
+             FROM scoped_claims c LEFT JOIN owner_members om ON om.owner=c.owner",
+        )
+        .bind(service.server_id)
+        .fetch_one(&app.db)
+        .await?;
         result["assets"]=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(to_jsonb(a)),'[]') FROM assets a JOIN jobs j ON j.id=a.job_id WHERE j.server_id=$1 AND (a.state IN ('capturing','placing','quarantined') OR a.locked_claim_id IS NOT NULL)")
             .bind(service.server_id).fetch_one(&app.db).await?;
         result["native_owners"]=sqlx::query_scalar::<_,Value>("SELECT coalesce(jsonb_agg(jsonb_build_object('native_uuid',p.native_uuid,'account_id',p.account_id,'status',p.status)),'[]') FROM profiles p WHERE native_uuid IS NOT NULL").fetch_one(&app.db).await?;
