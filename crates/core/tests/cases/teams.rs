@@ -992,3 +992,76 @@ async fn multi_team_account_link_unions_memberships_permissions_rooms_and_retain
         "moderator"
     );
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn official_claims_share_members_by_owner(pool: PgPool) {
+    use lkjmc_core::services::{Service, projection};
+
+    let app = app(pool);
+    let (server, world) = official(&app).await;
+    let leader = account(&app, "Leader", false).await;
+    let admin = account(&app, "Admin", false).await;
+    let visitor = account(&app, "Visitor", false).await;
+    let (team, _) = multi_team_create(&app, &leader, "Shared land").await;
+    multi_team_join(&app, &leader, &admin, team).await;
+    multi_team_join(&app, &leader, &visitor, team).await;
+    sqlx::query(
+        "UPDATE team_members SET can_build=false, can_administer=(account_id=$1) WHERE team_id=$2",
+    )
+    .bind(admin.id)
+    .bind(team)
+    .execute(&app.db)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE profiles SET native_uuid=account_id, status=CASE WHEN account_id=$1 THEN 'archived' ELSE 'active' END WHERE account_id IN ($1,$2,$3)")
+        .bind(visitor.id).bind(leader.id).bind(admin.id).execute(&app.db).await.unwrap();
+
+    let elsewhere = custom_server(&app, leader.id).await;
+    sqlx::query("INSERT INTO worlds(id,server_id,name,kind) VALUES($1,$1,'other','nether')")
+        .bind(elsewhere)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO claims(id,owner,world_id,name,min_x,min_z,max_x,max_z,state) VALUES
+         (gen_random_uuid(),$1,$2,'first',1,0,1,0,'active'),
+         (gen_random_uuid(),$1,$2,'second',2,0,2,0,'pending'),
+         (gen_random_uuid(),$3,$2,'personal',3,0,3,0,'active'),
+         (gen_random_uuid(),$1,$2,'released',4,0,4,0,'released'),
+         (gen_random_uuid(),$1,$4,'other',5,0,5,0,'active')",
+    )
+    .bind(team)
+    .bind(world)
+    .bind(leader.id)
+    .bind(elsewhere)
+    .execute(&app.db)
+    .await
+    .unwrap();
+
+    let service = Service {
+        id: Uuid::new_v4(),
+        role: "official".into(),
+        server_id: Some(server),
+    };
+    let view = projection(axum::extract::State(app), service)
+        .await
+        .unwrap()
+        .0;
+    let claims = view["claims"].as_array().unwrap();
+    assert_eq!(claims.len(), 3);
+    let claim = |name: &str| claims.iter().find(|c| c["name"] == name).unwrap();
+    assert_eq!(claim("personal")["native_uuid"], json!(leader.id));
+    assert_eq!(claim("personal")["members"], json!([]));
+    assert_eq!(claim("first")["members"], claim("second")["members"]);
+    let members = claim("first")["members"].as_array().unwrap();
+    assert_eq!(members.len(), 3);
+    for (account, native, build) in [
+        (leader.id, Some(leader.id), true),
+        (admin.id, Some(admin.id), true),
+        (visitor.id, None, false),
+    ] {
+        assert!(
+            members.contains(&json!({"account_id":account,"native_uuid":native,"can_build":build}))
+        );
+    }
+}
