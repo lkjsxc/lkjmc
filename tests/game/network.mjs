@@ -113,6 +113,9 @@ function connect(name, port = 25693) {
     bot,
     messages: [],
     positions: [],
+    // Where the player last stood in each world, including being pushed after arrival.
+    stood: new Map(),
+    placed: false,
     world: null,
     ended: false,
     tabEntries: new Map(),
@@ -132,10 +135,19 @@ function connect(name, port = 25693) {
     for (const uuid of packet.players) c.tabEntries.delete(uuid);
   });
   for (const packet of ["login", "respawn"])
-    bot._client.on(packet, (p) => (c.world = p.worldState.name));
-  bot._client.on("position", (p) =>
-    c.positions.push({ world: c.world, x: p.x, y: p.y, z: p.z }),
-  );
+    bot._client.on(packet, (p) => {
+      c.world = p.worldState.name;
+      c.placed = false;
+    });
+  bot._client.on("position", (p) => {
+    c.positions.push({ world: c.world, x: p.x, y: p.y, z: p.z });
+    c.stood.set(c.world, { x: p.x, y: p.y, z: p.z });
+    c.placed = true;
+  });
+  bot.on("move", () => {
+    const { x, y, z } = bot.entity.position;
+    if (c.placed) c.stood.set(c.world, { x, y, z });
+  });
   bot.on("messagestr", (m) => c.messages.push(m));
   bot.on("end", () => (c.ended = true));
   bot.on("kicked", (reason) => (c.kicked = reason));
@@ -331,11 +343,13 @@ try {
     "PASS SMP departure is saved and confirmed by actual lobby arrival",
   );
   const beforeReturn = a.positions.length;
+  // Water or a mob can move an idle player away from the arrival point before the departure.
+  const left = a.stood.get("minecraft:living");
   await move(a, ids.official);
   const returned = await living(a, beforeReturn, "SMP return");
   assert(
-    Math.hypot(returned.x - first.x, returned.z - first.z) < 2,
-    "SMP return " + JSON.stringify({ first, returned }),
+    Math.hypot(returned.x - left.x, returned.z - left.z) < 2,
+    "SMP return " + JSON.stringify({ first, left, returned }),
   );
   console.log("PASS SMP reentry retains its last position");
   await teamMenuChecks(a, { until, session, submit, api, fixtureSql });
