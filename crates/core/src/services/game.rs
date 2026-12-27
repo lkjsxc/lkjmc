@@ -667,7 +667,10 @@ pub async fn game_event(
         .bind(&participants)
         .fetch_all(&mut *tx)
         .await?;
-    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_session_history h JOIN profiles p ON p.id=h.profile_id WHERE h.account_id=$1 AND h.server_id=$2 AND h.session_id=$3 AND $4 BETWEEN h.started_at-interval '5 seconds' AND h.last_seen_at+interval '45 seconds' AND $4<=now()+interval '5 seconds' AND p.account_id=$1 AND p.status IN ('active','moving'))")
+    // History starts at the proxy's first heartbeat from this server, not at the
+    // arrival itself. The proxy keeps a player for at most 30 seconds without a
+    // heartbeat, so honest events can be that much older than the history.
+    let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_session_history h JOIN profiles p ON p.id=h.profile_id WHERE h.account_id=$1 AND h.server_id=$2 AND h.session_id=$3 AND $4 BETWEEN h.started_at-interval '30 seconds' AND h.last_seen_at+interval '45 seconds' AND $4<=now()+interval '5 seconds' AND p.account_id=$1 AND p.status IN ('active','moving'))")
         .bind(request.account_id).bind(service.server_id).bind(request.session_id).bind(request.occurred_at).fetch_one(&mut *tx).await?;
     if !exists {
         return Err(Error::forbidden());

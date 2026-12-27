@@ -1395,6 +1395,49 @@ async fn official_event_replay_is_bound_to_verified_server_session(pool: PgPool)
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn official_event_may_precede_the_first_heartbeat_by_the_proxy_grace(pool: PgPool) {
+    let app = app(pool);
+    let (server, _) = official(&app).await;
+    let native = Uuid::new_v4();
+    let session = Uuid::new_v4();
+    let (status,connected)=internal(&app,"proxy",None,"/internal/v1/game/connect",json!({"issuer":"java","subject":native,"native_uuid":native,"session_id":session,"display_name":"early walker"})).await;
+    assert_eq!(status, StatusCode::OK, "{connected}");
+    let account = id(&connected, "account_id");
+    let (status, body) = internal(
+        &app,
+        "proxy",
+        None,
+        "/internal/v1/game/heartbeat",
+        json!({"account_id":account,"session_id":session,"server_id":server}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let started: chrono::DateTime<chrono::Utc> = sqlx::query_scalar(
+        "SELECT started_at FROM game_session_history WHERE session_id=$1 AND server_id=$2",
+    )
+    .bind(session)
+    .bind(server)
+    .fetch_one(&app.db)
+    .await
+    .unwrap();
+    for (seconds, expected) in [
+        (8, StatusCode::OK),
+        (29, StatusCode::OK),
+        (31, StatusCode::FORBIDDEN),
+    ] {
+        let (status, body) = internal(
+            &app,
+            "official",
+            Some(server),
+            "/internal/v1/game/event",
+            json!({"id":Uuid::new_v4(),"account_id":account,"session_id":session,"occurred_at":started-chrono::Duration::seconds(seconds),"kind":"walk.distance","payload":{"amount":10}}),
+        )
+        .await;
+        assert_eq!(status, expected, "{seconds} s early: {body}");
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn disconnect_and_reconnect_preserve_only_the_existing_combat_window(pool: PgPool) {
     let app = app(pool);
     let (server, _) = official(&app).await;
