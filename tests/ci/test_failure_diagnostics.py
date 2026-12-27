@@ -208,6 +208,17 @@ class FailureDiagnostics(unittest.TestCase):
         for value in [secret, "unknown-state-header", "excluded earlier stage output"]:
             self.assertNotIn(value, encoded)
 
+    def test_rust_failure_names_the_failed_test_without_the_database_password(self):
+        # CI run 216 failed at rust-and-postgres and exported no file at all.
+        self.acceptance()
+        path = ".local/ci/private/rust-and-postgres.log"
+        self.put(path, "test passing ... ok\n" * 4000 + "postgres://ci:fixture-password@127.0.0.1/ci\n" +
+                 "failures:\n    worker::a_failed_test\n")
+        report = DIAGNOSTICS.collect(self.root, COMMIT, {})
+        self.assertEqual([entry["path"] for entry in report["files"]], [path])
+        self.assertIn("worker::a_failed_test", report["files"][0]["tail"])
+        self.assertNotIn("fixture-password", report["files"][0]["tail"])
+
     def test_symlink_file_and_directory_and_hardlink_cannot_escape_workspace(self):
         outside = self.root.parent / (self.root.name + "-outside-secret")
         outside.write_text("must-not-be-exported")
