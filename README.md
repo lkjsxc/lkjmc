@@ -54,3 +54,9 @@ Official automatic backups default to 18:00 UTC (03:00 in Japan). They retain
 seven daily and four weekly successful backups; manual and pinned backups are
 not automatically pruned. Development mode disables automatic backups.
 `LKJMC_AUTOMATIC_BACKUPS=false` disables scheduling explicitly.
+
+## License
+
+lkjmc is licensed under [Apache-2.0](LICENSE). Its original creator is lkjsxc: keep [NOTICE](NOTICE)
+in anything you distribute. Every release archive contains both files. `worlds/exhibits` and
+`tests/vendor/pyyaml` keep their own MIT licenses.
