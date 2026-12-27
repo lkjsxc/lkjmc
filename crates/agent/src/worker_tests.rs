@@ -915,6 +915,9 @@ async fn a_backup_without_room_fails_before_the_server_is_touched() {
         }
     }
     // An earlier attempt had stopped the server and made the snapshot: both are undone.
+    // Starting it again needs the pool reserve, so only the archives are short here.
+    f.worker.config.max_archive_mib = 2048;
+    f.worker.config.pool_free_reserve_mib = 0;
     let checkpoint = f.worker.store.backup_receipt(backup);
     std::fs::write(&checkpoint, r#"{"resume":true}"#).unwrap();
     let snapshots = f.root.join("snapshots.json");
@@ -946,6 +949,7 @@ async fn backups_go_to_their_own_directory_only_while_it_is_there() {
     let backups = f.root.join("other-disk");
     f.worker.config.backup_dir = Some(backups.clone());
     f.worker.store.backups = backups.clone();
+    std::fs::write(&f.worker.config.operations_lock, "").unwrap();
     assert_eq!(f.worker.room().await.unwrap()["backup_mib"], 0);
     let backup = Uuid::new_v4();
     let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}});
@@ -956,7 +960,8 @@ async fn backups_go_to_their_own_directory_only_while_it_is_there() {
     assert_eq!(f.worker.backup_room().unwrap(), 0);
     std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o700)).unwrap();
     // Files beside the state no longer count against the archives.
-    std::fs::File::create(f.worker.store.root.join("downloads/large"))
+    let large = f.worker.store.root.join("downloads/large");
+    std::fs::File::create(&large)
         .unwrap()
         .set_len(4096 * MIB)
         .unwrap();
@@ -970,6 +975,8 @@ async fn backups_go_to_their_own_directory_only_while_it_is_there() {
     assert_eq!(std::fs::read(archive).unwrap(), b"exported archive");
     let beside = std::fs::read_dir(f.worker.store.root.join("backups")).unwrap();
     assert_eq!(beside.count(), 1, "only the receipt");
+    // They do count when a server starts.
+    std::fs::remove_file(large).unwrap();
     // The disk goes away after a later backup has stopped the server: it is started again.
     let later = Uuid::new_v4();
     let receipt = f.worker.store.backup_receipt(later);
