@@ -10,10 +10,13 @@ use uuid::Uuid;
 
 pub struct Store {
     pub root: PathBuf,
+    /// Archives and database dumps. Their receipts stay beside the state, so that an absent
+    /// disk cannot hide that a backup has stopped a server.
+    pub backups: PathBuf,
     _lock: File,
 }
 impl Store {
-    pub fn open(root: &Path) -> Result<Self> {
+    pub fn open(root: &Path, backups: Option<&Path>) -> Result<Self> {
         std::fs::create_dir_all(root)?;
         ensure!(
             !std::fs::symlink_metadata(root)?.file_type().is_symlink(),
@@ -62,8 +65,13 @@ impl Store {
         File::open(root)?.sync_all()?;
         Ok(Self {
             root: root.into(),
+            // Not created here: on an absent disk this would fill the one below it.
+            backups: backups.map_or_else(|| root.join("backups"), Into::into),
             _lock: lock,
         })
+    }
+    pub fn backup_receipt(&self, id: Uuid) -> PathBuf {
+        self.root.join("backups").join(format!("{id}.json"))
     }
     pub fn read<T: DeserializeOwned>(&self, group: &str, id: Uuid) -> Result<Option<T>> {
         let path = self.root.join(group).join(format!("{id}.json"));

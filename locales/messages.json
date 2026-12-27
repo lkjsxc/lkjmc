@@ -9057,5 +9057,9 @@
   "text.your_last_command_is_still_running": {
     "source": "Your last command is still running. Wait for it to finish.",
     "params": []
+  },
+  "text.there_is_no_room_for_this_backup_now": {
+    "source": "There is not enough space to back up this server right now, so no backup was made. Ask an administrator to make room.",
+    "params": []
   }
 }

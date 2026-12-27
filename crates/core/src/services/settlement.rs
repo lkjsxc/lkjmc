@@ -419,7 +419,8 @@ pub(super) async fn failure(
 ) -> Result<()> {
     match kind {
         "server.delete" => {
-            sqlx::query("UPDATE servers SET delete_job_id=NULL WHERE id=$1 AND delete_job_id=$2 AND deleted_at IS NULL").bind(server).bind(id).execute(&mut *db).await?;
+            // Refused before the host stopped it: the server simply keeps running.
+            sqlx::query("UPDATE servers SET delete_job_id=NULL,desired=CASE WHEN observed='running' THEN 'running' ELSE desired END WHERE id=$1 AND delete_job_id=$2 AND deleted_at IS NULL").bind(server).bind(id).execute(&mut *db).await?;
             if payload["skip_backup"] != true {
                 sqlx::query("UPDATE backups SET state='failed' WHERE id=$1 AND state='queued'")
                     .bind(uuid(payload, "backup_id")?)

@@ -165,6 +165,7 @@ pub(crate) struct Room {
     memory_mib: i64,
     cpu_millis: i64,
     storage_mib: i64,
+    backup_mib: Option<i64>,
     busy: bool,
 }
 impl Room {
@@ -182,7 +183,7 @@ impl Room {
 /// whose room it would miss: the request is then queued, and the host decides. Creating a server
 /// and opening its files run its guest for a while, and so does a start that failed.
 pub(crate) async fn room(db: &mut PgConnection) -> Result<Option<Room>> {
-    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND updated_at>observed_at AND (kind IN ('server.stop','server.delete') OR state IN ('succeeded','failed') AND kind IN ('server.create','server.inspection','server.import','server.install','server.file.write','server.file.delete','server.directory.create','server.operator') OR state='failed' AND kind='server.start')) ORDER BY observed_at DESC LIMIT 1")
+    Ok(sqlx::query_as("SELECT memory_mib,cpu_millis,storage_mib,backup_mib,busy OR EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND kind IN ('server.backup','official.backup') AND state='leased' AND lease_until>now()) AS busy FROM host_room WHERE observed_at>now()-interval '2 minutes' AND NOT EXISTS(SELECT 1 FROM jobs WHERE worker='host' AND updated_at>observed_at AND (kind IN ('server.stop','server.delete') OR state IN ('succeeded','failed') AND kind IN ('server.create','server.inspection','server.import','server.install','server.file.write','server.file.delete','server.directory.create','server.operator') OR state='failed' AND kind='server.start')) ORDER BY observed_at DESC LIMIT 1")
         .fetch_optional(db).await?)
 }
 async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) -> Result<()> {
@@ -199,6 +200,19 @@ async fn room_for(db: &mut PgConnection, memory: i64, cpu: i64, storage: i64) ->
                 "text.there_is_no_room_for_another_server_now"
             })
         }),
+    }
+}
+/// Declines a backup that the host has no room for, before anything is queued or stopped.
+pub(crate) async fn backup_room_for(db: &mut PgConnection, server: Uuid) -> Result<()> {
+    let storage: i64 = sqlx::query_scalar("SELECT storage_mib::bigint FROM servers WHERE id=$1")
+        .bind(server)
+        .fetch_one(&mut *db)
+        .await?;
+    match room(db).await?.and_then(|r| r.backup_mib) {
+        Some(room) if storage > room => {
+            Err(Error::conflict("text.there_is_no_room_for_this_backup_now"))
+        }
+        _ => Ok(()),
     }
 }
 /// Running games and admitted file guests share the same owner resource allowance.
@@ -667,6 +681,7 @@ pub async fn command(
                     "text.use_an_official_backup_to_save_official_server_data",
                 ));
             }
+            backup_room_for(db, *id).await?;
             let backup = Uuid::new_v4();
             sqlx::query(
                 "INSERT INTO backups(id,server_id,kind,state) VALUES($1,$2,'server','queued')",
@@ -693,6 +708,7 @@ pub async fn command(
                 return Err(Error::forbidden());
             }
             let server = crate::world::official_server(db).await?;
+            backup_room_for(db, server).await?;
             crate::services::queue_official_backup(db, me, server, None).await
         }
         BackupPin { id, pinned } => {

@@ -49,6 +49,7 @@ pub async fn delete(db: &mut PgConnection, actor: &Actor, command: &Command) -> 
     let backup = if *skip_backup {
         None
     } else {
+        crate::hosting::backup_room_for(db, *id).await?;
         Some(Uuid::new_v4())
     };
     if let Some(backup) = backup {

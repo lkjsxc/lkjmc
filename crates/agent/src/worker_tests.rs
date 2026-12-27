@@ -195,11 +195,7 @@ impl Fixture {
         let backup = Uuid::new_v4();
         let bytes = b"fixture archive";
         std::fs::write(
-            self.worker
-                .store
-                .root
-                .join("backups")
-                .join(format!("{backup}.tar.gz")),
+            self.worker.store.backups.join(format!("{backup}.tar.gz")),
             bytes,
         )
         .unwrap();
@@ -814,11 +810,7 @@ async fn deletion_takes_final_backup_and_recovers_lost_delete_reply_without_a_gu
         f.server["capabilities"] = json!({"proxy_join":true,"vanilla_client":true,"bedrock":false,"direct_address":"old.example:25565"});
         let job = json!({"id":job_id,"payload":{"skip_backup":skip,"backup_id":if skip {Value::Null} else {json!(backup)}}});
         std::fs::write(
-            f.worker
-                .store
-                .root
-                .join("backups")
-                .join(format!("{backup}.tar.gz")),
+            f.worker.store.backups.join(format!("{backup}.tar.gz")),
             b"final backup bytes",
         )
         .unwrap();
@@ -875,7 +867,7 @@ async fn backup_finishes_and_stops_the_vm_when_the_game_cannot_start_again() {
     f.projection.lock().unwrap()["servers"][0]["desired"] = json!("running");
     std::fs::write(f.root.join("exits-after-start"), b"").unwrap();
     let backup = Uuid::new_v4();
-    let archives = f.worker.store.root.join("backups");
+    let archives = &f.worker.store.backups;
     std::fs::write(archives.join(format!("{backup}.tar.gz")), b"backup bytes").unwrap();
     let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}});
     let result = f
@@ -890,6 +882,123 @@ async fn backup_finishes_and_stops_the_vm_when_the_game_cannot_start_again() {
     let instance: Value =
         serde_json::from_slice(&std::fs::read(f.root.join("instance.json")).unwrap()).unwrap();
     assert_eq!(instance["status"], "Stopped");
+}
+
+#[tokio::test]
+async fn a_backup_without_room_fails_before_the_server_is_touched() {
+    let mut f = Fixture::new().await;
+    f.server["desired"] = json!("running");
+    f.server["backup_limit_mib"] = json!(1024);
+    f.projection.lock().unwrap()["servers"][0]["desired"] = json!("running");
+    let backup = Uuid::new_v4();
+    let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}});
+    // Each limit alone leaves too little for the 1024 MiB disk and its margin.
+    for (archives, reserve) in [(2048, 0), (4096, u64::MAX / MIB)] {
+        f.worker.config.max_archive_mib = archives;
+        f.worker.config.pool_free_reserve_mib = reserve;
+        let error = f
+            .worker
+            .backup(&job, &f.binding, &f.server)
+            .await
+            .unwrap_err();
+        let failure = error.downcast_ref::<crate::incus::GuestFailure>().unwrap();
+        assert!(failure.no_effect && failure.message.contains(NO_BACKUP_ROOM));
+        assert!(
+            !f.worker
+                .store
+                .backups
+                .join(format!("{backup}.json"))
+                .exists()
+        );
+        for effect in ["[\"stop\"", "\"create\"", "[\"export\"", "[\"start\""] {
+            assert!(!f.calls().contains(effect), "{effect}: {}", f.calls());
+        }
+    }
+    // An earlier attempt had stopped the server and made the snapshot: both are undone.
+    let checkpoint = f.worker.store.backup_receipt(backup);
+    std::fs::write(&checkpoint, r#"{"resume":true}"#).unwrap();
+    let snapshots = f.root.join("snapshots.json");
+    std::fs::write(
+        &snapshots,
+        json!(["b-other", format!("b-{backup}")]).to_string(),
+    )
+    .unwrap();
+    std::fs::write(f.root.join("exits-after-start"), b"").unwrap();
+    let error = f
+        .worker
+        .backup(&job, &f.binding, &f.server)
+        .await
+        .unwrap_err();
+    assert!(error.is::<crate::incus::GuestFailure>(), "{error:#}");
+    assert_eq!(
+        std::fs::read_to_string(&snapshots).unwrap(),
+        r#"["b-other"]"#
+    );
+    assert!(f.calls().contains("[\"start\""));
+    assert!(!checkpoint.exists());
+}
+
+#[tokio::test]
+async fn backups_go_to_their_own_directory_only_while_it_is_there() {
+    let mut f = Fixture::new().await;
+    f.server["backup_limit_mib"] = json!(1024);
+    f.worker.config.max_archive_mib = 4096;
+    let backups = f.root.join("other-disk");
+    f.worker.config.backup_dir = Some(backups.clone());
+    f.worker.store.backups = backups.clone();
+    assert_eq!(f.worker.room().await.unwrap()["backup_mib"], 0);
+    let backup = Uuid::new_v4();
+    let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":backup}});
+    assert!(f.worker.backup(&job, &f.binding, &f.server).await.is_err());
+    assert!(!backups.exists());
+    std::fs::create_dir(&backups).unwrap();
+    std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(f.worker.backup_room().unwrap(), 0);
+    std::fs::set_permissions(&backups, std::fs::Permissions::from_mode(0o700)).unwrap();
+    // Files beside the state no longer count against the archives.
+    std::fs::File::create(f.worker.store.root.join("downloads/large"))
+        .unwrap()
+        .set_len(4096 * MIB)
+        .unwrap();
+    let room = f.worker.room().await.unwrap()["backup_mib"]
+        .as_u64()
+        .unwrap();
+    assert!((1024..=3072).contains(&room), "{room}");
+    let result = f.worker.backup(&job, &f.binding, &f.server).await.unwrap();
+    assert_eq!(result["verified"], true);
+    let archive = backups.join(format!("{backup}.tar.gz"));
+    assert_eq!(std::fs::read(archive).unwrap(), b"exported archive");
+    let beside = std::fs::read_dir(f.worker.store.root.join("backups")).unwrap();
+    assert_eq!(beside.count(), 1, "only the receipt");
+    // The disk goes away after a later backup has stopped the server: it is started again.
+    let later = Uuid::new_v4();
+    let receipt = f.worker.store.backup_receipt(later);
+    std::fs::write(&receipt, r#"{"resume":true}"#).unwrap();
+    std::fs::remove_dir_all(&backups).unwrap();
+    f.projection.lock().unwrap()["servers"][0]["desired"] = json!("running");
+    std::fs::write(f.root.join("exits-after-start"), b"").unwrap();
+    let job = json!({"id":Uuid::new_v4(),"payload":{"backup_id":later}});
+    assert!(f.worker.backup(&job, &f.binding, &f.server).await.is_err());
+    assert!(f.calls().contains("[\"start\""));
+    assert!(!receipt.exists());
+}
+
+#[tokio::test]
+async fn a_deletion_whose_backup_has_no_room_leaves_the_server_running() {
+    let mut f = Fixture::new().await;
+    let job_id = Uuid::new_v4();
+    f.server["delete_job_id"] = json!(job_id);
+    f.server["backup_limit_mib"] = json!(1024);
+    f.worker.incus.power(&f.binding, true).await.unwrap();
+    let job = json!({"id":job_id,"payload":{"skip_backup":false,"backup_id":Uuid::new_v4()}});
+    let error = f
+        .worker
+        .delete_server(&job, &f.server, json!({}))
+        .await
+        .unwrap_err();
+    assert!(error.is::<crate::incus::GuestFailure>(), "{error:#}");
+    assert!(!f.calls().contains("[\"stop\""));
+    assert!(!f.root.join("deleted").exists());
 }
 
 #[tokio::test]

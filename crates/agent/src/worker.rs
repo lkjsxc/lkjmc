@@ -80,6 +80,10 @@ fn host_wait_message(job: &Value, error: &anyhow::Error) -> Option<String> {
     Some(json!({"id":format!("hosting.wait.{operation}.{reason}"),"params":params}).to_string())
 }
 
+/// What an archive may need beyond the disk it holds.
+const BACKUP_MARGIN_MIB: u64 = 1024;
+const NO_BACKUP_ROOM: &str = "text.there_is_no_room_for_this_backup_now";
+
 pub struct Worker {
     pub config: Config,
     pub client: Client,
@@ -115,7 +119,7 @@ impl Worker {
             &config.credential_file,
             config.core_address,
         )?;
-        let store = Store::open(&config.state_dir)?;
+        let store = Store::open(&config.state_dir, config.backup_dir.as_deref())?;
         let incus = Incus {
             config: config.clone(),
         };
@@ -365,12 +369,121 @@ impl Worker {
         let ours = self.operating.load(Ordering::Acquire);
         let held = crate::management::operations_held(&self.config.operations_lock)?;
         let ours = ours || self.operating.load(Ordering::Acquire);
+        let backup = self
+            .backup_room()
+            .inspect_err(|error| tracing::warn!(%error, "Room for backups is unknown"))
+            .ok();
         Ok(json!({
+            "backup_mib":backup,
             "memory_mib":memory as u64,
             "cpu_millis":u128::from(self.config.max_tenant_cpu).saturating_sub(used.cpu) as u64 * 1000,
             "storage_mib":storage as u64,
             "busy":held && !ours,
         }))
+    }
+    /// The largest disk, in MiB, that can be backed up now. An archive can grow as large as the
+    /// disk; the guest pool only holds the snapshot and must still have its reserve.
+    fn backup_room(&self) -> Result<u64> {
+        let backups = &self.store.backups;
+        let separate = self.config.backup_dir.is_some();
+        if !std::fs::symlink_metadata(backups)
+            .is_ok_and(|i| i.is_dir() && (!separate || i.mode() & 0o077 == 0))
+        {
+            tracing::warn!("The backup directory is missing or not private");
+            return Ok(0);
+        }
+        let pool = capacity::pool_room(
+            &self.config.storage_pool_path,
+            self.config.pool_free_reserve_mib,
+        )?;
+        if pool == 0 {
+            return Ok(0);
+        }
+        let budget =
+            match capacity::archive_available(self.archive_root(), self.config.max_archive_mib) {
+                Ok(bytes) => bytes,
+                Err(error) if error.is::<capacity::WaitReason>() => 0,
+                Err(error) => return Err(error),
+            };
+        let mut room = capacity::free_bytes(backups)?.min(budget.into()) / u128::from(MIB);
+        if !separate {
+            room = room.min(pool);
+        }
+        Ok((room as u64).saturating_sub(BACKUP_MARGIN_MIB))
+    }
+    /// The directory whose files count against the archive budget.
+    fn archive_root(&self) -> &std::path::Path {
+        if self.config.backup_dir.is_some() {
+            &self.store.backups
+        } else {
+            &self.store.root
+        }
+    }
+    async fn backup_fits(&self, b: &Binding) -> Result<bool> {
+        let disk = Resources::instance(&self.incus.instance(b).await?)?.storage;
+        Ok(u128::from(self.backup_room()?) * u128::from(MIB) >= disk)
+    }
+    async fn has_snapshot(&self, b: &Binding, snapshot: &str) -> Result<bool> {
+        let snapshots = self
+            .incus
+            .json(
+                &b.project,
+                &[
+                    "snapshot".into(),
+                    "list".into(),
+                    b.instance.clone(),
+                    "--format=json".into(),
+                ],
+            )
+            .await?;
+        Ok(snapshots
+            .as_array()
+            .context("Invalid snapshot list")?
+            .iter()
+            .any(|s| {
+                s["name"]
+                    .as_str()
+                    .is_some_and(|n| n == snapshot || n == format!("{}/{snapshot}", b.instance))
+            }))
+    }
+    async fn delete_snapshot(&self, b: &Binding, snapshot: String) -> Result<()> {
+        self.incus
+            .run(
+                &b.project,
+                &[
+                    "snapshot".into(),
+                    "delete".into(),
+                    b.instance.clone(),
+                    snapshot,
+                ],
+                None,
+            )
+            .await?;
+        Ok(())
+    }
+    /// Ends a backup that does not fit. An earlier attempt may already have stopped the server
+    /// and made the snapshot: both are undone first, so that the job can fail without effect.
+    async fn decline_backup(
+        &self,
+        b: &Binding,
+        server: &Value,
+        backup: Uuid,
+        checkpoint: &std::path::Path,
+    ) -> Result<Value> {
+        let snapshot = format!("b-{backup}");
+        let kept = self.has_snapshot(b, &snapshot).await?;
+        let begun = kept || checkpoint.exists();
+        if kept {
+            self.delete_snapshot(b, snapshot).await?;
+        }
+        if begun && self.should_resume(b.server_id).await? {
+            self.resume_after_backup(b, server, &mut json!({})).await?;
+        }
+        if checkpoint.exists() {
+            std::fs::remove_file(checkpoint)?;
+            File::open(self.store.root.join("backups"))?.sync_all()?;
+        }
+        Err(crate::incus::GuestFailure::system(NO_BACKUP_ROOM, true).into())
     }
     async fn report_room(&self) -> Result<()> {
         let room = self.room().await?;
@@ -1189,11 +1302,7 @@ impl Worker {
             "Trusted official state requires the official backup barrier"
         );
         let backup = uid(&job["payload"], "backup_id")?;
-        let checkpoint = self
-            .store
-            .root
-            .join("backups")
-            .join(format!("{backup}.json"));
+        let checkpoint = self.store.backup_receipt(backup);
         if checkpoint.exists() {
             let previous: Value = serde_json::from_slice(&std::fs::read(&checkpoint)?)?;
             if previous.get("result").is_some() {
@@ -1202,6 +1311,13 @@ impl Worker {
                     self.resume_after_backup(b, server, &mut result).await?;
                 }
                 return Ok(result);
+            }
+        }
+        let archive = self.store.backups.join(format!("{backup}.tar.gz"));
+        if !archive.exists() {
+            discard_partial(&archive)?;
+            if !self.backup_fits(b).await? {
+                return self.decline_backup(b, server, backup, &checkpoint).await;
             }
         }
         let resume = if checkpoint.exists() {
@@ -1268,15 +1384,25 @@ impl Worker {
         if temporary.exists() {
             std::fs::remove_file(&temporary)?;
         }
+        let backup = path.starts_with(&self.store.backups);
+        let root = if backup {
+            self.archive_root()
+        } else {
+            &self.store.root
+        };
         ensure!(
-            limit <= capacity::archive_available(&self.store.root, self.config.max_archive_mib)?,
+            limit <= capacity::archive_available(root, self.config.max_archive_mib)?,
             "ダウンロードを保存する容量が不足しています。"
         );
-        capacity::preserve_pool(
-            &self.config.storage_pool_path,
-            self.config.pool_free_reserve_mib,
-            u128::from(limit),
-        )?;
+        if backup && self.config.backup_dir.is_some() {
+            capacity::preserve_pool(&self.store.backups, 0, u128::from(limit))?;
+        } else {
+            capacity::preserve_pool(
+                &self.config.storage_pool_path,
+                self.config.pool_free_reserve_mib,
+                u128::from(limit),
+            )?;
+        }
         self.client
             .download(url, internal, expected, limit, path)
             .await
@@ -1286,29 +1412,17 @@ impl Worker {
             self.incus.instance(b).await?["status"] == "Stopped",
             "VM must remain stopped throughout export"
         );
+        let archive = self.store.backups.join(format!("{backup}.tar.gz"));
+        if !archive.exists() {
+            discard_partial(&archive)?;
+            // The official state is frozen by now, and only finishing the backup releases it.
+            ensure!(
+                !b.custom || self.backup_fits(b).await?,
+                capacity::WaitReason::DiskAllocation
+            );
+        }
         let snapshot = format!("b-{backup}");
-        let snapshots = self
-            .incus
-            .json(
-                &b.project,
-                &[
-                    "snapshot".into(),
-                    "list".into(),
-                    b.instance.clone(),
-                    "--format=json".into(),
-                ],
-            )
-            .await?;
-        if !snapshots
-            .as_array()
-            .context("Invalid snapshot list")?
-            .iter()
-            .any(|s| {
-                s["name"]
-                    .as_str()
-                    .is_some_and(|n| n == snapshot || n.ends_with(&format!("/{snapshot}")))
-            })
-        {
+        if !self.has_snapshot(b, &snapshot).await? {
             self.incus
                 .run(
                     &b.project,
@@ -1322,31 +1436,16 @@ impl Worker {
                 )
                 .await?;
         }
-        let archive = self
-            .store
-            .root
-            .join("backups")
-            .join(format!("{backup}.tar.gz"));
         if !archive.exists() {
             let temporary = archive.with_extension("partial");
-            if temporary.exists() {
-                std::fs::remove_file(&temporary)?;
-            }
-            let disk = Resources::instance(&self.incus.instance(b).await?)?.storage;
-            // Incus may stage an export on the pool before streaming to us.
-            // Reserve one full disk plus metadata for each of both copies.
-            capacity::preserve_pool(
-                &self.config.storage_pool_path,
-                self.config.pool_free_reserve_mib,
-                2 * (disk + 1024 * u128::from(MIB)),
-            )?;
+            // Incus streams the export to us: nothing is staged on the guest pool.
             let available =
-                capacity::archive_available(&self.store.root, self.config.max_archive_mib)?;
+                capacity::archive_available(self.archive_root(), self.config.max_archive_mib)?;
             let limit = capacity::backup_limit(allowance_mib, available)?;
             self.incus.export(b, &temporary, limit).await?;
             File::open(&temporary)?.sync_all()?;
             std::fs::rename(temporary, &archive)?;
-            File::open(archive.parent().unwrap())?.sync_all()?;
+            File::open(&self.store.backups)?.sync_all()?;
         }
         let result = json!({"effect":"committed","verified":true,"backup_id":backup,"server_id":b.server_id,"snapshot":snapshot,"sha256":file_hash(&archive).await?,"bytes":std::fs::metadata(&archive)?.len()});
         Ok(result)
@@ -1358,14 +1457,14 @@ impl Worker {
         );
         let id = uid(job, "id")?;
         let backup = uid(&job["payload"], "backup_id")?;
-        let path = self
-            .store
-            .root
-            .join("backups")
-            .join(format!("{backup}.json"));
+        let path = self.store.backup_receipt(backup);
         let mut checkpoint = if path.exists() {
             serde_json::from_slice::<Value>(&std::fs::read(&path)?)?
         } else {
+            // Later attempts may already have frozen the official state, and must recover it.
+            if !self.backup_fits(b).await? {
+                return Err(crate::incus::GuestFailure::system(NO_BACKUP_ROOM, true).into());
+            }
             json!({"resume":server["desired"]=="running"})
         };
         atomic(&path, &serde_json::to_vec(&checkpoint)?)?;
@@ -1407,11 +1506,7 @@ impl Worker {
                 database["bytes"]
                     .as_u64()
                     .context("Missing database size")?,
-                &self
-                    .store
-                    .root
-                    .join("backups")
-                    .join(format!("{backup}.dump")),
+                &self.store.backups.join(format!("{backup}.dump")),
             )
             .await?;
             let world = self.export(b, backup, None).await?;
@@ -1449,27 +1544,7 @@ impl Worker {
             "Backup retention target mismatch"
         );
         let snapshot = format!("b-{id}");
-        let snapshots = self
-            .incus
-            .json(
-                &b.project,
-                &[
-                    "snapshot".into(),
-                    "list".into(),
-                    b.instance.clone(),
-                    "--format=json".into(),
-                ],
-            )
-            .await?;
-        let exists = snapshots
-            .as_array()
-            .context("Invalid snapshot list")?
-            .iter()
-            .any(|s| {
-                s["name"]
-                    .as_str()
-                    .is_some_and(|n| n == snapshot || n == format!("{}/{snapshot}", b.instance))
-            });
+        let exists = self.has_snapshot(b, &snapshot).await?;
         let manifest = &backup["manifest"];
         ensure!(
             exists || crate::retention::intent(&self.store, id, job_id, b.server_id, manifest)?,
@@ -1477,18 +1552,7 @@ impl Worker {
         );
         crate::retention::prepare(&self.store, id, job_id, b.server_id, manifest).await?;
         if exists {
-            self.incus
-                .run(
-                    &b.project,
-                    &[
-                        "snapshot".into(),
-                        "delete".into(),
-                        b.instance.clone(),
-                        snapshot,
-                    ],
-                    None,
-                )
-                .await?;
+            self.delete_snapshot(b, snapshot).await?;
         }
         check_effect_lease()?;
         crate::retention::remove_files(&self.store, id, job_id, b.server_id, manifest)?;
@@ -1557,6 +1621,14 @@ impl Worker {
                 instance.is_some(),
                 "Absent guest has no durable deletion intent; reconcile before proceeding"
             );
+            if job["payload"]["skip_backup"] != true {
+                let id = uid(&job["payload"], "backup_id")?;
+                let archive = self.store.backups.join(format!("{id}.tar.gz"));
+                if !archive.exists() && !self.backup_fits(&binding).await? {
+                    let receipt = self.store.backup_receipt(id);
+                    return self.decline_backup(&binding, server, id, &receipt).await;
+                }
+            }
             self.stop(&binding).await?;
             let backup = if job["payload"]["skip_backup"] == true {
                 Value::Null
@@ -1569,7 +1641,7 @@ impl Worker {
         };
         if job["payload"]["skip_backup"] != true {
             let id = uid(&job["payload"], "backup_id")?;
-            let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
+            let archive = self.store.backups.join(format!("{id}.tar.gz"));
             ensure!(
                 prepared["backup"]["verified"] == true
                     && prepared["backup"]["backup_id"] == json!(id)
@@ -1665,7 +1737,7 @@ impl Worker {
             source != b.server_id && backup["manifest"]["server_id"] == json!(source),
             "Restore must not overwrite its source"
         );
-        let archive = self.store.root.join("backups").join(format!("{id}.tar.gz"));
+        let archive = self.store.backups.join(format!("{id}.tar.gz"));
         ensure!(
             file_hash(&archive).await? == string(&backup["manifest"], "sha256")?,
             "Backup hash does not match"
@@ -1837,6 +1909,13 @@ fn string<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
         .with_context(|| format!("Missing {key}"))
 }
 
+/// An interrupted export is not a backup, and its bytes must not count against the next one.
+fn discard_partial(archive: &std::path::Path) -> Result<()> {
+    match std::fs::remove_file(archive.with_extension("partial")) {
+        Err(error) if error.kind() != std::io::ErrorKind::NotFound => Err(error.into()),
+        _ => Ok(()),
+    }
+}
 #[cfg(test)]
 #[path = "worker_tests.rs"]
 mod regression_tests;

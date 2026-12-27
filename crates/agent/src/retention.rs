@@ -38,10 +38,10 @@ pub async fn prepare(
             && manifest["world"]["snapshot"] == format!("b-{backup}"),
         "Backup identity does not match the deletion target"
     );
-    let root = store.root.join("backups");
+    let root = &store.backups;
     verify_file(&root.join(format!("{backup}.tar.gz")), &manifest["world"]).await?;
     verify_file(&root.join(format!("{backup}.dump")), &manifest["database"]).await?;
-    let checkpoint = root.join(format!("{backup}.json"));
+    let checkpoint = store.backup_receipt(backup);
     regular(&checkpoint)?;
     let checkpoint: Value = serde_json::from_slice(&std::fs::read(checkpoint)?)?;
     ensure!(
@@ -90,9 +90,12 @@ pub fn remove_files(
         intent(store, backup, job, server, manifest)?,
         "Refusing backup deletion without durable intent"
     );
-    let root = store.root.join("backups");
+    let root = &store.backups;
     for extension in ["tar.gz", "dump", "json"] {
-        let path = root.join(format!("{backup}.{extension}"));
+        let path = match extension {
+            "json" => store.backup_receipt(backup),
+            _ => root.join(format!("{backup}.{extension}")),
+        };
         match std::fs::symlink_metadata(&path) {
             Ok(meta) => {
                 ensure!(
@@ -106,6 +109,7 @@ pub fn remove_files(
         }
     }
     File::open(root)?.sync_all()?;
+    File::open(store.root.join("backups"))?.sync_all()?;
     Ok(())
 }
 
@@ -115,9 +119,11 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     async fn fixture() -> (Store, Uuid, Uuid, Uuid, Value) {
-        let store =
-            Store::open(&std::env::temp_dir().join(format!("lkjmc-retention-{}", Uuid::new_v4())))
-                .unwrap();
+        let store = Store::open(
+            &std::env::temp_dir().join(format!("lkjmc-retention-{}", Uuid::new_v4())),
+            None,
+        )
+        .unwrap();
         let backup = Uuid::new_v4();
         let job = Uuid::new_v4();
         let server = Uuid::new_v4();
@@ -125,11 +131,7 @@ mod tests {
         let hash = hex::encode(Sha256::digest(bytes));
         let manifest = json!({"backup_id":backup,"verified":true,"world":{"server_id":server,"snapshot":format!("b-{backup}"),"bytes":bytes.len(),"sha256":hash},"database":{"bytes":bytes.len(),"sha256":hash}});
         for ext in ["tar.gz", "dump"] {
-            std::fs::write(
-                store.root.join("backups").join(format!("{backup}.{ext}")),
-                bytes,
-            )
-            .unwrap();
+            std::fs::write(store.backups.join(format!("{backup}.{ext}")), bytes).unwrap();
         }
         store
             .write("backups", backup, &json!({"resume":true,"result":manifest}))
@@ -141,10 +143,7 @@ mod tests {
     async fn deletion_resumes_after_each_file_boundary_without_touching_another_backup() {
         for cut in 0..=3 {
             let (store, backup, job, server, manifest) = fixture().await;
-            let other = store
-                .root
-                .join("backups")
-                .join(format!("{}.dump", Uuid::new_v4()));
+            let other = store.backups.join(format!("{}.dump", Uuid::new_v4()));
             std::fs::write(&other, b"keep this backup").unwrap();
             assert!(remove_files(&store, backup, job, server, &manifest).is_err());
             prepare(&store, backup, job, server, &manifest)
@@ -152,8 +151,7 @@ mod tests {
                 .unwrap();
             // Simulate the durable filesystem state at each interrupted unlink.
             for ext in ["tar.gz", "dump", "json"].iter().take(cut) {
-                std::fs::remove_file(store.root.join("backups").join(format!("{backup}.{ext}")))
-                    .unwrap();
+                std::fs::remove_file(store.backups.join(format!("{backup}.{ext}"))).unwrap();
             }
             prepare(&store, backup, job, server, &manifest)
                 .await
@@ -169,7 +167,7 @@ mod tests {
     #[tokio::test]
     async fn corrupt_and_symlinked_backups_are_not_deleted() {
         let (store, backup, job, server, manifest) = fixture().await;
-        let archive = store.root.join("backups").join(format!("{backup}.tar.gz"));
+        let archive = store.backups.join(format!("{backup}.tar.gz"));
         std::fs::write(&archive, b"corrupted").unwrap();
         assert!(
             prepare(&store, backup, job, server, &manifest)

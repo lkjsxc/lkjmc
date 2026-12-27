@@ -13,6 +13,8 @@ with (root / 'calls').open('a') as log:
 path = root / 'instance.json'
 instance = json.loads(path.read_text())
 hashes = json.loads((root / 'hashes.json').read_text())
+saved = root / 'snapshots.json'
+snapshots = json.loads(saved.read_text()) if saved.exists() else []
 
 if args[0] == 'list':
     print(json.dumps([] if (root/'deleted').exists() else [instance]))
@@ -26,9 +28,16 @@ elif args[0] == 'delete':
     (root/'deleted').touch()
     if (root/'fail-after-delete').exists():sys.exit('fixture lost delete reply')
 elif args[:2] == ['snapshot','list']:
-    print('[]')
+    print(json.dumps([{'name': name} for name in snapshots]))
 elif args[:2] == ['snapshot','create']:
     assert instance['status']=='Stopped'
+    (root / 'snapshots.json').write_text(json.dumps([*snapshots, args[3]]))
+elif args[:2] == ['snapshot','delete']:
+    snapshots.remove(args[3])
+    (root / 'snapshots.json').write_text(json.dumps(snapshots))
+elif args[0] == 'export':
+    assert instance['status']=='Stopped' and snapshots
+    Path(args[2]).write_bytes(b'exported archive')
 elif args[0] == 'config':
     key, value = args[-1].split('=', 1)
     instance['expanded_config'][key] = value

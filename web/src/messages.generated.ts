@@ -2186,6 +2186,7 @@ export interface MessageParameters {
   "text.use_the_stop_and_start_actions_instead": Record<string, never>;
   "text.the_command_was_not_sent_send_it_again": Record<string, never>;
   "text.your_last_command_is_still_running": Record<string, never>;
+  "text.there_is_no_room_for_this_backup_now": Record<string, never>;
 }
 export type MessageId = keyof MessageParameters;
 export interface MessageArguments {
@@ -4374,5 +4375,6 @@ export interface MessageArguments {
   "text.use_the_stop_and_start_actions_instead": [];
   "text.the_command_was_not_sent_send_it_again": [];
   "text.your_last_command_is_still_running": [];
+  "text.there_is_no_room_for_this_backup_now": [];
 }
 export type KnownSystemMessage = { [K in MessageId]: { id: K; params: MessageParameters[K] } }[MessageId];
