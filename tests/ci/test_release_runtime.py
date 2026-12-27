@@ -25,6 +25,8 @@ def write(root, relative, data=b'packaging fixture only'):
 
 
 def fixture(root, lock, sources):
+    for name in ('LICENSE', 'NOTICE'):
+        write(root, name, (ROOT / name).read_bytes())
     for name in ('lkjmc-core', 'lkjmc-agent', 'lkjmc-direct'):
         write(root, 'target/release/' + name)
     for name, jar in (('paper', 'lkjmc-paper'), ('proxy', 'lkjmc-velocity'),
@@ -76,6 +78,9 @@ class ReleaseRuntime(unittest.TestCase):
             archive = build_archive(root, root / 'matching')
             self.assertFalse(release.verify(archive)['production_acceptance'])
             self.assert_paper_inputs(archive, lock, sources)
+            with tarfile.open(archive, 'r:gz') as bundle:
+                for name in ('LICENSE', 'NOTICE'):
+                    self.assertEqual(bundle.extractfile(name).read(), (ROOT / name).read_bytes())
 
             # The generic manifest verifier cannot identify stale but self-consistent inputs.
             stale = json.loads(sources)
