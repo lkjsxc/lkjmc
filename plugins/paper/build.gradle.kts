@@ -60,3 +60,9 @@ val checkPlayerState = tasks.register<JavaExec>("checkPlayerState") {
     mainClass.set("com.lkjsxc.lkjmc.paper.PlayerStateTest")
 }
 tasks.check { dependsOn(checkPlayerState) }
+val checkPlayerRecords = tasks.register<JavaExec>("checkPlayerRecords") {
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath + configurations.compileClasspath.get()
+    mainClass.set("com.lkjsxc.lkjmc.paper.PlayerRecordsTest")
+}
+tasks.check { dependsOn(checkPlayerRecords) }

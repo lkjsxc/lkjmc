@@ -23,10 +23,9 @@ import org.bukkit.generator.ChunkGenerator;
  */
 public final class SpawnPolicy implements Listener {
   private final PaperContext ctx;
-  private final Journal states;
+  private final PlayerRecords records;
   private final World living, holding;
   private final ExpeditionReturns expeditionReturns;
-  private final Map<UUID, JsonObject> players = new ConcurrentHashMap<>();
   private final Set<UUID> searching = ConcurrentHashMap.newKeySet();
   private final Set<UUID> approvedTeleports = ConcurrentHashMap.newKeySet();
   private final AtomicInteger slots = new AtomicInteger();
@@ -49,12 +48,24 @@ public final class SpawnPolicy implements Listener {
     this.holding = holding;
     expeditionReturns = new ExpeditionReturns(ctx, this, living);
     Path directory = ctx.plugin().getDataFolder().toPath().resolve("player-locations");
-    states = new Journal(directory);
+    Journal states = new Journal(directory);
+    records =
+        new PlayerRecords(
+            new PlayerRecords.Store() {
+              @Override
+              public Optional<JsonObject> read(UUID id) throws java.io.IOException {
+                return states.read(id);
+              }
+
+              @Override
+              public void write(UUID id, JsonObject value) throws java.io.IOException {
+                states.write(id, value);
+              }
+            });
     try (var files = Files.list(directory)) {
       for (Path file : files.filter(p -> p.getFileName().toString().endsWith(".json")).toList()) {
         UUID id = UUID.fromString(file.getFileName().toString().replace(".json", ""));
-        JsonObject value = states.read(id).orElseThrow();
-        players.put(id, value);
+        JsonObject value = records.reload(id).orElseThrow();
         slots.accumulateAndGet(value.get("cell").getAsInt() + 1, Math::max);
       }
     }
@@ -66,31 +77,37 @@ public final class SpawnPolicy implements Listener {
     holding.setDifficulty(Difficulty.PEACEFUL);
   }
 
-  synchronized JsonObject state(UUID id) throws Exception {
-    JsonObject existing = players.get(id);
-    if (existing != null) return existing.deepCopy();
+  JsonObject state(UUID id) throws Exception {
+    JsonObject existing = records.get(id);
+    return existing != null ? existing : firstState(id);
+  }
+
+  private synchronized JsonObject firstState(UUID id) throws Exception {
+    JsonObject existing = records.get(id);
+    if (existing != null) return existing;
     var value =
         CoreClient.object(
             "cell", slots.getAndIncrement(), "phase", "needs_random", "reason", "first_join");
-    states.write(id, value);
-    players.put(id, value);
-    return value.deepCopy();
+    records.save(id, value);
+    return value;
   }
 
-  synchronized void save(UUID id, JsonObject value) throws Exception {
-    states.write(id, value);
-    players.put(id, value.deepCopy());
+  void save(UUID id, JsonObject value) throws Exception {
+    records.save(id, value);
   }
 
-  public synchronized void reloadIdentity(UUID id) throws Exception {
+  public void reloadIdentity(UUID id) throws Exception {
     if (Bukkit.getPlayer(id) != null)
       throw new IllegalStateException("Cannot replace an online spawn state");
-    players.remove(id);
-    Optional<JsonObject> saved = states.read(id);
-    if (saved.isPresent()) {
-      players.put(id, saved.get());
-      slots.accumulateAndGet(saved.get().get("cell").getAsInt() + 1, Math::max);
-    }
+    records
+        .reload(id)
+        .ifPresent(
+            saved -> slots.accumulateAndGet(saved.get("cell").getAsInt() + 1, Math::max));
+  }
+
+  /** Writes the positions still waiting for the disk; the plugin is stopping. */
+  void close() throws Exception {
+    records.close();
   }
 
   public static JsonObject location(Location loc) {
@@ -240,7 +257,7 @@ public final class SpawnPolicy implements Listener {
   }
 
   public void invalidateRespawns(WorldLocks.Box box) throws Exception {
-    for (UUID id : List.copyOf(players.keySet())) {
+    for (UUID id : records.ids()) {
       JsonObject state = state(id);
       JsonObject binding = state.getAsJsonObject("respawn_binding");
       if (binding == null || binding.get("invalidated").getAsBoolean()) continue;
@@ -338,7 +355,7 @@ public final class SpawnPolicy implements Listener {
       }
     } else {
       player.setInvulnerable(false);
-      if (players.get(player.getUniqueId()).has("pending_used")) search(player.getUniqueId());
+      if (records.get(player.getUniqueId()).has("pending_used")) search(player.getUniqueId());
     }
   }
 
@@ -398,7 +415,7 @@ public final class SpawnPolicy implements Listener {
               });
     } catch (Exception e) {
       // This player already owns a cell from its login. Never share an emergency spawn.
-      int index = players.get(player.getUniqueId()).get("cell").getAsInt();
+      int index = records.get(player.getUniqueId()).get("cell").getAsInt();
       event.setRespawnLocation(
           new Location(holding, (index % 1000) * 1024 + 512.5, 101, (index / 1000) * 1024 + 512.5));
       failClosed(player, e);
@@ -408,24 +425,41 @@ public final class SpawnPolicy implements Listener {
   @EventHandler(priority = EventPriority.MONITOR)
   public void quit(PlayerQuitEvent event) {
     Player player = event.getPlayer();
-    if (player.isDead() || player.getWorld().equals(holding)) return;
     try {
-      remember(player.getUniqueId(), player.getLocation());
+      try {
+        if (!player.isDead()) remember(player.getUniqueId(), player.getLocation());
+      } finally {
+        // Identity changes replace the file of an absent player: no write may still be waiting.
+        records.settle(player.getUniqueId());
+      }
     } catch (Exception e) {
       ctx.plugin().getLogger().severe("Unable to save last position: " + e.getMessage());
     }
   }
 
   public void remember(UUID id, Location location) throws Exception {
-    if (location.getWorld().equals(holding)) return;
+    if (!location.getWorld().equals(holding)) save(id, standingAt(id, location));
+  }
+
+  /** The periodic position. The game does not wait for the disk here, as it does for a transition. */
+  void rememberSoon(UUID id, Location location) throws Exception {
+    if (!location.getWorld().equals(holding)) records.saveSoon(id, standingAt(id, location));
+  }
+
+  /** Throws when a position could not be written, even if nobody is online any more. */
+  void checkWrites() throws Exception {
+    records.check();
+  }
+
+  private JsonObject standingAt(UUID id, Location location) throws Exception {
     JsonObject state = state(id);
     state.addProperty("phase", "known");
     state.add("location", location(location));
-    save(id, state);
+    return state;
   }
 
   public void invalidateWorld(String name) throws Exception {
-    for (UUID id : List.copyOf(players.keySet())) {
+    for (UUID id : records.ids()) {
       JsonObject value = state(id);
       if (value.has("location")
           && value.getAsJsonObject("location").get("world").getAsString().equals(name)) {
@@ -530,8 +564,8 @@ public final class SpawnPolicy implements Listener {
                           account,
                           "state",
                           "used"));
-              state.remove("pending_used");
-              save(nativeId, state);
+              // The player may have moved on, or into an expedition, during that call.
+              state = records.update(nativeId, newest -> newest.remove("pending_used"));
             }
             if (CoreClient.string(state, "phase", "").equals("known") && state.has("location")) {
               JsonObject known = state.getAsJsonObject("location");
@@ -597,16 +631,21 @@ public final class SpawnPolicy implements Listener {
                         "ready",
                         "y",
                         destination.getBlockY()));
-            state.add("location", location(destination));
-            state.addProperty("phase", "known");
-            state.addProperty("pending_used", spawnId);
-            save(nativeId, state);
+            try {
+              arrive(nativeId, state, location(destination), spawnId);
+            } catch (IllegalStateException e) {
+              ctx.core()
+                  .post(
+                      "/internal/v1/spawn/resolve",
+                      CoreClient.object(
+                          "id", spawnId, "account_id", account, "state", "rejected"));
+              throw e;
+            }
             ctx.core()
                 .post(
                     "/internal/v1/spawn/resolve",
                     CoreClient.object("id", spawnId, "account_id", account, "state", "used"));
-            state.remove("pending_used");
-            save(nativeId, state);
+            records.update(nativeId, newest -> newest.remove("pending_used"));
             Location target = destination;
             ctx.main(
                 () -> {
@@ -632,6 +671,20 @@ public final class SpawnPolicy implements Listener {
           } finally {
             searching.remove(nativeId);
           }
+        });
+  }
+
+  /** Records the place a search found, unless the player got another one since the search read it. */
+  void arrive(UUID id, JsonObject read, JsonObject location, String spawnId) throws Exception {
+    records.update(
+        id,
+        newest -> {
+          for (String key : List.of("phase", "location"))
+            if (!Objects.equals(read.get(key), newest.get(key)))
+              throw new IllegalStateException("The player moved on during the search");
+          newest.add("location", location);
+          newest.addProperty("phase", "known");
+          newest.addProperty("pending_used", spawnId);
         });
   }
 
