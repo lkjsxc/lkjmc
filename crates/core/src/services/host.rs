@@ -129,11 +129,16 @@ pub async fn context(
                 "text.waiting_for_an_earlier_server_operation_to_recover",
             ));
         }
-        sqlx::query("UPDATE servers SET maintenance=true,maintenance_job_id=$2 WHERE id=$1")
-            .bind(server)
-            .bind(id)
-            .execute(&mut *tx)
-            .await?;
+        // A console line changes nothing about the machine: later operations wait for it, but
+        // the server stays open to players while it is sent and its answer is read.
+        sqlx::query(
+            "UPDATE servers SET maintenance=maintenance OR $3,maintenance_job_id=$2 WHERE id=$1",
+        )
+        .bind(server)
+        .bind(id)
+        .bind(job["kind"] != "server.console")
+        .execute(&mut *tx)
+        .await?;
     }
     if !crate::server_tools::passive(job["kind"].as_str().unwrap_or("")) {
         job["host_authorized_at"] = sqlx::query_scalar::<_, Value>(

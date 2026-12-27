@@ -556,6 +556,37 @@ async fn society_commands_run_only_where_the_member_may(pool: PgPool) {
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_command_on_a_server_does_not_keep_players_out(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Owner", false).await;
+    society_link(&app, &owner, MEMBER).await;
+    let (host, proxy) = (host_token(&app).await, join_proxy(&app).await);
+    for kind in ["official", "lobby"] {
+        let server = join_server(&app, kind, "running").await;
+        sqlx::query("UPDATE servers SET desired='running' WHERE id=$1").bind(server).execute(&app.db).await.unwrap();
+        sqlx::query("INSERT INTO server_members(server_id,account_id,role) VALUES($1,$2,'operator')").bind(server).bind(owner.id).execute(&app.db).await.unwrap();
+        let (status, asked) = society(&app, "command", society_command(MEMBER, json!({"type":"console","server":server,"line":"list"}))).await;
+        assert_eq!(status, StatusCode::OK, "{asked}");
+        let (job, _) = society_lease(&app, &host, "server.console").await;
+        // The host is sending the line and reading the log. Somebody joins meanwhile.
+        let player = join_connect(&app, &proxy, Uuid::new_v4(), "java").await;
+        let route = json!({"account_id":player["account_id"],"session_id":player["session_id"],"server_id":server});
+        let (status, body) = host_http(&app, &proxy, "/internal/v1/game/route", route.clone()).await;
+        assert_eq!((status, &body["ready"]), (StatusCode::OK, &json!(true)), "{kind}: {body}");
+        // A stop that is asked for meanwhile still closes the server, also after the command.
+        if kind == "official" {
+            run(&app, &owner, Command::ServerStop { id: server }).await;
+            assert_eq!(host_http(&app, &proxy, "/internal/v1/game/route", route.clone()).await.0, StatusCode::SERVICE_UNAVAILABLE);
+        }
+        society_ack(&app, &host, &job, "succeeded", json!({"effect":"committed","output":null})).await;
+        if kind == "official" {
+            assert_eq!(host_http(&app, &proxy, "/internal/v1/game/route", route).await.0, StatusCode::SERVICE_UNAVAILABLE);
+            society_lease(&app, &host, "server.stop").await;
+        }
+    }
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn society_view_names_the_player_as_the_servers_do(pool: PgPool) {
     let app = app(pool);
     let owner = account(&app, "Owner", false).await;
