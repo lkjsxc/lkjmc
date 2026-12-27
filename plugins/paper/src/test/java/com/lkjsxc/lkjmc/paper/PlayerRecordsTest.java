@@ -4,11 +4,20 @@ import static com.lkjsxc.lkjmc.paper.PlayerStateTest.*;
 
 import com.google.gson.JsonObject;
 import com.lkjsxc.lkjmc.common.*;
+import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import java.io.IOException;
 import java.nio.file.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.logging.*;
 import org.bukkit.*;
+import org.bukkit.block.Block;
+import org.bukkit.entity.Player;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.scheduler.*;
+import org.bukkit.util.*;
 
 /** A disk that stalls must not stop the game, and must not put an old position over a newer record. */
 public final class PlayerRecordsTest {
@@ -101,7 +110,209 @@ public final class PlayerRecordsTest {
     return stub(World.class, (m, a) -> m.equals("getName") ? name : null);
   }
 
+  static Player player(UUID id, Location at, boolean dead, List<Location> arrivals) {
+    return stub(
+        Player.class,
+        (m, a) ->
+            switch (m) {
+              case "getUniqueId" -> id;
+              case "getWorld" -> at.getWorld();
+              case "getLocation" -> at.clone();
+              case "isDead" -> dead;
+              case "teleport" -> {
+                arrivals.add((Location) a[0]);
+                yield false; // Stop here: the rest saves native player files.
+              }
+              default -> null;
+            });
+  }
+
+  /** A server whose tasks run at once. A smooth slab floor lies at y=64 in every world. */
+  static List<Player> server(World... worlds) throws Exception {
+    List<Player> online = new ArrayList<>();
+    BukkitScheduler scheduler =
+        stub(
+            BukkitScheduler.class,
+            (m, a) -> {
+              if (m.equals("runTask")) ((Runnable) a[1]).run();
+              return null;
+            });
+    Server server =
+        stub(
+            Server.class,
+            (m, a) ->
+                switch (m) {
+                  case "getOnlinePlayers" -> List.copyOf(online);
+                  case "getPlayer" ->
+                      online.stream()
+                          .filter(p -> p.getUniqueId().equals(a[0]))
+                          .findFirst()
+                          .orElse(null);
+                  case "getWorld" ->
+                      Arrays.stream(worlds)
+                          .filter(w -> w.getName().equals(a[0]))
+                          .findFirst()
+                          .orElse(null);
+                  case "getScheduler" -> scheduler;
+                  default -> null;
+                });
+    var running = Bukkit.class.getDeclaredField("server");
+    running.setAccessible(true);
+    running.set(null, server);
+    return online;
+  }
+
+  static World ground(String name) {
+    return stub(
+        World.class,
+        (m, a) ->
+            switch (m) {
+              case "getName" -> name;
+              case "getWorldBorder" -> stub(WorldBorder.class, (n, b) -> true);
+              case "getBlockAt" -> {
+                int y = a.length == 1 ? ((Location) a[0]).getBlockY() : (int) a[1];
+                yield stub(
+                    Block.class,
+                    (n, b) ->
+                        switch (n) {
+                          case "getY" -> y;
+                          case "getType" -> y == 64 ? Material.SMOOTH_STONE_SLAB : Material.AIR;
+                          case "isPassable" -> y != 64;
+                          case "isLiquid" -> false;
+                          case "getCollisionShape" ->
+                              stub(
+                                  VoxelShape.class,
+                                  (o, c) -> List.of(new BoundingBox(0, 0, 0, 1, .5, 1)));
+                          default -> null;
+                        });
+              }
+              default -> null;
+            });
+  }
+
+  /** Paper disables plugins before it disconnects the players, so no quit event saves them. */
+  static void stopSavesWhereTheyStand() throws Exception {
+    World living = ground("living"), nether = ground("living_nether"), holding = ground("holding");
+    List<Player> online = server(living, nether, holding);
+    UUID walked = UUID.randomUUID(), dead = UUID.randomUUID();
+    Disk disk = new Disk();
+    PlayerRecords records = new PlayerRecords(disk);
+    SpawnPolicy spawns = policy(records, holding);
+    spawns.save(walked, CoreClient.object("cell", 0, "phase", "known", "reason", "first_join"));
+    spawns.save(dead, CoreClient.object("cell", 1, "phase", "needs_random", "reason", "death"));
+    spawns.rememberSoon(walked, new Location(living, 10, 64.5, 0)); // The last periodic position.
+    drain(records);
+    // Seconds later they have gone through a portal, and the server stops.
+    online.add(player(walked, new Location(nether, 90, 64.5, 0), false, List.of()));
+    online.add(player(dead, new Location(living, 5, 64.5, 0), true, List.of()));
+    spawns.close();
+    online.clear();
+    JsonObject saved = disk.read(walked).orElseThrow().getAsJsonObject("location");
+    check(
+        saved.get("world").getAsString().equals("living_nether") && saved.get("x").getAsInt() == 90,
+        "Stopping kept an old position: " + saved);
+    check(!disk.read(dead).orElseThrow().has("location"), "Stopping gave a dead player a position");
+  }
+
+  static final class Quiet extends JavaPlugin {
+    @Override
+    public Logger getLogger() {
+      Logger logger = Logger.getAnonymousLogger();
+      logger.setLevel(Level.OFF);
+      return logger;
+    }
+  }
+
+  /** An expedition the player has already come back from must not decide where they rejoin. */
+  static void finishedExpeditionStaysFinished() throws Exception {
+    World living = ground("living"), holding = ground("holding");
+    List<Player> online = server(living, holding);
+    UUID id = UUID.randomUUID();
+    boolean[] locked = {true};
+    JavaPlugin plugin = bare(Quiet.class);
+    JsonObject projection =
+        CoreClient.object(
+            "worlds",
+            List.of(CoreClient.object("name", "living", "enabled", true, "kind", "living")));
+    PaperContext context =
+        stub(
+            PaperContext.class,
+            (m, a) -> {
+              switch (m) {
+                case "async" -> ((Runnable) a[0]).run();
+                case "main" -> {
+                  try {
+                    return ((Callable<?>) a[0]).call();
+                  } catch (RuntimeException e) {
+                    throw e;
+                  } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                  }
+                }
+              }
+              return switch (m) {
+                case "plugin" -> plugin;
+                case "session" -> CoreClient.object("account_id", id);
+                case "projection" -> projection;
+                case "mustIsolate", "inCombat" -> false;
+                case "mayRespawn" -> true;
+                case "quarantined" -> locked[0] && ((Location) a[0]).getX() > 400;
+                default -> null;
+              };
+            });
+    PlayerRecords records = new PlayerRecords(new Disk());
+    SpawnPolicy spawns =
+        bare(
+            SpawnPolicy.class,
+            "ctx", context,
+            "records", records,
+            "living", living,
+            "holding", holding,
+            "searching", new HashSet<>(),
+            "approvedTeleports", new HashSet<>());
+    var returns = SpawnPolicy.class.getDeclaredField("expeditionReturns");
+    returns.setAccessible(true);
+    returns.set(spawns, new ExpeditionReturns(context, spawns, living));
+    // As returnToSmp left it, after which the player walked from x=8 to x=500.
+    JsonObject state =
+        CoreClient.object("cell", 0, "phase", "needs_return", "reason", "adventure_closed");
+    state.add(
+        "expedition_return",
+        CoreClient.object(
+            "phase", "returned", "origin", SpawnPolicy.location(new Location(living, 8.5, 64.5, 0))));
+    spawns.save(id, state);
+    spawns.remember(id, new Location(living, 500.5, 64.5, 0));
+
+    // They reconnect while the land there is still being saved, which takes a moment longer.
+    var profile = stub(com.destroystokyo.paper.profile.PlayerProfile.class, (m, a) -> id);
+    var connection = stub(PlayerConfigurationConnection.class, (m, a) -> profile);
+    var event = new AsyncPlayerSpawnLocationEvent(connection, new Location(living, 0, 65, 0), false);
+    spawns.firstAppearance(event);
+    check(event.getSpawnLocation().getWorld() == holding, "They did not wait in the holding cell");
+    locked[0] = false;
+    List<Location> arrivals = new ArrayList<>();
+    Player player = player(id, event.getSpawnLocation(), false, arrivals);
+    online.add(player);
+    spawns.joined(new PlayerJoinEvent(player, (net.kyori.adventure.text.Component) null));
+    check(
+        arrivals.size() == 1 && arrivals.getFirst().getX() == 500.5,
+        "A finished expedition moved the player: " + arrivals);
+    check(x(spawns.state(id)) == 500.5, "A finished expedition replaced the last position");
+
+    // One that closed while they were away still brings them back to where they entered it.
+    state.getAsJsonObject("expedition_return").addProperty("phase", "return_pending");
+    spawns.save(id, state);
+    arrivals.clear();
+    spawns.joined(new PlayerJoinEvent(player, (net.kyori.adventure.text.Component) null));
+    check(
+        arrivals.size() == 1 && arrivals.getFirst().getX() == 8.5,
+        "A closed expedition lost its return: " + arrivals);
+    online.clear();
+  }
+
   public static void main(String[] args) throws Exception {
+    stopSavesWhereTheyStand();
+    finishedExpeditionStaysFinished();
     World living = world("living"), holding = world("holding");
     UUID id = UUID.randomUUID(), other = UUID.randomUUID();
     JsonObject start = CoreClient.object("cell", 0, "phase", "needs_random", "reason", "first_join");

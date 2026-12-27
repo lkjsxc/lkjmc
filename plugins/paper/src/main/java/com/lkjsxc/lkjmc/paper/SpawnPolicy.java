@@ -105,9 +105,17 @@ public final class SpawnPolicy implements Listener {
             saved -> slots.accumulateAndGet(saved.get("cell").getAsInt() + 1, Math::max));
   }
 
-  /** Writes the positions still waiting for the disk; the plugin is stopping. */
+  /**
+   * Writes where everyone stands and what still waits for the disk; the plugin is stopping. Paper
+   * disables plugins before it disconnects the players, so no quit event follows for them.
+   */
   void close() throws Exception {
-    records.close();
+    try {
+      for (Player player : Bukkit.getOnlinePlayers())
+        if (!player.isDead()) rememberSoon(player.getUniqueId(), player.getLocation());
+    } finally {
+      records.close();
+    }
   }
 
   public static JsonObject location(Location loc) {
@@ -336,8 +344,8 @@ public final class SpawnPolicy implements Listener {
       isolate(player);
       if (!ctx.mustIsolate(player.getUniqueId())) {
         try {
-          if (CoreClient.string(state(player.getUniqueId()), "reason", "")
-              .equals("adventure_closed"))
+          // The reason outlives the return; only a return that is still due may move the player.
+          if (expeditionReturns.pending(player.getUniqueId()))
             Bukkit.getScheduler()
                 .runTask(
                     ctx.plugin(),
