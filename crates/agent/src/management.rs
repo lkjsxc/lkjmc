@@ -316,6 +316,16 @@ mod tests {
         approved["addresses"] = json!(["10.0.0.2", "10.0.0.3"]);
         approved["max_tenant_memory_mib"] = json!(8192);
         assert!(!configuration_matches(&config, &approved).unwrap());
+        for (backups, accepted) in [
+            ("/other/backups", true),
+            ("backups", false),
+            ("/agent/state/backups", false),
+            ("/var/lib/incus/storage-pools/default/backups", false),
+        ] {
+            approved["backup_dir"] = json!(backups);
+            let moved: Config = serde_json::from_value(approved.clone()).unwrap();
+            assert_eq!(moved.validate().is_ok(), accepted, "{backups}");
+        }
         approved["unrecognized_setting"] = json!(true);
         assert!(configuration_matches(&config, &approved).is_err());
     }
@@ -359,7 +369,7 @@ mod tests {
     #[tokio::test]
     async fn runtime_receipt_refuses_a_changed_saved_plan() {
         let directory = std::env::temp_dir().join(format!("lkjmc-runtime-plan-{}", Uuid::new_v4()));
-        let store = Store::open(&directory).unwrap();
+        let store = Store::open(&directory, None).unwrap();
         let job = json!({"id":Uuid::new_v4(),"kind":"server.stop","payload":{}});
         let server = json!({"id":Uuid::new_v4()});
         let attempt = Attempt::prepare(

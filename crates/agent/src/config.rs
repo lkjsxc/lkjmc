@@ -18,6 +18,8 @@ pub struct Config {
     pub core_address: Option<Ipv4Addr>,
     pub credential_file: PathBuf,
     pub state_dir: PathBuf,
+    /// Where backups are kept instead of beside the state, on another disk than the guests.
+    pub backup_dir: Option<PathBuf>,
     pub operations_lock: PathBuf,
     /// Root-owned deployment receipt tying runtime plans to the canonical host definition.
     pub management_manifest: Option<PathBuf>,
@@ -122,6 +124,15 @@ impl Config {
             &self.storage_pool_path,
         ] {
             ensure!(p.is_absolute(), "Agent paths must be absolute");
+        }
+        if let Some(backups) = &self.backup_dir {
+            ensure!(
+                backups.is_absolute()
+                    && !backups.starts_with(&self.state_dir)
+                    && !self.state_dir.starts_with(backups)
+                    && !backups.starts_with(&self.storage_pool_path),
+                "Backups need an absolute directory outside the agent state and the guest pool"
+            );
         }
         for s in [
             &self.tenant_project,

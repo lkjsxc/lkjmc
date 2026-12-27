@@ -329,6 +329,71 @@ async fn ended_console_uncertainty_does_not_block_later_server_changes(pool: PgP
 }
 
 #[sqlx::test(migrations = "../../migrations")]
+async fn a_backup_the_host_has_no_room_for_is_declined_before_it_is_queued(pool: PgPool) {
+    let app = app(pool);
+    let owner = account(&app, "Backup owner", false).await;
+    let server = custom_server(&app, owner.id).await;
+    let token = host_token(&app).await;
+    let storage: i64 = sqlx::query_scalar("SELECT storage_mib::bigint FROM servers WHERE id=$1")
+        .bind(server)
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let report = async |backup: Value| {
+        let mut room = json!({"memory_mib":65536,"cpu_millis":8000,"storage_mib":65536,"busy":false});
+        if !backup.is_null() {
+            room["backup_mib"] = backup;
+        }
+        let (status, _) = host_http(&app, &token, "/internal/v1/host-room", room).await;
+        assert_eq!(status, StatusCode::OK);
+    };
+    let send = async |command: Command| {
+        let request = json!({"request_id":Uuid::new_v4(),"command":command});
+        http(&app, &owner, "POST", "/api/v1/commands", request, true).await
+    };
+    let delete = |skip_backup| Command::ServerDelete { id: server, skip_backup };
+    report(json!(storage - 1)).await;
+    for command in [Command::ServerBackup { id: server }, delete(false)] {
+        let (status, body) = send(command).await;
+        assert_eq!(status, StatusCode::CONFLICT, "{body}");
+        assert!(
+            body.to_string().contains("text.there_is_no_room_for_this_backup_now"),
+            "{body}"
+        );
+    }
+    let kept: (i64, i64, bool) = sqlx::query_as("SELECT (SELECT count(*) FROM backups),(SELECT count(*) FROM jobs),(SELECT maintenance OR delete_job_id IS NOT NULL FROM servers WHERE id=$1)")
+        .bind(server).fetch_one(&app.db).await.unwrap();
+    assert_eq!(kept, (0, 0, false));
+    // Enough room, or an agent that does not say: the backup is queued.
+    for room in [json!(storage), Value::Null] {
+        report(room).await;
+        let (status, body) = send(Command::ServerBackup { id: server }).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    sqlx::query("DELETE FROM jobs").execute(&app.db).await.unwrap();
+    report(json!(0)).await;
+    sqlx::query("UPDATE servers SET desired='running',observed='running' WHERE id=$1")
+        .bind(server)
+        .execute(&app.db)
+        .await
+        .unwrap();
+    let (status, body) = send(delete(true)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // The host declined it before stopping anything.
+    let (_, leased) = host_http(&app, &token, "/internal/v1/poll", json!({})).await;
+    let job = &leased["job"];
+    let (status, body) = host_http(&app, &token, &format!("/internal/v1/jobs/{}/ack", id(job, "id")), json!({"lease_token":job["lease_token"],"state":"failed","progress":{},"result":{"effect":"none"},"error":"x"})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let after: (String, bool) =
+        sqlx::query_as("SELECT desired,delete_job_id IS NULL FROM servers WHERE id=$1")
+            .bind(server)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    assert_eq!(after, ("running".into(), true));
+}
+
+#[sqlx::test(migrations = "../../migrations")]
 async fn backup_whose_game_cannot_resume_is_ready_and_leaves_the_server_stopped(pool: PgPool) {
     let app = app(pool);
     let owner = account(&app, "Backup owner", false).await;
