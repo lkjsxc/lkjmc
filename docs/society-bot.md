@@ -96,7 +96,9 @@ deletes the output after about a day.
 Commands act as the console, so `@s` is nobody. For "me", write `view.player`: the name
 the servers know this member by, or `null` before they have joined.
 
-Every command is kept in the audit log with the account that sent it, not the Discord ID.
+The audit entry identifies the sending account and omits the Discord ID.
+Core deletes the bot command's audit entry and finished job 180 days after
+submission. A job still in progress at that point expires when it settles.
 
 ## Refusals
 

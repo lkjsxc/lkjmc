@@ -154,7 +154,7 @@ pub async fn link_end(
             .await?
             .rows_affected();
         if ended == 1 {
-            // The audit log never expires, so it does not name the Discord user.
+            // The unlink audit entry has no expiry. Omit the Discord user.
             audit(
                 &mut tx,
                 account,

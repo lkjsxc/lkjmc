@@ -531,6 +531,23 @@ async fn forget_discord_users(app: &App) -> Result<()> {
     sqlx::query("UPDATE jobs SET result=result-'output' WHERE kind='server.console' AND result ? 'output' AND updated_at<now()-interval '1 day'")
         .execute(&mut *tx)
         .await?;
+    // The bot writes both copies in the same transaction. Count 180 elapsed
+    // days from submission, even if the job finished later or the member relinked.
+    // The website also uses server.console, without the bot marker.
+    sqlx::query(
+        "DELETE FROM audit WHERE action='server.console' AND detail->>'by'='bot'
+         AND created_at < now() - interval '4320 hours'",
+    )
+    .execute(&mut *tx)
+    .await?;
+    // Keep work in progress until settlement, including the host's lease.
+    sqlx::query(
+        "DELETE FROM jobs WHERE kind='server.console' AND payload->>'by'='bot'
+         AND state IN ('succeeded','failed','cancelled','delivery_unknown')
+         AND created_at < now() - interval '4320 hours'",
+    )
+    .execute(&mut *tx)
+    .await?;
     sqlx::query("DELETE FROM discord_link_codes WHERE expires_at<now()")
         .execute(&mut *tx)
         .await?;

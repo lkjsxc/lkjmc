@@ -605,3 +605,43 @@ async fn society_view_names_the_player_as_the_servers_do(pool: PgPool) {
     plays(java, "java", java.to_string(), "Steve").await;
     assert_eq!(name().await, "Steve");
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn society_expires_only_bot_command_records(pool: PgPool) {
+    let app = app(pool);
+    let member = account(&app, "Member", false).await;
+    let own = society_server(&app, &member, "Own").await;
+    society_link(&app, &member, MEMBER).await;
+    for (line, days) in [("list", 179), ("time query daytime", 181)] {
+        let cmd = society_command(MEMBER, json!({"type":"console","server":own,"line":line}));
+        assert_eq!(society(&app, "command", cmd).await.0, StatusCode::OK);
+        sqlx::query("UPDATE audit SET created_at=now()-make_interval(days=>$1) WHERE detail->>'command'=$2")
+            .bind(days).bind(line).execute(&app.db).await.unwrap();
+        sqlx::query("UPDATE jobs SET state='succeeded',created_at=now()-make_interval(days=>$1),updated_at=now()-interval '2 days',result='{\"output\":{}}' WHERE payload->>'line'=$2")
+            .bind(days).bind(line).execute(&app.db).await.unwrap();
+    }
+    // The website shares the console action but has no bot marker.
+    sqlx::query("INSERT INTO audit(service,action,resource,detail,created_at) VALUES('web','server.console','test','{\"command\":\"seed\"}',now()-interval '181 days')")
+        .execute(&app.db).await.unwrap();
+    sqlx::query("INSERT INTO jobs(id,worker,kind,payload,state,created_at) VALUES(gen_random_uuid(),'host','server.console','{\"line\":\"seed\"}','failed',now()-interval '181 days')")
+        .execute(&app.db).await.unwrap();
+    // An uncertain delivery is final. A leased command may still need its payload.
+    sqlx::query("INSERT INTO jobs(id,worker,kind,payload,state,created_at) SELECT gen_random_uuid(),'host','server.console',jsonb_build_object('by','bot','line',s),s,now()-interval '181 days' FROM unnest(ARRAY['delivery_unknown','leased']) s")
+        .execute(&app.db).await.unwrap();
+    let maintenance = tokio::spawn(lkjmc_core::services::maintenance(app.clone()));
+    // Expiry of the output proves the cleanup transaction committed.
+    for _ in 0..100 {
+        if !sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM jobs WHERE result ? 'output')").fetch_one(&app.db).await.unwrap() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    maintenance.abort();
+    let audit: Vec<String> = sqlx::query_scalar("SELECT detail->>'command' FROM audit WHERE action='server.console' ORDER BY 1")
+        .fetch_all(&app.db).await.unwrap();
+    let jobs: Vec<String> = sqlx::query_scalar("SELECT payload->>'line' FROM jobs WHERE kind='server.console' ORDER BY 1")
+        .fetch_all(&app.db).await.unwrap();
+    assert_eq!(audit, ["list", "seed"]);
+    assert_eq!(jobs, ["leased", "list", "seed"]);
+    assert!(!sqlx::query_scalar::<_, bool>("SELECT EXISTS(SELECT FROM jobs WHERE result ? 'output')").fetch_one(&app.db).await.unwrap());
+}
