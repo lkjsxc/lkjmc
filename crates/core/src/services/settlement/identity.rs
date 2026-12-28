@@ -158,6 +158,12 @@ pub(super) async fn complete(
         .bind(other)
         .execute(&mut *db)
         .await?;
+    // Another leader may have handed over a team after this link began.
+    sqlx::query("UPDATE teams SET leader=$2 WHERE leader=$1")
+        .bind(other)
+        .bind(actor)
+        .execute(&mut *db)
+        .await?;
     // Parties remain one temporary group; membership-only rooms follow the
     // resulting team union and retained party below.
     sqlx::query("DELETE FROM party_members WHERE account_id=$1 AND EXISTS(SELECT 1 FROM party_members WHERE account_id=$2)").bind(other).bind(actor).execute(&mut *db).await?;

@@ -1065,3 +1065,96 @@ async fn official_claims_share_members_by_owner(pool: PgPool) {
         );
     }
 }
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn team_disbands_after_a_failed_deposit(pool: PgPool) {
+    let app = app(pool);
+    let (server, _) = official(&app).await;
+    let leader = account(&app, "Depositor", false).await;
+    let (team, _) = multi_team_create(&app, &leader, "Short lived").await;
+    sqlx::query("INSERT INTO game_sessions(account_id,profile_id,native_uuid,session_id,server_id,lease_until) SELECT $1,id,$2,$3,$4,now()+interval '45 seconds' FROM profiles WHERE account_id=$1")
+        .bind(leader.id).bind(Uuid::new_v4()).bind(Uuid::new_v4()).bind(server).execute(&app.db).await.unwrap();
+    let capture = multi_team_ok(
+        &app,
+        &leader,
+        Command::AssetCapture {
+            owner: Some(team),
+            kind: "items".into(),
+            title: "Empty hand".into(),
+            selection: json!({}),
+            include_contents: true,
+        },
+    )
+    .await;
+    // A deposit still being packed may yet become a stored asset.
+    let (status, _) = multi_team_command(&app, &leader, Command::TeamDisband { team }).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+    let (status, response) = acknowledge(
+        &app,
+        server,
+        id(&capture, "job_id"),
+        "failed",
+        json!({"effect":"none"}),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let (status, response) = multi_team_command(&app, &leader, Command::TeamDisband { team }).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+}
+
+#[sqlx::test(migrations = "../../migrations")]
+async fn leadership_received_while_linking_follows_the_retained_account(pool: PgPool) {
+    let app = app(pool);
+    let (server, _) = official(&app).await;
+    let retained = account(&app, "Retained", false).await;
+    let other = account(&app, "Linked", false).await;
+    let leader = account(&app, "Old leader", false).await;
+    let (team, _) = multi_team_create(&app, &leader, "Handed over").await;
+    multi_team_join(&app, &leader, &other, team).await;
+    let begin = multi_team_ok(&app, &retained, Command::LinkBegin).await;
+    multi_team_ok(
+        &app,
+        &other,
+        Command::LinkPresent {
+            code: begin["code"].as_str().unwrap().into(),
+        },
+    )
+    .await;
+    let selected: Uuid =
+        sqlx::query_scalar("SELECT id FROM profiles WHERE account_id=$1 AND status='active'")
+            .bind(retained.id)
+            .fetch_one(&app.db)
+            .await
+            .unwrap();
+    let migration = multi_team_ok(
+        &app,
+        &retained,
+        Command::LinkConfirm {
+            id: id(&begin, "id"),
+            selected_profile: selected,
+        },
+    )
+    .await;
+    // The link waits for both players to disconnect. Others can still act.
+    multi_team_ok(
+        &app,
+        &leader,
+        Command::TeamTransfer {
+            team,
+            target: other.id,
+        },
+    )
+    .await;
+    let payload: Value = sqlx::query_scalar("SELECT payload FROM jobs WHERE id=$1")
+        .bind(id(&migration, "job_id"))
+        .fetch_one(&app.db)
+        .await
+        .unwrap();
+    let proof = json!({"effect":"committed","native_data_verified":true,"native_uuid":payload["native_plan"]["canonical"],"archive_owner":payload["native_plan"]["archive_owner"],"manifest_sha256":"a".repeat(64),"pet_policy_durable":true});
+    let (status, response) =
+        acknowledge(&app, server, id(&migration, "job_id"), "succeeded", proof).await;
+    assert_eq!(status, StatusCode::OK, "{response}");
+    let detail = multi_team_detail(&app, &retained, team).await;
+    assert_eq!(detail["team"]["leader"], json!(retained.id));
+    multi_team_ok(&app, &retained, Command::TeamDisband { team }).await;
+}

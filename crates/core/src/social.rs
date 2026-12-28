@@ -566,7 +566,7 @@ pub async fn command(db: &mut PgConnection, actor: &Actor, command: &Command) ->
         }
         TeamDisband { team } => {
             let row=sqlx::query("SELECT room_id FROM teams WHERE id=$1 AND leader=$2 AND disbanded_at IS NULL FOR UPDATE").bind(team).bind(me).fetch_optional(&mut *db).await?.ok_or_else(Error::forbidden)?;
-            let has_assets:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM claims WHERE owner=$1 AND state<>'released') OR EXISTS(SELECT 1 FROM assets WHERE owner=$1 AND state NOT IN ('delivered','placed')) OR EXISTS(SELECT 1 FROM wallets WHERE owner=$1 AND balance>0)").bind(team).fetch_one(&mut *db).await?;
+            let has_assets:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM claims WHERE owner=$1 AND state<>'released') OR EXISTS(SELECT 1 FROM assets WHERE owner=$1 AND state NOT IN ('delivered','placed','cancelled')) OR EXISTS(SELECT 1 FROM wallets WHERE owner=$1 AND balance>0)").bind(team).fetch_one(&mut *db).await?;
             if has_assets {
                 return Err(Error::conflict(
                     "text.dispose_of_land_stored_assets_and_the_shared_balance_first",
