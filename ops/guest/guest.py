@@ -18,6 +18,16 @@ def atomic(path,value):
  try:os.fsync(fd)
  finally:os.close(fd)
 
+def open_zip(source):
+ # Bound central-directory allocation before ZipFile constructs ZipInfo objects.
+ with open(source,'rb') as stream:
+  stream.seek(0,os.SEEK_END);stream.seek(max(0,stream.tell()-65577));tail=stream.read(65577)
+ end=tail.rfind(b'PK\x05\x06')
+ if end<0 or len(tail)<end+22:raise ValueError('Invalid ZIP directory')
+ record=struct.unpack('<4s4H2LH',tail[end:end+22])
+ if record[4]==65535 or record[5]>8*1024*1024 or tail[max(0,end-20):end-16]==b'PK\x06\x07':raise ValueError('ZIP64 or oversized ZIP metadata is unsupported; use a bounded tar archive')
+ return zipfile.ZipFile(source)
+
 def extract_world(source,destination,limit):
  """Extract a data archive into a new directory, rejecting links, devices and zip bombs."""
  total=0;count=0
@@ -45,14 +55,7 @@ def extract_world(source,destination,limit):
     out.write(data);remaining-=len(data)
    out.flush();os.fsync(out.fileno())
  if zipfile.is_zipfile(source):
-  # Bound central-directory allocation before ZipFile constructs ZipInfo objects.
-  with open(source,'rb') as stream:
-   stream.seek(0,os.SEEK_END);stream.seek(max(0,stream.tell()-65577));tail=stream.read(65577)
-  end=tail.rfind(b'PK\x05\x06')
-  if end<0 or len(tail)<end+22:raise ValueError('Invalid ZIP directory')
-  record=struct.unpack('<4s4H2LH',tail[end:end+22])
-  if record[4]==65535 or record[5]>8*1024*1024 or tail[max(0,end-20):end-16]==b'PK\x06\x07':raise ValueError('ZIP64 or oversized ZIP metadata is unsupported; use a bounded tar archive')
-  with zipfile.ZipFile(source) as archive:
+  with open_zip(source) as archive:
    for entry in archive.infolist():
     mode=entry.external_attr>>16
     if stat.S_ISLNK(mode) or mode&0o170000 not in (0,stat.S_IFDIR,stat.S_IFREG):raise ValueError('Archive links and special files are forbidden')
@@ -461,7 +464,16 @@ def incoming(source):
   regular(fd,MAX_FILE)
   yield stream
 
-def install(request):return mutation(request,'install')
+def install(request):
+ # Core marks every uploaded ZIP as a world. One without level.dat, such as a
+ # datapack, is an ordinary file when its destination is a ZIP file name.
+ if request['kind']=='world' and request['path'].lower().endswith('.zip'):
+  with incoming(CONTROL/'incoming'/str(uuid.UUID(request['artifact_id']))) as stream:
+   source='/proc/self/fd/'+str(stream.fileno())
+   if zipfile.is_zipfile(source):
+    with open_zip(source) as archive:
+     if not any(name.rsplit('/',1)[-1]=='level.dat' for name in archive.namelist()):request={**request,'kind':'file'}
+ return mutation(request,'install')
 
 def verify_managed_auth(properties,paper):
  # Use the same unambiguous parsers as import/settings; canonical JSON is YAML.

@@ -838,6 +838,32 @@ test("confirmed file save does not report a stale read as a conflict or repeat c
   await expect(page.locator(".file-editor [role=alert]")).toHaveCount(0);
   await expect(page.locator(".route-progress")).toHaveCount(0);
 });
+test("a small edit keeps the CRLF line breaks of the lines it did not touch", async ({
+  context,
+  page,
+}) => {
+  const state = await setup(context, page);
+  state.files.get("documents/notes.txt").text =
+    "enabled: true\r\nname: demo\r\n";
+  await page.goto(
+    url(
+      `/hosting/servers/${sid}/files?path=documents&file=documents%2Fnotes.txt`,
+    ),
+  );
+  await tick(page);
+  await page.getByLabel("File text").fill("enabled: false\nname: demo\n");
+  await page.getByRole("button", { name: "Save file", exact: true }).click();
+  await tick(page, 5);
+  await expect(
+    page.getByText("Saved documents/notes.txt.", { exact: true }),
+  ).toBeVisible();
+  expect(state.files.get("documents/notes.txt").text).toBe(
+    "enabled: false\r\nname: demo\r\n",
+  );
+  await expect(
+    page.getByRole("button", { name: "Discard local edits", exact: true }),
+  ).toHaveCount(0);
+});
 test("a successful explorer save and new folder/file creation use the selected directory", async ({
   context,
   page,

@@ -106,6 +106,12 @@ function EntryIcon({ directory }: { directory: boolean }) {
     </svg>
   );
 }
+/** A textarea reports every line break as "\n". A file that used "\r\n" on
+ * every line keeps it, so a small edit does not rewrite the other lines. */
+const keepLineBreaks = (text: string, original = "") =>
+  original.includes("\r\n") && !/(^|[^\r])\n/.test(original)
+    ? text.replace(/\r?\n/g, "\r\n")
+    : text;
 type FolderView = {
   filter: string;
   sort: "name" | "size" | "modified";
@@ -849,7 +855,8 @@ function FileEditor({
           400,
           message("text.enter_a_single_file_or_folder_name"),
         );
-      if (new TextEncoder().encode(text).length > 65536)
+      const content = keepLineBreaks(text, read.result?.text);
+      if (new TextEncoder().encode(content).length > 65536)
         throw new ApiError(
           400,
           message("text.text_files_must_be_at_most_64_kib"),
@@ -857,7 +864,7 @@ function FileEditor({
       const result = await send("server_file_write", {
         id: s.id,
         path: destination,
-        text,
+        text: content,
         expected_sha256: sha,
       });
       const final = result.job_id
@@ -871,10 +878,11 @@ function FileEditor({
             "text.the_save_outcome_is_uncertain_open_action_details_befor_83e461c9c2",
           ),
         );
+      setText(content);
       setSha(final.sha256);
       const savedOutcome = message("text.saved_0", destination);
       fileDrafts.set(key, {
-        text,
+        text: content,
         sha: final.sha256,
         name,
         outcome: savedOutcome,

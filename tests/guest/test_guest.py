@@ -244,6 +244,24 @@ class GuestFiles(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     guest.install({**request, 'path': 'changed'})
 
+    def test_zip_without_a_world_is_saved_as_the_file_its_destination_names(self):
+        packs = guest.ROOT / 'world/datapacks'
+        packs.mkdir(parents=True)
+        source = self.archive([('pack.mcmeta', b'{}'), ('data/example/function/hi.mcfunction', b'say hi')])
+        request = self.request(source.read_bytes(), 'world', 'world/datapacks/my pack.zip')
+        result = guest.install(request)
+        self.assertEqual(result['sha256'], request['sha256'])
+        self.assertEqual((packs / 'my pack.zip').read_bytes(), source.read_bytes())
+        self.assertEqual(guest.install(request), result)
+        self.assertEqual([p.name for p in packs.iterdir()], ['my pack.zip'])
+        # A world is still extracted, whatever its folder is called.
+        world = self.archive([('My World/level.dat', b'level')])
+        guest.install(self.request(world.read_bytes(), 'world', 'copy.zip'))
+        self.assertEqual((guest.ROOT / 'copy.zip/level.dat').read_bytes(), b'level')
+        # Any other destination still asks for a whole world.
+        with self.assertRaises(ValueError):
+            guest.install(self.request(source.read_bytes(), 'world', 'world2'))
+
     def test_bad_world_and_checksum_do_not_replace_existing_world(self):
         target = guest.ROOT / "world"
         target.mkdir()
