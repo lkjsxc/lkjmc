@@ -62,6 +62,34 @@ class BulkImport(unittest.TestCase):
                 count += 1
                 if stop and count == stop:return
 
+    def measure_import(self, operation, request):
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        before = tracemalloc.get_traced_memory()[0]
+        tracemalloc.reset_peak()
+        result = operation(request)
+        peak = tracemalloc.get_traced_memory()[1] - before
+        return result, peak
+
+    def test_repair_releases_rejected_chunk_before_reading_replacement(self):
+        request = self.bundle(large=True)
+        guest.import_begin(request)
+        i = next(i for i, f in enumerate(self.manifest['files']) if f['bytes'] > guest.IMPORT_CHUNK)
+        file = self.manifest['files'][i]
+        stage = guest.CONTROL / 'imports' / request['job_id'] / 'tree' / file['path']
+        stage.parent.mkdir(parents=True)
+        stage.write_bytes(b'x' * guest.IMPORT_CHUNK)
+        incoming = guest.CONTROL / 'incoming' / (request['job_id'] + '.chunk')
+        expected = (self.destination / 'chunks' / file['chunks'][0]['sha256']).read_bytes()
+        incoming.write_bytes(expected)
+
+        result, peak = self.measure_import(guest.import_chunk, {**request, 'file':i, 'chunk':0})
+        self.assertEqual(result, {'present':True})
+        self.assertEqual(stage.read_bytes(), expected)
+        self.assertFalse(incoming.exists())
+        self.assertLess(peak, guest.IMPORT_CHUNK + (1 << 20))
+
     def test_resume_releases_manifest_and_chunks_between_reads(self):
         request = self.bundle()
         block = b'x' * guest.IMPORT_CHUNK
@@ -95,13 +123,7 @@ class BulkImport(unittest.TestCase):
             stream.write(b'!' * len(tail))
         (tree / 'partial').write_bytes(tail[:-1])
 
-        if not tracemalloc.is_tracing():
-            tracemalloc.start()
-            self.addCleanup(tracemalloc.stop)
-        before = tracemalloc.get_traced_memory()[0]
-        tracemalloc.reset_peak()
-        result = guest.import_begin(request)
-        peak = tracemalloc.get_traced_memory()[1] - before
+        result, peak = self.measure_import(guest.import_begin, request)
         self.assertEqual(result, {'ready':True, 'phase':'receiving',
                                   'remaining_bytes':2 * len(block) + 2 * len(tail)})
         # Allow a MiB for metadata and I/O above one full chunk.

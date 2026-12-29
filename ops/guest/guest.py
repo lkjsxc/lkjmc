@@ -1263,6 +1263,7 @@ def import_chunk(request):
  if target.exists():
   with open(target,'rb') as stream:stream.seek(offset);data=stream.read(chunk['bytes'])
   if len(data)==chunk['bytes'] and hashlib.sha256(data).hexdigest()==chunk['sha256']:return {'present':True}
+  del data
  if request.get('probe'):return {'present':False}
  incoming=CONTROL/'incoming'/f'{job}.chunk'
  if incoming.stat().st_size!=chunk['bytes']:raise ValueError('Corrupted import chunk size')
