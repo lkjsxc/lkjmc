@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import struct
+import tracemalloc
 import unittest
 from unittest.mock import patch
 import uuid
@@ -60,6 +61,76 @@ class BulkImport(unittest.TestCase):
                     guest.import_chunk(request)
                 count += 1
                 if stop and count == stop:return
+
+    def test_resume_releases_manifest_and_chunks_between_reads(self):
+        request = self.bundle()
+        block = b'x' * guest.IMPORT_CHUNK
+        tail = b'last chunk'
+        def part(data):
+            return {'bytes':len(data), 'sha256':hashlib.sha256(data).hexdigest()}
+
+        digest = hashlib.sha256()
+        for _ in range(3):
+            digest.update(block)
+        digest.update(tail)
+        size = 3 * len(block) + len(tail)
+        files = [
+            {'path':'world/level.dat', 'bytes':size, 'sha256':digest.hexdigest(),
+             'chunks':[part(block)] * 3 + [part(tail)]},
+            {'path':'partial', **part(tail), 'chunks':[part(tail)]},
+            {'path':'absent', **part(block), 'chunks':[part(block)]},
+        ]
+        total = sum(file['bytes'] for file in files)
+        # Valid JSON padding makes a retained raw manifest visible at the first read.
+        raw = json.dumps({**self.manifest, 'files':files, 'bytes':total}).encode() + b' ' * (2 << 20)
+        request['manifest_sha256'] = hashlib.sha256(raw).hexdigest()
+        (guest.CONTROL / 'incoming' / (request['job_id'] + '.manifest')).write_bytes(raw)
+        self.assertEqual(guest.import_begin(request)['remaining_bytes'], total)
+        tree = guest.CONTROL / 'imports' / request['job_id'] / 'tree'
+        (tree / 'world').mkdir()
+        with (tree / 'world/level.dat').open('wb') as stream:
+            stream.write(block)
+            stream.seek(len(block), os.SEEK_CUR)  # Sparse second chunk.
+            stream.write(block)
+            stream.write(b'!' * len(tail))
+        (tree / 'partial').write_bytes(tail[:-1])
+
+        if not tracemalloc.is_tracing():
+            tracemalloc.start()
+            self.addCleanup(tracemalloc.stop)
+        before = tracemalloc.get_traced_memory()[0]
+        tracemalloc.reset_peak()
+        result = guest.import_begin(request)
+        peak = tracemalloc.get_traced_memory()[1] - before
+        self.assertEqual(result, {'ready':True, 'phase':'receiving',
+                                  'remaining_bytes':2 * len(block) + 2 * len(tail)})
+        # Allow a MiB for metadata and I/O above one full chunk.
+        self.assertLess(peak, guest.IMPORT_CHUNK + (1 << 20))
+
+    def test_begin_refusals_and_verified_receipt(self):
+        request = self.bundle()
+        base = guest.CONTROL / 'imports' / request['job_id']
+        with patch.object(guest.shutil, 'disk_usage') as usage:
+            usage.return_value.free = self.manifest['bytes'] + (64 << 20) - 1
+            with self.assertRaisesRegex(ValueError, 'checksum'):
+                guest.import_begin({**request, 'manifest_sha256':'0' * 64})
+            usage.assert_not_called()
+            with self.assertRaisesRegex(ValueError, 'insufficient space'):
+                guest.import_begin(request)
+            self.assertEqual(list(base.iterdir()), [])
+            usage.return_value.free += 1
+            initial = guest.import_begin(request)
+            usage.reset_mock()
+            usage.return_value.free = 0
+            self.assertEqual(guest.import_begin(request), initial)
+            receipt = base / 'receipt.json'
+            saved = json.loads(receipt.read_bytes())
+            saved['phase'] = 'verified'
+            receipt.write_text(json.dumps(saved))
+            self.assertEqual(guest.import_begin(request),
+                             {'ready':True, 'phase':'verified', 'remaining_bytes':0})
+            self.assertEqual(json.loads(receipt.read_bytes()), saved)
+            usage.assert_not_called()
 
     def test_interrupt_resume_and_preserve_plugin_bytes_properties_and_source(self):
         request = self.bundle(large=True)
