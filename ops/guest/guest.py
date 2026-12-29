@@ -1224,6 +1224,7 @@ def import_begin(request):
  data=source.read_bytes()
  if hashlib.sha256(data).hexdigest()!=request['manifest_sha256']:raise ValueError('Import manifest checksum mismatch')
  value=import_manifest(json.loads(data),request['storage_mib'],request['runtime_ref'])
+ del data
  receipt=base/'receipt.json'
  if receipt.exists():
   saved=json.loads(receipt.read_bytes())
@@ -1246,6 +1247,7 @@ def import_begin(request):
     for index,chunk in enumerate(file['chunks']):
      stream.seek(index*IMPORT_CHUNK);data=stream.read(chunk['bytes'])
      if len(data)!=chunk['bytes'] or hashlib.sha256(data).hexdigest()!=chunk['sha256']:remaining+=chunk['bytes']
+     del data
  return {'ready':True,'phase':phase,'remaining_bytes':remaining}
 
 def import_chunk(request):
