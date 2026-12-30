@@ -320,7 +320,9 @@ def snapshot(root,path,tree=False):
       names.append(entry.name)
       if len(names)>200000-count:raise ValueError('Too many world entries')
     digest.update(b'D'+name[len(path):].encode()+b'\0')
-    for child in sorted(names):walk(name+'/'+child)
+    # Pop in ascending digest order so recursion retains only pending names.
+    names.sort(reverse=True)
+    while names:walk(name+'/'+names.pop())
    else:
     regular(fd,MAX_FILE)
     digest.update(b'F'+name[len(path):].encode()+b'\0')
