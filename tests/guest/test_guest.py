@@ -1,4 +1,5 @@
 """Filesystem fault tests. Does not run Incus, systemd, Java, or a production guest."""
+import contextlib
 import hashlib
 import fcntl
 import threading
@@ -13,6 +14,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import uuid
+import weakref
+from types import SimpleNamespace
 import zipfile
 import sys
 
@@ -170,6 +173,36 @@ class GuestFiles(unittest.TestCase):
         return dict(job_id=str(uuid.uuid4()), artifact_id=artifact,
                     sha256=hashlib.sha256(data).hexdigest(), kind=kind,
                     path=target, storage_mib=1024)
+
+    def test_snapshot_releases_visited_names_before_descending_in_digest_order(self):
+        world = guest.ROOT / "world"
+        (world / "z").mkdir(parents=True)
+        (world / "a").write_bytes(b"A")
+        (world / "b").write_bytes(b"B")
+
+        class Name(str):
+            pass
+
+        visited = weakref.WeakSet()
+
+        def entries():
+            for name in ("b", "a", "z"):
+                child = Name(name)
+                if name != "z":
+                    visited.add(child)
+                yield SimpleNamespace(name=child)
+
+        def scans():
+            yield contextlib.nullcontext(entries())
+            # Opening z must not retain either file name in the parent.
+            self.assertEqual(len(visited), 0)
+            yield contextlib.nullcontext(())
+
+        with guest.root_fd() as root, patch.object(guest.os, "scandir", side_effect=scans()):
+            snapshot = guest.snapshot(root, "world", tree=True)
+        expected = (b"D\0F/a\0" + hashlib.sha256(b"A").digest()
+                    + b"F/b\0" + hashlib.sha256(b"B").digest() + b"D/z\0")
+        self.assertEqual(snapshot["sha256"], hashlib.sha256(expected).hexdigest())
 
     def test_nested_world_zip_and_tar_preserve_bytes(self):
         for tar in (False, True):
